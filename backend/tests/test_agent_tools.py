@@ -130,3 +130,45 @@ async def test_missing_tool_call_metadata_is_an_explicit_error() -> None:
     ctx = RunContext(deps=request, model=PydanticTestModel(), usage=RunUsage())
     with pytest.raises(RuntimeError, match="идентификатор вызова"):
         await _call(ctx, tools.list_files, "Список файлов")
+
+
+async def test_extra_arguments_and_ctx_are_ignored_without_losing_validation() -> None:
+    def model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        step = sum(isinstance(m, ModelResponse) for m in messages)
+        if step == 0:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        "read_file", {"path": "main.tex", "ctx": "мусор", "extra": 1}, "read"
+                    ),
+                    ToolCallPart("list_files", {"ctx": "мусор", "extra": 1}, "list"),
+                    ToolCallPart("read_file", {"start_line": 1, "ctx": "мусор"}, "bad"),
+                ]
+            )
+        parts = messages[-1].parts
+        assert {p.tool_call_id for p in parts if isinstance(p, ToolReturnPart)} == {
+            "read",
+            "list",
+            "bad",
+        }
+        assert any(
+            isinstance(p, ToolReturnPart) and p.tool_call_id == "bad" and p.outcome == "retried"
+            for p in parts
+        )
+        return ModelResponse(parts=[TextPart("Готово")])
+
+    tools = FakeProjectTools({"main.tex": "текст"})
+    events = FakeRunEvents()
+    request = RunRequest(
+        uuid4(),
+        [],
+        ToolContext(uuid4(), uuid4(), "ai", None),
+        tools,
+        events,
+        asyncio.Event(),
+        1000,
+    )
+    agent = Agent(FunctionModel(model), deps_type=RunRequest)
+    register_tools(agent)
+    assert (await agent.run("Открой", deps=request)).output == "Готово"
+    assert [event.data["call_id"] for event in events.events] == ["read", "read", "list", "list"]
