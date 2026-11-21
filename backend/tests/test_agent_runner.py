@@ -249,3 +249,29 @@ async def test_request_limit_has_own_message(monkeypatch: pytest.MonkeyPatch) ->
     result = await runner.run_agent(request)
     assert result.status == "failed"
     assert result.error == runner.REQUEST_LIMIT_ERROR
+
+
+async def test_unexpected_model_output_is_not_logged(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pydantic_ai.exceptions import UnexpectedModelBehavior
+
+    async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+        raise UnexpectedModelBehavior("личный текст модели")
+        yield ""
+
+    request = RunRequest(
+        uuid4(),
+        [HistoryMessage(role="user", text="Запрос")],
+        ToolContext(uuid4(), uuid4(), "ai", None),
+        FakeProjectTools(),
+        FakeRunEvents(),
+        asyncio.Event(),
+        5000,
+    )
+    monkeypatch.setattr(
+        runner, "get_model", lambda role, key: FunctionModel(stream_function=stream)
+    )
+    with structlog.testing.capture_logs() as logs:
+        result = await runner.run_agent(request)
+    assert result.error == runner.MODEL_ERROR
+    assert "личный текст модели" not in repr(logs)
+    assert any(log.get("errors") == ["UnexpectedModelBehavior"] for log in logs)
