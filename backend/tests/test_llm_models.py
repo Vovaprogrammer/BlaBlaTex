@@ -48,7 +48,12 @@ async def test_factory_selects_roles_and_limits(configured: Settings, role: Mode
         for candidate, name in zip(model.models, ("primary", "backup"), strict=True):
             assert candidate.model_name == f"{name}-{role}"
             assert candidate.base_url == f"https://{name}.example.invalid/v1/"
-            assert candidate.settings == {"timeout": 7, "request_timeout": 7, "max_retries": 0}
+            assert candidate.settings == {
+                "timeout": 7,
+                "first_event_timeout": 7,
+                "request_timeout": 900,
+                "max_retries": 0,
+            }
             assert candidate.provider.client.api_key == f"synthetic-{name}"
             assert f"synthetic-{name}" not in repr(model)
     assert all(candidate.provider.client.is_closed() for candidate in model.models)

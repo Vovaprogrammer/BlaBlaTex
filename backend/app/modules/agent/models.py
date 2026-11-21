@@ -26,7 +26,8 @@ def _provider_model(provider: LLMProviderSettings, role: ModelRole, key: SecretS
         # Без повторов внутри SDK: после 5xx или таймаута сразу пробуем резерв.
         settings={
             "timeout": provider.timeout,
-            "request_timeout": provider.timeout,
+            "first_event_timeout": provider.timeout,
+            "request_timeout": provider.request_timeout,
             "max_retries": 0,
         },
     )

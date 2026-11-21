@@ -56,6 +56,7 @@ class LLMProviderSettings(BaseModel):
     api_key: SecretStr = Field(default=SecretStr(""), repr=False)
     models: dict[ModelRole, LLMModelSettings]
     timeout: float = Field(default=30, gt=0, allow_inf_nan=False)
+    request_timeout: float = Field(default=900, gt=0, allow_inf_nan=False)
 
     @field_validator("base_url")
     @classmethod
