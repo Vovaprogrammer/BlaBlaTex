@@ -124,3 +124,59 @@ async def test_fallback_policy(
         with pytest.raises(type(error)):
             await run()
         assert backup.last_model_request_parameters is None
+
+
+@pytest.mark.parametrize("scenario", ["regular", "first", "deadline", "midstream"])
+async def test_stream_deadlines_and_no_fallback_after_first_event(scenario: str) -> None:
+    import asyncio
+
+    closed = False
+    backup_calls = 0
+
+    async def primary(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+        nonlocal closed
+        try:
+            if scenario == "first":
+                await asyncio.sleep(0.15)
+            yield "Начало "
+            if scenario == "midstream":
+                raise ModelHTTPError(500, "primary")
+            for _ in range(5):
+                await asyncio.sleep(0.02)
+                yield "часть "
+        finally:
+            closed = True
+
+    async def backup(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+        nonlocal backup_calls
+        backup_calls += 1
+        yield "резерв"
+
+    settings = {
+        "timeout": 0.05,
+        "first_event_timeout": 0.05,
+        "request_timeout": 0.07 if scenario == "deadline" else 1.0,
+    }
+    first = FunctionModel(stream_function=primary, settings=settings)
+    second = FunctionModel(stream_function=backup)
+    model = FallbackModel(first, second, fallback_on=factory._should_fallback)
+    output = ""
+    failure: Exception | None = None
+    async with Agent(model) as agent:
+        try:
+            async with agent.run_stream("тест") as result:
+                async for text in result.stream_text(delta=True, debounce_by=None):
+                    output += text
+        except (ModelHTTPError, ModelRequestTimeout) as exc:
+            failure = exc
+            if scenario not in {"midstream", "deadline"}:
+                raise
+    assert closed
+    if scenario == "first":
+        assert output == "резерв" and backup_calls == 1
+    elif scenario == "regular":
+        assert output == "Начало " + "часть " * 5 and backup_calls == 0
+    else:
+        assert output.startswith("Начало ") and backup_calls == 0
+        expected = ModelRequestTimeout if scenario == "deadline" else ModelHTTPError
+        assert isinstance(failure, expected)

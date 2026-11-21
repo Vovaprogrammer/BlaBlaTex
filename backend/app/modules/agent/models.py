@@ -23,7 +23,7 @@ def _provider_model(provider: LLMProviderSettings, role: ModelRole, key: SecretS
     return OpenAIChatModel(
         provider.models[role].name,
         provider=OpenAIProvider(base_url=str(provider.base_url), api_key=key.get_secret_value()),
-        # Без повторов внутри SDK: после 5xx или таймаута сразу пробуем резерв.
+        # Без повторов внутри SDK; резерв возможен только до первого события потока.
         settings={
             "timeout": provider.timeout,
             "first_event_timeout": provider.timeout,
