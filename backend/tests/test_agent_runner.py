@@ -221,3 +221,31 @@ def test_usage_prices_each_response_at_its_provider(monkeypatch: pytest.MonkeyPa
         20,
         Decimal("0.00066"),
     )
+
+
+async def test_request_limit_has_own_message(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import Settings
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | DeltaToolCalls]:
+        yield {0: DeltaToolCall("list_files", "{}", tool_call_id="list")}
+
+    request = RunRequest(
+        uuid4(),
+        [HistoryMessage(role="user", text="Покажи файлы")],
+        ToolContext(uuid4(), uuid4(), "ai", None),
+        FakeProjectTools(),
+        FakeRunEvents(),
+        asyncio.Event(),
+        200_000,
+    )
+    monkeypatch.setattr(
+        runner, "get_model", lambda role, key: FunctionModel(stream_function=stream)
+    )
+    monkeypatch.setattr(
+        runner, "get_settings", lambda: Settings(_env_file=None, agent_run_max_requests=1)
+    )
+    result = await runner.run_agent(request)
+    assert result.status == "failed"
+    assert result.error == runner.REQUEST_LIMIT_ERROR

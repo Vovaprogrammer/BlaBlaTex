@@ -126,8 +126,7 @@ async def _run_single(request: RunRequest, state: RunState) -> RunResult:
             deps=request,
             usage=usage,
             usage_limits=UsageLimits(
-                # До объединения с A3.5 поле отсутствует; его значение по умолчанию — 50.
-                request_limit=getattr(get_settings(), "agent_run_max_requests", 50),
+                request_limit=get_settings().agent_run_max_requests,
                 total_tokens_limit=request.max_tokens,
             ),
         ) as stream,
