@@ -275,3 +275,40 @@ async def test_unexpected_model_output_is_not_logged(monkeypatch: pytest.MonkeyP
     assert result.error == runner.MODEL_ERROR
     assert "личный текст модели" not in repr(logs)
     assert any(log.get("errors") == ["UnexpectedModelBehavior"] for log in logs)
+
+
+async def test_token_limit_counts_all_model_requests(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | DeltaToolCalls]:
+        step = sum(isinstance(message, ModelResponse) for message in messages)
+        if step < 2:
+            yield {0: DeltaToolCall("list_files", "{}", tool_call_id=f"list{step}")}
+        else:
+            yield "Готово"
+
+    def make_request(limit: int) -> RunRequest:
+        return RunRequest(
+            uuid4(),
+            [HistoryMessage(role="user", text="Покажи файлы")],
+            ToolContext(uuid4(), uuid4(), "ai", None),
+            FakeProjectTools(),
+            FakeRunEvents(),
+            asyncio.Event(),
+            limit,
+        )
+
+    monkeypatch.setattr(
+        runner, "get_model", lambda role, key: FunctionModel(stream_function=stream)
+    )
+    baseline = await runner.run_agent(make_request(200_000))
+    assert baseline.status == "done"
+    assert baseline.usage.tokens_in + baseline.usage.tokens_out > 10
+    limited = await runner.run_agent(
+        make_request(baseline.usage.tokens_in + baseline.usage.tokens_out - 1)
+    )
+    assert limited.status == "failed"
+    assert limited.error == runner.LIMIT_ERROR
+    assert limited.usage.tokens_in + limited.usage.tokens_out >= (
+        baseline.usage.tokens_in + baseline.usage.tokens_out
+    )
