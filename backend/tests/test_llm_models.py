@@ -180,3 +180,53 @@ async def test_stream_deadlines_and_no_fallback_after_first_event(scenario: str)
         assert output.startswith("Начало ") and backup_calls == 0
         expected = ModelRequestTimeout if scenario == "deadline" else ModelHTTPError
         assert isinstance(failure, expected)
+
+
+async def test_factory_applies_read_timeout_and_closes_interrupted_stream(
+    configured: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+    from pydantic_ai.providers.openai import OpenAIProvider
+
+    requests: list[httpx.Request] = []
+    streams: list[httpx.AsyncByteStream] = []
+
+    class InterruptedStream(httpx.AsyncByteStream):
+        closed = False
+
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield (
+                b'data: {"id":"test","object":"chat.completion.chunk",'
+                b'"created":1,"model":"primary-main","choices":[{"index":0,'
+                b'"delta":{"content":"Hello"},"finish_reason":null}]}\n\n'
+            )
+            raise httpx.ReadTimeout("искусственная пауза")
+
+        async def aclose(self) -> None:
+            self.closed = True
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        stream = InterruptedStream()
+        streams.append(stream)
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=stream)
+
+    def provider(base_url: str, api_key: str) -> OpenAIProvider:
+        return OpenAIProvider(
+            base_url=base_url,
+            api_key=api_key,
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(handle)),
+        )
+
+    monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", True)
+    monkeypatch.setattr(factory, "OpenAIProvider", provider)
+    result = ""
+    async with Agent(factory.get_model("main")) as agent:
+        with pytest.raises((httpx.ReadTimeout, ModelTimeoutError)):
+            async with agent.run_stream("тест") as stream:
+                async for text in stream.stream_text(delta=True, debounce_by=None):
+                    result += text
+    assert result == "Hello"
+    assert len(requests) == 1
+    assert requests[0].extensions["timeout"]["read"] == 7
+    assert all(isinstance(stream, InterruptedStream) and stream.closed for stream in streams)
