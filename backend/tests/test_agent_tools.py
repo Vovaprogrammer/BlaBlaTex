@@ -108,3 +108,25 @@ async def test_run_checks_returns_result_and_events(outcome: str) -> None:
 
     assert events.types == ["run.tool_call", "run.tool_result"]
     assert events.events[-1].data["ok"] is (outcome != "error")
+
+
+async def test_missing_tool_call_metadata_is_an_explicit_error() -> None:
+    from pydantic_ai import RunContext
+    from pydantic_ai.models.test import TestModel as PydanticTestModel
+    from pydantic_ai.usage import RunUsage
+
+    from app.modules.agent.tools import _call
+
+    tools = FakeProjectTools()
+    request = RunRequest(
+        uuid4(),
+        [],
+        ToolContext(uuid4(), uuid4(), "ai", None),
+        tools,
+        FakeRunEvents(),
+        asyncio.Event(),
+        1000,
+    )
+    ctx = RunContext(deps=request, model=PydanticTestModel(), usage=RunUsage())
+    with pytest.raises(RuntimeError, match="идентификатор вызова"):
+        await _call(ctx, tools.list_files, "Список файлов")
