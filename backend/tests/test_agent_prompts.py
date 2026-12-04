@@ -37,3 +37,10 @@ def test_renders_rules_for_editing_and_reporting() -> None:
         "`pdf_checked` равно false",
     ):
         assert rule in instructions
+
+
+def test_repair_instructions_preserve_unresolved_references() -> None:
+    for guide in (None, DEFAULT_GUIDE):
+        instructions = render_instructions(guide)
+        assert "оставь на их месте читаемую пометку с исходным именем" in instructions
+        assert "не подменяй содержимое пустой страницей" in instructions
