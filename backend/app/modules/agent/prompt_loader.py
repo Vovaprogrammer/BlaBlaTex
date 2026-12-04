@@ -20,6 +20,11 @@ def render_instructions(guide: TemplateGuide | None = None) -> str:
     return f"{system}\n\n{report}"
 
 
+def render_vision_instructions() -> str:
+    """Инструкции для описания скриншота без домыслов."""
+    return _ENV.get_template("vision.md").render()
+
+
 def render_plan_instructions() -> str:
     """Инструкции для составления плана без редактирования файлов."""
     return _ENV.get_template("plan.md").render()
