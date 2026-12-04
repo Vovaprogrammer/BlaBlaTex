@@ -116,7 +116,7 @@
 3. `feat(agent): core rules` — факты только из материалов; `edit_file` вместо переписывания; только макросы класса; `meta.tex` не трогать; отвечать пользователю по-русски и коротко.
 
 ### A2.4 Описание скриншотов
-**Статус:** не начата
+**Статус:** сделана — [#126](https://github.com/Vovaprogrammer/BlaBlaTex/pull/126)
 
 **Ветка:** `feat/a2.4-vision` · **Зависит от:** B2.1 (сигнатура), A1.1 · **Контекст:** 8, 9.4
 
@@ -130,7 +130,7 @@
 **Готово, когда:** тест на тестовой модели проходит; ручной прогон на 3–5 скриншотах из комплектов — в PR.
 
 ### A2.5 Eval v0
-**Статус:** в работе — [#116](https://github.com/Vovaprogrammer/BlaBlaTex/pull/116)
+**Статус:** сделана — [#113](https://github.com/Vovaprogrammer/BlaBlaTex/pull/113), [#114](https://github.com/Vovaprogrammer/BlaBlaTex/pull/114), [#115](https://github.com/Vovaprogrammer/BlaBlaTex/pull/115), [#116](https://github.com/Vovaprogrammer/BlaBlaTex/pull/116), [#127](https://github.com/Vovaprogrammer/BlaBlaTex/pull/127)
 
 **Ветка:** `feat/a2.5-eval` · **Зависит от:** A2.1, B2.6, B2.7, T2.4 (данные)
 
@@ -157,7 +157,7 @@
 **Готово, когда:** тест на тестовой модели и `FakeProjectTools`; ручной прогон на 2–3 комплектах — в PR; контракт не меняется.
 
 ### A3.2 Генерация по разделам
-**Статус:** не начата
+**Статус:** сделана — [#129](https://github.com/Vovaprogrammer/BlaBlaTex/pull/129)
 
 **Ветка:** `feat/a3.2-section-generation` · **Зависит от:** A3.1, B3.8 (план в `RunRequest.plan`)
 
@@ -176,7 +176,7 @@
 1. `feat(agent): run_checks tool and checks summary` — агент запускает проверки в конце прогона и пишет короткую сводку.
 
 ### A3.4 Быстрые действия и настройка промптов
-**Статус:** сделана локально. Промпт D прошёл пять быстрых действий и сценарий отсутствующего файла на DeepSeek. [Результаты A–D](../quick-actions-eval.md).
+**Статус:** сделана — [#130](https://github.com/Vovaprogrammer/BlaBlaTex/pull/130). [Результаты A–D](../quick-actions-eval.md).
 
 **Ветка:** `feat/a3.4-quick-actions-tuning` · **Зависит от:** A2.5
 
@@ -185,7 +185,7 @@
 2. `chore(agent): prompt tuning by eval results` — в PR: таблица метрик до и после. Здесь же закрыть открытые пункты [#94](https://github.com/Vovaprogrammer/BlaBlaTex/issues/94): из материалов взято не всё; чего нет в материалах, агент спрашивает в чате, а не оставляет пункт пустым; в отчёте нет утверждений, которых нет в материалах.
 
 ### A3.5 Надёжность прогона агента
-**Статус:** не начата
+**Статус:** сделана — [#131](https://github.com/Vovaprogrammer/BlaBlaTex/pull/131)
 
 **Ветка:** `fix/a3.5-agent-run-robustness` · **Зависит от:** A2.1, A1.1 · **Контекст:** 8, 9.4
 
