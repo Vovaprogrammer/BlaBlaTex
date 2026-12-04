@@ -53,8 +53,13 @@ class RunState:
     usage: RunUsage = field(default_factory=RunUsage)
     messages: list[ModelMessage] = field(default_factory=list)
     fix_loop: FixLoop = field(default_factory=FixLoop)
+    vision_cost: Decimal = Decimal(0)
     model: str = ""
     pending_build: BuildResult | None = None
+
+    def measured_usage(self) -> ModelUsage:
+        """Суммирует расходы основной модели и всех описаний изображений прогона."""
+        return _usage(self.usage, self.messages, self.model, self.vision_cost)
 
     def record_compile(self, result: BuildResult) -> None:
         """Запоминает ошибку последней сборки модели до обработки оркестратором."""
@@ -84,7 +89,7 @@ async def _run_single(request: RunRequest, state: RunState) -> RunResult:
     status: RunStatus = "done"
     error: str | None = None
     if request.cancel.is_set():
-        return RunResult(status="cancelled", text="", usage=_usage(usage, messages, ""))
+        return RunResult(status="cancelled", text="", usage=state.measured_usage())
     try:
         guide = await request.tools.get_template_guide()
     except ToolError as exc:
@@ -96,9 +101,7 @@ async def _run_single(request: RunRequest, state: RunState) -> RunResult:
     try:
         model = get_model("main", request.user_key)
     except ValueError:
-        return RunResult(
-            status="failed", text="", error=CONFIG_ERROR, usage=_usage(usage, messages, "")
-        )
+        return RunResult(status="failed", text="", error=CONFIG_ERROR, usage=state.measured_usage())
 
     agent = Agent(
         model,
@@ -106,7 +109,7 @@ async def _run_single(request: RunRequest, state: RunState) -> RunResult:
         instructions=instructions,
         retries={"tools": TOOL_RETRIES},
     )
-    register_tools(
+    costs = register_tools(
         agent,
         fix_loop=state.fix_loop,
         on_compile=state.record_compile,
@@ -169,6 +172,7 @@ async def _run_single(request: RunRequest, state: RunState) -> RunResult:
         # При ранней отмене граф мог ещё не начать выполнение.
         if usage.requests > initial_requests:
             messages.extend(stream.new_messages())
+    state.vision_cost += costs.total
     state.model = model.model_name
     if request.cancel.is_set():
         status, error = "cancelled", None
@@ -176,7 +180,7 @@ async def _run_single(request: RunRequest, state: RunState) -> RunResult:
         status=status,
         text="".join(chunks),
         error=error,
-        usage=_usage(usage, messages, model.model_name),
+        usage=state.measured_usage(),
     )
 
 
@@ -201,7 +205,12 @@ def _describe(error: BaseException) -> str:
     return name
 
 
-def _usage(usage: RunUsage, messages: list[ModelMessage], model_name: str) -> ModelUsage:
+def _usage(
+    usage: RunUsage,
+    messages: list[ModelMessage],
+    model_name: str,
+    vision_cost: Decimal = Decimal(0),
+) -> ModelUsage:
     """Оценивает стоимость каждого ответа по тарифу фактического провайдера."""
     settings = get_settings()
     provider_names = (settings.llm_default_provider, settings.llm_fallback_provider)
@@ -228,5 +237,5 @@ def _usage(usage: RunUsage, messages: list[ModelMessage], model_name: str) -> Mo
         model=model_name[:100],
         tokens_in=usage.input_tokens,
         tokens_out=usage.output_tokens,
-        cost=cost / 1_000_000,
+        cost=vision_cost + cost / 1_000_000,
     )

@@ -27,7 +27,7 @@ class _ReportChecks(Protocol):
 
 async def run_sections(request: RunRequest, state: "RunState") -> RunResult:
     """Генерирует разделы и исправляет сборку в рамках общего бюджета прогона."""
-    from app.modules.agent.runner import _run_single, _usage
+    from app.modules.agent.runner import _run_single
 
     assert request.plan is not None
     chunks: list[str] = []
@@ -35,15 +35,13 @@ async def run_sections(request: RunRequest, state: "RunState") -> RunResult:
     error = None
     last_request = replace(request, plan=None, tools=SectionMaterials(request.tools, []))
     if request.cancel.is_set():
-        return RunResult(
-            status="cancelled", text="", usage=_usage(state.usage, state.messages, state.model)
-        )
+        return RunResult(status="cancelled", text="", usage=state.measured_usage())
     if not request.plan.sections:
         return RunResult(
             status="failed",
             text="",
             error="В плане нет разделов.",
-            usage=_usage(state.usage, state.messages, state.model),
+            usage=state.measured_usage(),
         )
     try:
         guide = await request.tools.get_template_guide()
@@ -52,7 +50,7 @@ async def run_sections(request: RunRequest, state: "RunState") -> RunResult:
             status="failed",
             text="",
             error=exc.message,
-            usage=_usage(state.usage, state.messages, state.model),
+            usage=state.measured_usage(),
         )
     template_sections = {section.id: section for section in guide.sections}
     for section in request.plan.sections:
@@ -90,7 +88,7 @@ async def run_sections(request: RunRequest, state: "RunState") -> RunResult:
         status=status,
         text="".join(chunks),
         error=error,
-        usage=_usage(state.usage, state.messages, state.model),
+        usage=state.measured_usage(),
     )
 
 

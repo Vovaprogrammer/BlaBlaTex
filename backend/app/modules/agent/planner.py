@@ -6,7 +6,7 @@ from contextlib import suppress
 
 import structlog
 from pydantic import BaseModel, Field
-from pydantic_ai import Agent, BinaryContent, RunContext, ToolReturn
+from pydantic_ai import Agent, RunContext
 from pydantic_ai.exceptions import (
     FallbackExceptionGroup,
     ModelAPIError,
@@ -16,10 +16,19 @@ from pydantic_ai.exceptions import (
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.usage import RunUsage, UsageLimits
 
+from app.core.config import get_settings
 from app.modules.agent.contract import PlanRequest, PlanResult
 from app.modules.agent.models import get_model
 from app.modules.agent.prompt_loader import render_plan_instructions
-from app.modules.agent.runner import CONFIG_ERROR, LIMIT_ERROR, MODEL_ERROR, TOOL_RETRIES, _usage
+from app.modules.agent.runner import (
+    CONFIG_ERROR,
+    LIMIT_ERROR,
+    MODEL_ERROR,
+    REQUEST_LIMIT_ERROR,
+    TOOL_RETRIES,
+    _usage,
+)
+from app.modules.agent.vision import VisionCosts
 from app.modules.plans.schemas import PlanSection, ReportPlan
 from app.modules.projects.tools import DEFAULT_MATERIAL_LIMIT, ToolError
 
@@ -36,7 +45,9 @@ class PlannedSections(BaseModel):
     sections: list[PlannedSection]
 
 
-def _register_tools(agent: Agent[PlanRequest, PlannedSections]) -> None:
+def _register_tools(agent: Agent[PlanRequest, PlannedSections]) -> VisionCosts:
+    costs = VisionCosts()
+
     @agent.tool
     async def read_material(
         ctx: RunContext[PlanRequest],
@@ -50,17 +61,15 @@ def _register_tools(agent: Agent[PlanRequest, PlannedSections]) -> None:
         except ToolError as exc:
             return exc.message
 
-    @agent.tool
-    async def get_image(ctx: RunContext[PlanRequest], path: str) -> ToolReturn[str] | str:
-        """Посмотреть изображение материала PNG или JPEG."""
+    @agent.tool(sequential=True)
+    async def get_image(ctx: RunContext[PlanRequest], path: str) -> str:
+        """Получить текстовое описание изображения материала PNG или JPEG."""
         try:
-            image = await ctx.deps.tools.get_image(path)
+            return await costs.read(ctx, path)
         except ToolError as exc:
             return exc.message
-        return ToolReturn(
-            return_value="Изображение приложено.",
-            content=[BinaryContent(data=image.data, media_type=image.mime)],
-        )
+
+    return costs
 
 
 async def make_plan(request: PlanRequest) -> PlanResult:
@@ -81,7 +90,7 @@ async def make_plan(request: PlanRequest) -> PlanResult:
         instructions=render_plan_instructions(),
         retries={"tools": TOOL_RETRIES},
     )
-    _register_tools(agent)
+    costs = _register_tools(agent)
     history = [
         ModelRequest(parts=[UserPromptPart(message.text)])
         if message.role == "user"
@@ -107,7 +116,10 @@ async def make_plan(request: PlanRequest) -> PlanResult:
                 message_history=history,
                 deps=request,
                 usage=usage,
-                usage_limits=UsageLimits(total_tokens_limit=request.max_tokens),
+                usage_limits=UsageLimits(
+                    request_limit=get_settings().agent_run_max_requests,
+                    total_tokens_limit=request.max_tokens,
+                ),
             ) as run:
                 try:
                     async for _ in run:
@@ -139,8 +151,9 @@ async def make_plan(request: PlanRequest) -> PlanResult:
                     ],
                     unassigned=[],
                 )
-        except UsageLimitExceeded:
-            status, error = "failed", LIMIT_ERROR
+        except UsageLimitExceeded as exc:
+            status = "failed"
+            error = REQUEST_LIMIT_ERROR if "request_limit" in exc.message else LIMIT_ERROR
         except (ModelAPIError, FallbackExceptionGroup, UnexpectedModelBehavior) as exc:
             status, error = "failed", MODEL_ERROR
             logger.warning(
@@ -160,5 +173,8 @@ async def make_plan(request: PlanRequest) -> PlanResult:
     if request.cancel.is_set():
         status, error, plan = "cancelled", None, None
     return PlanResult(
-        status=status, plan=plan, error=error, usage=_usage(usage, messages, model.model_name)
+        status=status,
+        plan=plan,
+        error=error,
+        usage=_usage(usage, messages, model.model_name, costs.total),
     )

@@ -1,16 +1,19 @@
 """Описание изображения моделью роли vision по контракту 9.4."""
 
+from dataclasses import dataclass
 from decimal import Decimal
 
 from pydantic import SecretStr
-from pydantic_ai import Agent, BinaryContent
+from pydantic_ai import Agent, BinaryContent, RunContext
+from pydantic_ai.exceptions import FallbackExceptionGroup, ModelAPIError, UnexpectedModelBehavior
 from pydantic_ai.messages import ModelMessage, ModelResponse
-from pydantic_ai.usage import RunUsage
+from pydantic_ai.usage import RunUsage, UsageLimits
 
 from app.core.config import get_settings
-from app.modules.agent.contract import ImageDescription, ModelUsage
+from app.modules.agent.contract import ImageDescription, ModelUsage, PlanRequest, RunRequest
 from app.modules.agent.models import get_model
 from app.modules.agent.prompt_loader import render_vision_instructions
+from app.modules.projects.tools import ToolError, ToolErrorCode
 
 
 def _vision_usage(usage: RunUsage, messages: list[ModelMessage], model_name: str) -> ModelUsage:
@@ -47,12 +50,49 @@ async def describe_image(
     data: bytes, mime: str, *, user_key: SecretStr | None = None
 ) -> ImageDescription:
     """Возвращает описание и расход; исключения модели обрабатывает вызывающий бэкенд."""
+    return await _describe(data, mime, user_key, RunUsage(), None, VisionCosts())
+
+
+@dataclass
+class VisionCosts:
+    """Стоимость вложенных ответов, которых нет в истории основной модели."""
+
+    total: Decimal = Decimal(0)
+
+    async def read(self, ctx: RunContext[RunRequest] | RunContext[PlanRequest], path: str) -> str:
+        image = await ctx.deps.tools.get_image(path)
+        try:
+            result = await _describe(
+                image.data, image.mime, ctx.deps.user_key, ctx.usage, ctx.usage_limits, self
+            )
+        except (ValueError, ModelAPIError, FallbackExceptionGroup, UnexpectedModelBehavior) as exc:
+            raise ToolError(ToolErrorCode.INTERNAL, "Не удалось описать изображение.") from exc
+        return result.text
+
+
+async def _describe(
+    data: bytes,
+    mime: str,
+    user_key: SecretStr | None,
+    usage: RunUsage,
+    limits: UsageLimits | None,
+    costs: VisionCosts,
+) -> ImageDescription:
     model = get_model("vision", user_key)
-    async with Agent(model, instructions=render_vision_instructions()) as agent:
-        result = await agent.run(
-            ["Опиши этот скриншот.", BinaryContent(data=data, media_type=mime)]
-        )
-    return ImageDescription(
-        text=result.output,
-        usage=_vision_usage(result.usage, result.all_messages(), model.model_name),
-    )
+    async with (
+        Agent(model, instructions=render_vision_instructions()) as agent,
+        agent.iter(
+            ["Опиши этот скриншот.", BinaryContent(data=data, media_type=mime)],
+            usage=usage,
+            usage_limits=limits,
+        ) as run,
+    ):
+        try:
+            async for _ in run:
+                pass
+        finally:
+            measured = _vision_usage(usage, run.new_messages(), model.model_name)
+            costs.total += measured.cost
+        if run.result is None:
+            raise RuntimeError("Модель завершилась без описания")
+        return ImageDescription(text=run.result.output, usage=measured)
