@@ -223,7 +223,7 @@
 1. `feat(chat): quick actions above composer` — это обычные сообщения агенту. Набор лежит в `src/features/chat/quick-actions.ts`, тексты — из A3.4. Действия, которым нужен выбор (например, «Сократи раздел…»), сначала спрашивают раздел.
 
 ### F3.5 E2E-тесты
-**Статус:** не начата — [#134](https://github.com/Vovaprogrammer/BlaBlaTex/issues/134)
+**Статус:** сделана — [#148](https://github.com/Vovaprogrammer/BlaBlaTex/pull/148)
 
 **Ветка:** `test/f3.5-e2e` · **Зависит от:** A2.5, коммит 3 (детерминированная тестовая модель), B3.4
 
