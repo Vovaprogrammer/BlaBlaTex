@@ -1,0 +1,50 @@
+# Накладывается на compose.yaml при запуске отдельного тестового проекта.
+x-e2e-backend: &e2e-backend
+  image: blablatex-e2e-backend:local
+  pull_policy: never
+
+x-e2e-env: &e2e-env
+  APP_ENV: test
+  LLM_TEST_MODE: scripted
+  LLM_PROVIDERS: ""
+  LLM_DEFAULT_PROVIDER: ""
+  LLM_FALLBACK_PROVIDER: ""
+  APP_ENCRYPTION_KEY: ""
+
+services:
+  init:
+    <<: *e2e-backend
+
+  migrate:
+    <<: *e2e-backend
+    environment: *e2e-env
+
+  api:
+    <<: *e2e-backend
+    environment: *e2e-env
+    build:
+      context: ../backend
+      additional_contexts:
+        templates: ../templates
+
+  worker:
+    <<: *e2e-backend
+    environment: *e2e-env
+
+  compiler:
+    image: blablatex-e2e-compiler:local
+    pull_policy: never
+    build:
+      context: ../compiler
+      additional_contexts:
+        templates: ../templates
+
+  web:
+    image: blablatex-e2e-web:local
+    pull_policy: never
+    build:
+      context: ../frontend
+
+networks:
+  egress:
+    internal: true
