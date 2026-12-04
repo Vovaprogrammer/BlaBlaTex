@@ -7,7 +7,16 @@ import refresh from 'eslint-plugin-react-refresh';
 import prettier from 'eslint-config-prettier';
 
 export default defineConfig(
-  { ignores: ['dist/**', 'node_modules/**', 'src/api/schema.d.ts', 'public/mockServiceWorker.js'] },
+  {
+    ignores: [
+      'dist/**',
+      'node_modules/**',
+      'playwright-report/**',
+      'test-results/**',
+      'src/api/schema.d.ts',
+      'public/mockServiceWorker.js',
+    ],
+  },
   {
     files: ['**/*.{js,ts,tsx}'],
     extends: [js.configs.recommended, tseslint.configs.recommended],

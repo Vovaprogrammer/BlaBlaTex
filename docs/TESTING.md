@@ -87,6 +87,41 @@ uv run --locked pytest -q tests/test_agent_scripted.py tests/test_agent_scripted
 Интеграционный тест использует настоящие API, PostgreSQL и Redis; очередь Taskiq —
 в памяти, компилятор и PDF подменены. Проверку настоящего XeLaTeX он не заменяет.
 
+## F3.5 — сквозные тесты Playwright
+
+Понадобятся Docker Compose, Node и pnpm. Тестовый стенд использует Compose-файл
+установки с добавлением `deploy/compose.e2e.yaml`. API, воркер, сайт и компилятор
+собираются из текущего checkout. Для БД и файлов используются отдельные тома
+проекта `blablatex-e2e`. Сайт доступен по адресу `http://127.0.0.1:8765`.
+
+Из корня репозитория запустите стенд:
+
+```sh
+docker compose -p blablatex-e2e -f deploy/compose.yaml -f deploy/compose.e2e.yaml up --build --wait --wait-timeout 180
+```
+
+Из каталога `frontend/` запустите Playwright:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+pnpm test:e2e
+```
+
+В Linux для установки браузера вместе с системными библиотеками используйте
+`pnpm exec playwright install --with-deps chromium`. Если поменяли порт через
+`BBT_PORT`, передайте новый адрес Playwright через `PLAYWRIGHT_BASE_URL`.
+API и воркер используют `APP_ENV=test` и `LLM_TEST_MODE=scripted`. Для запуска
+не нужны ключи провайдеров. При сбое браузера трассировка и скриншоты сохраняются
+в `frontend/test-results/`.
+
+После проверки из корня репозитория остановите стенд. Команда удаляет также
+тома с синтетическими данными проекта `blablatex-e2e`:
+
+```sh
+docker compose -p blablatex-e2e -f deploy/compose.yaml -f deploy/compose.e2e.yaml down --volumes
+```
+
 ## A0.1 — сценарии бенчмарка
 
 Из `tools/llm-bench/`: `uv run --locked ruff check .`,
