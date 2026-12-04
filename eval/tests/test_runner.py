@@ -214,7 +214,8 @@ async def test_pdf_error_is_not_counted_as_download(case: Path, tmp_path: Path):
         return respond(request)
 
     async with httpx.AsyncClient(
-        base_url="http://localhost/api/v1/", transport=httpx.MockTransport(with_invalid_pdf)
+        base_url="http://localhost/api/v1/",
+        transport=httpx.MockTransport(with_invalid_pdf),
     ) as client:
         result = await run_case(client, case, tmp_path / "out", timeout_s=3)
     assert result["error"] == "invalid_pdf"
@@ -339,7 +340,11 @@ def full_run_events() -> list[str]:
         sse("run.tool_result", {"run_id": RUN, "seq": 5}),
         sse(
             "run.finished",
-            {"run_id": RUN, "status": "done", "usage": {"tokens_in": 23, "tokens_out": 7}},
+            {
+                "run_id": RUN,
+                "status": "done",
+                "usage": {"tokens_in": 23, "tokens_out": 7},
+            },
         ),
     ]
 
@@ -358,7 +363,13 @@ async def test_compile_count_requires_full_sse_and_matching_final_seq():
     async with httpx.AsyncClient(
         base_url="http://localhost/api/v1/", transport=httpx.MockTransport(respond)
     ) as client:
-        assert await wait_run(client, PROJECT, RUN, MESSAGE, 3) == ("done", 23, 7, 1)
+        assert await wait_run(client, PROJECT, RUN, MESSAGE, 3) == (
+            "done",
+            23,
+            7,
+            1,
+            None,
+        )
 
 
 @pytest.mark.asyncio
@@ -402,9 +413,11 @@ async def test_compile_count_is_unknown_for_incomplete_evidence(problem: str):
     async with httpx.AsyncClient(
         base_url="http://localhost/api/v1/", transport=httpx.MockTransport(respond)
     ) as client:
-        status, tokens_in, tokens_out, count = await wait_run(client, PROJECT, RUN, MESSAGE, 0.2)
+        status, tokens_in, tokens_out, count, repairs = await wait_run(
+            client, PROJECT, RUN, MESSAGE, 0.2
+        )
     assert status == "done"
-    assert count is None
+    assert count is None and repairs is None
     if problem not in ("missing_finish", "disconnected"):
         assert (tokens_in, tokens_out) == (23, 7)
 
@@ -421,4 +434,59 @@ async def test_complete_no_tool_events_reports_zero_calls():
     async with httpx.AsyncClient(
         base_url="http://localhost/api/v1/", transport=httpx.MockTransport(respond)
     ) as client:
-        assert await wait_run(client, PROJECT, RUN, MESSAGE, 3) == ("done", 23, 7, 0)
+        assert await wait_run(client, PROJECT, RUN, MESSAGE, 3) == ("done", 23, 7, 0, 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("edit_ok", "finish_id", "expected"),
+    [(True, "one", 1), (False, "one", 0), (True, "other", None)],
+)
+async def test_repair_iterations_follow_project_builds_and_confirmed_edits(
+    edit_ok, finish_id, expected
+):
+    events = [full_run_events()[0]]
+    seq = 0
+
+    def tool(event, call_id, **fields):
+        nonlocal seq
+        seq += 1
+        events.append(
+            sse(
+                "run.tool_" + event,
+                dict(run_id=RUN, seq=seq, call_id=call_id, **fields),
+            )
+        )
+
+    def build(call_id, build_id, status):
+        tool("call", call_id, tool="compile")
+        events.append(sse("build.started", {"build_id": build_id}))
+        events.append(
+            sse(
+                "build.finished",
+                {
+                    "build_id": finish_id if build_id == "one" else build_id,
+                    "status": status,
+                },
+            )
+        )
+        tool("result", call_id, ok=True)
+
+    build("first", "one", "error")
+    tool("call", "edit", tool="edit_file")
+    tool("result", "edit", ok=edit_ok)
+    tool("call", "write", tool="write_file")
+    tool("result", "write", ok=edit_ok)
+    build("second", "two", "ok")
+    build("third", "three", "ok")
+    events.append(full_run_events()[-1])
+
+    def respond(request):
+        if request.url.path.endswith("/events"):
+            return httpx.Response(200, text="".join(events))
+        return httpx.Response(200, json={"items": [{"id": MESSAGE, "status": "done", "seq": seq}]})
+
+    async with httpx.AsyncClient(
+        base_url="http://localhost/", transport=httpx.MockTransport(respond)
+    ) as client:
+        assert (await wait_run(client, PROJECT, RUN, MESSAGE, 3))[-2:] == (3, expected)

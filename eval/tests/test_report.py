@@ -67,6 +67,7 @@ def test_overview_preserves_partial_results_per_case() -> None:
             {
                 "case_id": "a",
                 "run_status": "done",
+                "repair_iterations": 2,
                 "tokens_in": 0,
                 "pdf_downloaded": True,
                 "section_files": {"Цель": True},
@@ -74,7 +75,7 @@ def test_overview_preserves_partial_results_per_case() -> None:
             {"case_id": "b", "run_status": "failed", "error": "run_timeout"},
         ]
     )
-    assert "| a | done | недоступно | да | файлы есть | 0 | недоступно |" in text
+    assert "| a | done | недоступно | да | файлы есть | 2 | 0 | недоступно |" in text
     assert "| b | failed | недоступно | недоступно | не проверено | недоступно |" in text
     assert "run_timeout" in text
 

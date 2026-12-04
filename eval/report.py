@@ -27,8 +27,11 @@ def render_overview(results: list[dict[str, Any]]) -> str:
     lines = [
         "# Сводка eval",
         "",
-        "| Кейс | Прогон | Сборка | PDF | Файлы разделов | Вход | Выход | Стоимость | Ошибка |",
-        "|---|---|---|---|---|---:|---:|---|---|",
+        (
+            "| Кейс | Прогон | Сборка | PDF | Файлы разделов | Итерации исправления | "
+            "Вход | Выход | Стоимость | Ошибка |"
+        ),
+        "|---|---|---|---|---|---:|---:|---:|---|---|",
     ]
     for result in results:
         pdf = {True: "да", False: "нет"}.get(result.get("pdf_downloaded"))
@@ -46,13 +49,19 @@ def render_overview(results: list[dict[str, Any]]) -> str:
             result.get("build_status"),
             pdf,
             presence,
+            result.get("repair_iterations"),
             result.get("tokens_in"),
             result.get("tokens_out"),
             result.get("cost"),
             _error(result),
         )
         lines.append("| " + " | ".join(_cell(value) for value in values) + " |")
-    lines.extend(["", "Наличие файлов не подтверждает заполненность или включение разделов в PDF."])
+    lines.extend(
+        [
+            "",
+            "Наличие файлов не подтверждает заполненность или включение разделов в PDF.",
+        ]
+    )
     return "\n".join(lines) + "\n"
 
 
@@ -77,7 +86,7 @@ def render_report(result: dict[str, Any], case: dict[str, Any]) -> str:
         f"| Выходные токены | {_cell(result.get('tokens_out'))} |",
         f"| Стоимость | {_cell(result.get('cost'))} |",
         f"| Вызовы compile | {_cell(result.get('compile_calls'))} |",
-        "| Итерации исправления | недоступно |",
+        f"| Итерации исправления | {_cell(result.get('repair_iterations'))} |",
         f"| Ошибка | {_cell(_error(result))} |",
         "",
         "Вызовы compile не равны числу исправлений. Чек-лист требует ручной проверки: "
