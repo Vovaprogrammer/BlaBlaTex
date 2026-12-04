@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { expect, test } from 'vitest';
-import { demoId, timestamp } from '@/mocks/data';
+import { demoId, newFile, ownedProject, timestamp } from '@/mocks/data';
 import { failure } from '@/mocks/responses';
 import { emitMockEvent } from '@/mocks/project-events';
 import { renderApp } from '@/test/render-app';
@@ -28,6 +28,116 @@ test('Shift+Enter добавляет строку, Enter отправляет, �
   await user.click(stop);
   expect(await screen.findByRole('button', { name: 'Отправить' })).toBeDisabled();
   expect(await list.findByText('Ответ остановлен.')).toBeInTheDocument();
+});
+
+test('исправление сборки отправляется сразу и сохраняет черновик с вложением', async () => {
+  const uploaded = newFile('materials/черновик.txt', 'данные', 'material');
+  server.use(
+    http.post('/api/v1/projects/:pid/upload', () =>
+      HttpResponse.json({ items: [uploaded.info] }, { status: 201 }),
+    ),
+  );
+  const user = userEvent.setup();
+  renderApp(`/projects/${demoId}`);
+  await screen.findByText('Опишите, что нужно сделать с документом.');
+  const form = await screen.findByRole('form', { name: 'Написать сообщение' });
+  const input = within(form).getByRole('textbox');
+  input.focus();
+  await user.keyboard('Черновик');
+  expect(input).toHaveValue('Черновик');
+  const picker = form.querySelector<HTMLInputElement>('input[type=file]');
+  if (!picker) throw new Error('В чате нет поля загрузки файлов');
+  await user.upload(picker, new File(['данные'], 'черновик.txt', { type: 'text/plain' }));
+  const attachment = await within(form).findByRole('button', {
+    name: 'Убрать из сообщения: materials/черновик.txt',
+  });
+  const quickAction = screen.getByRole('button', { name: 'Исправить сборку' });
+  await waitFor(() => expect(quickAction).toBeEnabled());
+  expect(input).toHaveValue('Черновик');
+  await user.click(quickAction);
+  expect(
+    await screen.findByText(
+      'Исправь ошибки сборки отчёта. Сохрани текст и рисунки, затем сообщи, собрался ли PDF и что потребовалось изменить.',
+    ),
+  ).toBeInTheDocument();
+  expect(quickAction).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Сократить раздел' })).toBeDisabled();
+  expect(input).toHaveValue('Черновик');
+  expect(attachment).toBeInTheDocument();
+});
+
+test.each([
+  {
+    action: 'Сократить раздел',
+    text: 'Сократи раздел «Цель работы (main.tex)» до одного абзаца. Сохрани результаты, единицы и ссылки на материалы.',
+  },
+  {
+    action: 'Добавить таблицу',
+    fileLabel: 'Материал',
+    file: 'materials/опыт/результаты.csv',
+    text: 'Добавь в раздел «Цель работы (main.tex)» таблицу по файлу «materials/опыт/результаты.csv». Возьми названия столбцов, значения и единицы из файла. Если чего-то не хватает, спроси меня.',
+  },
+  {
+    action: 'Вставить скриншот',
+    fileLabel: 'Изображение',
+    file: 'materials/опыт/схема.png',
+    text: 'Вставь «materials/опыт/схема.png» в раздел «Цель работы (main.tex)». Подпиши только то, что видно на изображении. Если файл недоступен или текст не читается, сообщи мне.',
+  },
+  {
+    action: 'Объяснить проще',
+    text: 'Перепиши раздел «Цель работы (main.tex)» более простым языком. Сохрани шаги решения, числа и выводы. Если вывод не подтверждён материалами, спроси меня о нём в чате.',
+  },
+])(
+  '$action отправляет сообщение с выбранными путями',
+  async ({ action, fileLabel, file, text }) => {
+    const project = ownedProject(demoId);
+    const csv = newFile('materials/опыт/результаты.csv', 'x,y\n1,2', 'material');
+    const image = newFile('materials/опыт/схема.png', '', 'material');
+    image.info = { ...image.info, kind: 'binary', mime: 'image/png' };
+    project?.files.set(csv.info.path, csv);
+    project?.files.set(image.info.path, image);
+
+    const user = userEvent.setup();
+    renderApp(`/projects/${demoId}`);
+    const button = await screen.findByRole('button', { name: action });
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    const dialog = within(await screen.findByRole('dialog', { name: action }));
+    const submit = dialog.getByRole('button', { name: 'Отправить запрос' });
+    expect(submit).toBeDisabled();
+    await dialog.findByRole('option', { name: 'Цель работы' });
+    await user.selectOptions(dialog.getByRole('combobox', { name: 'Раздел' }), 'goal');
+    if (fileLabel && file) {
+      expect(submit).toBeDisabled();
+      await dialog.findByRole('option', { name: file });
+      expect(dialog.queryByRole('option', { name: 'main.tex' })).not.toBeInTheDocument();
+      if (fileLabel === 'Изображение') {
+        expect(dialog.queryByRole('option', { name: csv.info.path })).not.toBeInTheDocument();
+      }
+      await user.selectOptions(dialog.getByRole('combobox', { name: fileLabel }), file);
+    }
+    await user.click(submit);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: action })).not.toBeInTheDocument(),
+    );
+  },
+);
+
+test('отмена выбора закрывает окно и возвращает фокус на быстрое действие', async () => {
+  const user = userEvent.setup();
+  renderApp(`/projects/${demoId}`);
+  const button = await screen.findByRole('button', { name: 'Добавить таблицу' });
+  await waitFor(() => expect(button).toBeEnabled());
+  await user.click(button);
+  const dialog = within(await screen.findByRole('dialog', { name: 'Добавить таблицу' }));
+  expect(
+    await dialog.findByRole('option', { name: 'Нет загруженных материалов' }),
+  ).toBeInTheDocument();
+  await user.click(dialog.getByRole('button', { name: 'Отмена' }));
+  await waitFor(() => expect(button).toHaveFocus());
+  expect(screen.queryByRole('dialog', { name: 'Добавить таблицу' })).not.toBeInTheDocument();
+  expect(screen.getByText('Опишите, что нужно сделать с документом.')).toBeInTheDocument();
 });
 
 test('ошибка отправки показана рядом с полем и сохраняет черновик', async () => {

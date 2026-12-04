@@ -230,6 +230,7 @@ function WorkspaceProject({ id }: { id: string }) {
                 <div hidden={showPlan} className="min-h-0 flex-1">
                   <ProjectChat
                     project={id}
+                    templateSlug={project.data?.template_slug ?? ''}
                     chat={chat}
                     actions={chatActions}
                     older={older}

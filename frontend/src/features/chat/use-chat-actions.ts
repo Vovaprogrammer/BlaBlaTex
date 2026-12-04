@@ -10,7 +10,7 @@ import { confirmReportPlan, makeReportPlan, planKey } from '@/features/plan/plan
 import { chatKey, postChatMessage, type Run } from './chat-data';
 
 const maxLength = 10_000;
-type RunInput = string | { kind: 'plan' | 'confirm' };
+type RunInput = { kind: 'message' | 'quick-action'; text: string } | { kind: 'plan' | 'confirm' };
 export function isQuotaExceeded(error: unknown): error is ApiError {
   return error instanceof ApiError && error.status === 429 && error.code === 'quota_exceeded';
 }
@@ -40,7 +40,7 @@ export function useChatActions(id: string, upload: MaterialUpload, refresh: () =
     meta: { sessionUserId: owner },
     mutationFn: async (body: RunInput) => {
       if (!current()) throw new DOMException('Сессия изменилась', 'AbortError');
-      if (typeof body === 'string') return postChatMessage(id, body);
+      if ('text' in body) return postChatMessage(id, body.text);
       return body.kind === 'plan' ? makeReportPlan(id) : confirmReportPlan(id);
     },
     onSuccess(data, body) {
@@ -57,7 +57,7 @@ export function useChatActions(id: string, upload: MaterialUpload, refresh: () =
           active_run: old.active_run ?? (answered ? null : data.run),
         };
       });
-      if (typeof body === 'string') {
+      if (body.kind === 'message') {
         setText('');
         setPaths([]);
       } else if (body.kind === 'confirm') {
@@ -106,7 +106,7 @@ export function useChatActions(id: string, upload: MaterialUpload, refresh: () =
   }
   async function submit(active: Run | null) {
     if (!payload || tooLong) return;
-    await startRun(payload, active);
+    await startRun({ kind: 'message', text: payload }, active);
   }
   async function startRun(body: RunInput, active: Run | null) {
     if (active || submitLock.current || attaching.current) return false;
@@ -131,6 +131,8 @@ export function useChatActions(id: string, upload: MaterialUpload, refresh: () =
     uploadError,
     send,
     submit,
+    sendQuickAction: (text: string, active: Run | null) =>
+      startRun({ kind: 'quick-action', text }, active),
     makePlan: (active: Run | null) => startRun({ kind: 'plan' }, active),
     confirmPlan: (active: Run | null) => startRun({ kind: 'confirm' }, active),
     cancel,
