@@ -4,18 +4,21 @@ import { ErrorState, LoadingState } from '@/components/screen-state';
 import { Button } from '@/components/ui/button';
 import { ChatComposer } from './chat-composer';
 import { ChatMessages } from './chat-messages';
+import { ChatQuickActions } from './chat-quick-actions';
 import type { useChatData } from './chat-data';
 import type { ChatActions } from './use-chat-actions';
 import type { useOlderMessages } from './use-older-messages';
 
 export function ProjectChat({
   project,
+  templateSlug,
   chat,
   actions,
   older,
   onOpenPlan,
 }: {
   project: string;
+  templateSlug: string;
   onOpenPlan: () => void;
   chat: ReturnType<typeof useChatData>;
   actions: ChatActions;
@@ -71,7 +74,13 @@ export function ProjectChat({
           )
         }
       />
-      <div className="mx-3 mb-2 shrink-0 lg:mx-5">
+      <ChatQuickActions
+        project={project}
+        templateSlug={templateSlug}
+        actions={actions}
+        active={active}
+        unavailable={!history.data}
+      >
         <Button
           variant="outline"
           size="sm"
@@ -80,7 +89,7 @@ export function ProjectChat({
         >
           Составить план
         </Button>
-      </div>
+      </ChatQuickActions>
       <ChatComposer actions={actions} active={active} unavailable={!history.data} />
     </section>
   );
