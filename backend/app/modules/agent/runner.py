@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import suppress
+from dataclasses import dataclass, field
 from decimal import Decimal
 
 import structlog
@@ -28,13 +29,14 @@ from pydantic_ai.usage import RunUsage, UsageLimits
 
 from app.core.config import get_settings
 from app.modules.agent.contract import ModelUsage, RunRequest, RunResult, RunStatus
-from app.modules.agent.fix_loop import FixLoopStopped
+from app.modules.agent.fix_loop import FixLoop, FixLoopStopped
 from app.modules.agent.models import get_model
 from app.modules.agent.prompt_loader import render_instructions
 from app.modules.agent.tools import register_tools
-from app.modules.projects.tools import ToolError, ToolErrorCode
+from app.modules.projects.tools import BuildResult, ToolError, ToolErrorCode
 
 LIMIT_ERROR = "Превышен лимит токенов прогона."
+REQUEST_LIMIT_ERROR = "Превышен лимит запросов модели за прогон."
 MODEL_ERROR = "Модель сейчас недоступна. Попробуйте ещё раз."
 CONFIG_ERROR = "Модель для чата не настроена."
 # Сколько раз модель может исправить вызов инструмента с неверными аргументами. По умолчанию
@@ -44,10 +46,40 @@ TOOL_RETRIES = 3
 logger = structlog.get_logger(__name__)
 
 
+@dataclass
+class RunState:
+    """Общие лимиты, история расходов и политика сборки одного прогона."""
+
+    usage: RunUsage = field(default_factory=RunUsage)
+    messages: list[ModelMessage] = field(default_factory=list)
+    fix_loop: FixLoop = field(default_factory=FixLoop)
+    model: str = ""
+    pending_build: BuildResult | None = None
+
+    def record_compile(self, result: BuildResult) -> None:
+        """Запоминает ошибку последней сборки модели до обработки оркестратором."""
+        self.pending_build = result if result.status != "ok" else None
+
+    def invalidate_compile(self) -> None:
+        """После изменения файлов прежняя диагностика больше не актуальна."""
+        self.pending_build = None
+
+
 async def run_agent(request: RunRequest) -> RunResult:
     """Запускает агента с инструментами проекта и публикует текст по мере получения."""
-    usage = RunUsage()
-    messages: list[ModelMessage] = []
+    state = RunState()
+    if request.plan is not None:
+        from app.modules.agent.section_generation import run_sections
+
+        return await run_sections(request, state)
+    return await _run_single(request, state)
+
+
+async def _run_single(request: RunRequest, state: RunState) -> RunResult:
+    """Одна модельная сессия с общим учётом всего прогона."""
+    usage = state.usage
+    messages = state.messages
+    initial_requests = usage.requests
     chunks: list[str] = []
     status: RunStatus = "done"
     error: str | None = None
@@ -74,7 +106,12 @@ async def run_agent(request: RunRequest) -> RunResult:
         instructions=instructions,
         retries={"tools": TOOL_RETRIES},
     )
-    register_tools(agent)
+    register_tools(
+        agent,
+        fix_loop=state.fix_loop,
+        on_compile=state.record_compile,
+        on_mutation=state.invalidate_compile,
+    )
     history = [
         ModelRequest(parts=[UserPromptPart(message.text)])
         if message.role == "user"
@@ -88,7 +125,11 @@ async def run_agent(request: RunRequest) -> RunResult:
             message_history=history,
             deps=request,
             usage=usage,
-            usage_limits=UsageLimits(total_tokens_limit=request.max_tokens),
+            usage_limits=UsageLimits(
+                # До объединения с A3.5 поле отсутствует; его значение по умолчанию — 50.
+                request_limit=getattr(get_settings(), "agent_run_max_requests", 50),
+                total_tokens_limit=request.max_tokens,
+            ),
         ) as stream,
     ):
 
@@ -116,7 +157,8 @@ async def run_agent(request: RunRequest) -> RunResult:
         except RunCancelled:
             status = "cancelled"
         except UsageLimitExceeded as exc:
-            status, error = "failed", LIMIT_ERROR
+            status = "failed"
+            error = REQUEST_LIMIT_ERROR if "request_limit" in exc.message else LIMIT_ERROR
             _log_failure(request, exc)
         except (ModelAPIError, FallbackExceptionGroup, UnexpectedModelBehavior) as exc:
             status, error = "failed", MODEL_ERROR
@@ -126,8 +168,9 @@ async def run_agent(request: RunRequest) -> RunResult:
             with suppress(asyncio.CancelledError):
                 await watcher
         # При ранней отмене граф мог ещё не начать выполнение.
-        if usage.requests:
-            messages = stream.new_messages()
+        if usage.requests > initial_requests:
+            messages.extend(stream.new_messages())
+    state.model = model.model_name
     if request.cancel.is_set():
         status, error = "cancelled", None
     return RunResult(
@@ -141,8 +184,7 @@ async def run_agent(request: RunRequest) -> RunResult:
 def _log_failure(request: RunRequest, exc: Exception) -> None:
     """Почему прогон не удался — в лог воркера: студент видит только общее сообщение.
 
-    Без тела ответа провайдера и текста модели: тип ошибки, HTTP-статус и сообщение
-    PydanticAI — в нём имя инструмента или лимит, а не данные студента.
+    Без тела ответа провайдера и текста модели: только тип ошибки и HTTP-статус.
     """
     errors = list(exc.exceptions) if isinstance(exc, FallbackExceptionGroup) else [exc]
     logger.warning(
@@ -157,8 +199,6 @@ def _describe(error: BaseException) -> str:
     name = type(error).__name__
     if isinstance(error, ModelHTTPError):
         return f"{name} {error.status_code} {error.model_name}"
-    if isinstance(error, (UnexpectedModelBehavior, UsageLimitExceeded)):
-        return f"{name}: {error.message}"
     return name
 
 

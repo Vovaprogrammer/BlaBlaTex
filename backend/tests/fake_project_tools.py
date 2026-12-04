@@ -185,6 +185,7 @@ class FakeProjectTools:
         materials: Mapping[str, FakeMaterial] | None = None,
         builds: CompileScenario = (),
         guide: TemplateGuide | None = None,
+        main_file: str | None = None,
         profile: ProfileOut | None = None,
         actor: Actor = "ai",
         checks: Collection[CheckId] = CHECK_IDS,
@@ -200,6 +201,7 @@ class FakeProjectTools:
         # Свой счётчик, а не calls: тест может очистить calls между шагами.
         self._compiles = 0
         self._guide = guide or DEFAULT_GUIDE
+        self._main_file = main_file or self._guide.main_file
         self._profile = profile or DEFAULT_PROFILE
         self._checks = set(checks)
         self._build_logs = dict(build_logs or {})
@@ -369,10 +371,18 @@ class FakeProjectTools:
         return self._profile.model_copy(deep=True)
 
     async def run_checks(self) -> CheckResult:
+        return self._run_checks(require_sections=False)
+
+    async def run_report_checks(self) -> CheckResult:
+        """Финальные проверки прогона с обязательными разделами."""
+        return self._run_checks(require_sections=True)
+
+    def _run_checks(self, *, require_sections: bool) -> CheckResult:
         self.calls.append("run_checks")
+        checks = self._checks | {"section-empty"} if require_sections else self._checks
         outcome = None
         build_id = None
-        if self._checks & PDF_CHECKS:
+        if checks & PDF_CHECKS:
             if self._last_build is not None and self._last_build[0] == self._revision:
                 result = self._last_build[1]
             else:
@@ -380,7 +390,7 @@ class FakeProjectTools:
             build_id = result.build_id
             errors = sum(error.severity == "error" for error in result.errors)
             outcome = BuildOutcome(result.status, errors, self._build_logs.get(build_id))
-        findings = check_project(self._snapshot(), self._checks, outcome)
+        findings = check_project(self._snapshot(), checks, outcome)
         errors_count = sum(finding.level == "error" for finding in findings)
         return CheckResult(
             findings=findings,
@@ -411,7 +421,7 @@ class FakeProjectTools:
             profile.department,
         ]
         return Snapshot(
-            main_file=guide.main_file,
+            main_file=self._main_file,
             sections=tuple(
                 SectionSpec(section.title, section.file, section.required)
                 for section in guide.sections

@@ -82,6 +82,7 @@ async def run_checks(
     poll_s: float = builds_service.WAIT_POLL_S,
     before_build: Callable[[], Awaitable[None]] | None = None,
     guard: Guard | None = None,
+    require_sections: bool = False,
 ) -> CheckResult:
     """Проверки проекта: по исходнику — сразу, по PDF — по сборке текущих файлов.
 
@@ -92,9 +93,12 @@ async def run_checks(
     """
     started = time.monotonic()
     project = await _snapshot(sessionmaker, templates, project_id)
+    checks = project.checks
+    if require_sections and "section-empty" not in checks:
+        checks = [*checks, "section-empty"]
     outcome: BuildOutcome | None = None
     build: Build | None = None
-    if PDF_CHECKS & set(project.checks):
+    if PDF_CHECKS & set(checks):
         waiter = _BuildWaiter(
             sessionmaker,
             project_id,
@@ -107,7 +111,7 @@ async def run_checks(
         build, current = await waiter.current_build(compiler, project)
         if current:
             outcome = await _outcome(storage, build)
-    findings = await asyncio.to_thread(check_project, project.snapshot, project.checks, outcome)
+    findings = await asyncio.to_thread(check_project, project.snapshot, checks, outcome)
     errors = sum(finding.level == "error" for finding in findings)
     result = CheckResult(
         findings=findings,
