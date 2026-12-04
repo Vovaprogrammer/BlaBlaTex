@@ -53,7 +53,13 @@ async def test_scripted_fix_cycle(
     failed = BuildResult(
         status="error", build_id=uuid4(), pages=None, warnings_count=0, errors=[error]
     )
-    tools = FakeProjectTools({"main.tex": source}, builds=[failed, build_ok()])
+    empty_document = name == "unknown_package"
+    after_edit = (
+        BuildResult(status="error", build_id=uuid4(), pages=None, warnings_count=0, errors=[])
+        if empty_document
+        else build_ok()
+    )
+    tools = FakeProjectTools({"main.tex": source}, builds=[failed, after_edit])
     events = FakeRunEvents()
     request = RunRequest(
         uuid4(),
@@ -75,12 +81,19 @@ async def test_scripted_fix_cycle(
             args = json.dumps({"path": "main.tex", "old": old, "new": new}, ensure_ascii=False)
             yield {0: DeltaToolCall("edit_file", args, tool_call_id="edit")}
         else:
-            yield "Готово."
+            if empty_document:
+                assert info.instructions and "не повторяй сборку без изменений" in info.instructions
+                yield "Пакет удалён. Исходник пуст, PDF не создан. Пришлите текст."
+            else:
+                yield "Готово."
 
     monkeypatch.setattr(
         runner, "get_model", lambda role, key: FunctionModel(stream_function=stream)
     )
     result = await runner.run_agent(request)
     assert result.status == "done"
+    if empty_document:
+        assert "PDF не создан. Пришлите текст" in result.text
+        assert tools.calls.count("compile") == 2
     assert tools.content("main.tex") == source.replace(old, new, 1)
     assert events.types == ["run.tool_call", "run.tool_result"] * 3 + ["run.delta"]
