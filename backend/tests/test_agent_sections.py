@@ -605,7 +605,7 @@ async def test_cancel_during_required_compile(monkeypatch: pytest.MonkeyPatch) -
     assert "run_checks" not in tools.calls
 
 
-async def test_material_scope() -> None:
+async def test_material_scope_and_chunks() -> None:
     text = "a" * 20000 + "сравнения: 57; QuickSort"
     tools = FakeProjectTools(
         materials={
@@ -614,6 +614,10 @@ async def test_material_scope() -> None:
         }
     )
     scoped = SectionMaterials(tools, ["materials/one.txt"])
+    first = await scoped.read_material("materials/one.txt", 0, 100000)
+    second = await scoped.read_material("materials/one.txt", len(first.text))
+    assert len(first.text) == 20000 and first.total == len(text)
+    assert second.text == "сравнения: 57; QuickSort"
     assert [item.path for item in await scoped.list_materials()] == ["materials/one.txt"]
     assert "materials/two.txt" not in [item.path for item in await scoped.list_files()]
     assert not await scoped.search("secret")

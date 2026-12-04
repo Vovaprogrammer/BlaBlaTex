@@ -39,7 +39,7 @@ class SectionMaterials:
         self, path: str, offset: int = 0, limit: int = DEFAULT_MATERIAL_LIMIT
     ) -> MaterialText:
         self._check(path)
-        return await self._tools.read_material(path, offset, limit)
+        return await self._tools.read_material(path, offset, min(limit, DEFAULT_MATERIAL_LIMIT))
 
     async def get_image(self, path: str) -> ImageData:
         self._check(path)
