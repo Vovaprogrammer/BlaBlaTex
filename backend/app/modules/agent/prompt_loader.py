@@ -20,6 +20,16 @@ def render_instructions(guide: TemplateGuide | None = None) -> str:
     return f"{system}\n\n{report}"
 
 
+def render_section_request(section_json: str) -> str:
+    """Запрос для одного раздела подтверждённого плана."""
+    return _ENV.get_template("section.md").render(section_json=section_json)
+
+
+def render_section_repair(diagnostic_json: str) -> str:
+    """Запрос на исправление ошибок обязательной сборки."""
+    return _ENV.get_template("section_repair.md").render(diagnostic_json=diagnostic_json)
+
+
 def render_vision_instructions() -> str:
     """Инструкции для описания скриншота без домыслов."""
     return _ENV.get_template("vision.md").render()

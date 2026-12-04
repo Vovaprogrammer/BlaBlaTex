@@ -279,6 +279,21 @@ class ServiceProjectTools:
                 poll_s=self._poll_s,
             )
 
+    async def run_report_checks(self) -> CheckResult:
+        """Внутренние финальные проверки отчёта на одном штатном снимке проекта."""
+        with _tool_errors():
+            return await checks_service.run_checks(
+                self._sessions,
+                self._storage,
+                self._templates,
+                self.context.project_id,
+                compiler=self._compiler,
+                enqueue=self._enqueue,
+                wait_s=COMPILE_TIMEOUT_S,
+                poll_s=self._poll_s,
+                require_sections=True,
+            )
+
     async def _project(self, session: AsyncSession) -> Project:
         project = await projects_service.get_project(session, self.context.project_id)
         if project is None:

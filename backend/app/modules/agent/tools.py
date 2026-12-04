@@ -1,6 +1,8 @@
 """Инструменты PydanticAI поверх проектных сервисов."""
 
+import inspect
 from collections.abc import Awaitable, Callable
+from functools import wraps
 
 from pydantic_ai import Agent, BinaryContent, RunContext, ToolReturn
 
@@ -20,7 +22,8 @@ async def _call[T](
     summary: str,
 ) -> T | str:
     name, call_id = ctx.tool_name, ctx.tool_call_id
-    assert name is not None and call_id is not None
+    if name is None or call_id is None:
+        raise RuntimeError("В контексте инструмента отсутствуют имя или идентификатор вызова")
     if ctx.deps.cancel.is_set():
         return "Прогон отменён."
     await ctx.deps.events.tool_call(call_id, name, summary)
@@ -43,18 +46,44 @@ async def _call[T](
     return result
 
 
-def register_tools(agent: Agent[RunRequest, str]) -> None:
-    fix_loop = FixLoop()
+def _ignore_extra_arguments(
+    function: Callable[..., Awaitable[object]],
+) -> Callable[..., Awaitable[object]]:
+    """Пропускает неизвестные аргументы до вызова, сохраняя проверку известных."""
+    signature = inspect.signature(function)
+    parameters = list(signature.parameters.values())
+    allowed = {parameter.name for parameter in parameters[1:]}
 
-    # Инструментам без параметров модели часто передают лишнее, например {"path": "."}.
-    # Без **_ignored это ошибка проверки, и после повторов прогон падает целиком, хотя
-    # лишний параметр ни на что не влияет. Поэтому такие инструменты его пропускают.
+    @wraps(function)
+    async def wrapped(ctx: RunContext[RunRequest], /, **arguments: object) -> object:
+        return await function(
+            ctx, **{key: value for key, value in arguments.items() if key in allowed}
+        )
+
+    # PydanticAI строит схему по сигнатуре; неизвестные поля разрешает **extra.
+    extra = inspect.Parameter("_extra", inspect.Parameter.VAR_KEYWORD, annotation=object)
+    wrapped.__annotations__ = {**wrapped.__annotations__, "_extra": object}
+    wrapped.__signature__ = signature.replace(parameters=[*parameters, extra])
+    return wrapped
+
+
+def register_tools(
+    agent: Agent[RunRequest, str],
+    *,
+    fix_loop: FixLoop | None = None,
+    on_compile: Callable[[BuildResult], None] | None = None,
+    on_mutation: Callable[[], None] | None = None,
+) -> None:
+    fix_loop = fix_loop if fix_loop is not None else FixLoop()
+
     @agent.tool
-    async def list_files(ctx: RunContext[RunRequest], **_ignored: object) -> object:
+    @_ignore_extra_arguments
+    async def list_files(ctx: RunContext[RunRequest]) -> object:
         """Показать дерево файлов и папок проекта."""
         return await _call(ctx, ctx.deps.tools.list_files, "Список файлов")
 
     @agent.tool
+    @_ignore_extra_arguments
     async def read_file(
         ctx: RunContext[RunRequest],
         path: str,
@@ -67,6 +96,7 @@ def register_tools(agent: Agent[RunRequest, str]) -> None:
         )
 
     @agent.tool
+    @_ignore_extra_arguments
     async def search(
         ctx: RunContext[RunRequest], query: str, max_results: int = DEFAULT_MAX_RESULTS
     ) -> object:
@@ -76,26 +106,56 @@ def register_tools(agent: Agent[RunRequest, str]) -> None:
         )
 
     @agent.tool(sequential=True)
+    @_ignore_extra_arguments
     async def write_file(ctx: RunContext[RunRequest], path: str, content: str) -> object:
         """Создать текстовый файл или записать в него полное содержимое."""
-        return await _call(ctx, lambda: ctx.deps.tools.write_file(path, content), f"Запись {path}")
+
+        async def write() -> object:
+            result = await ctx.deps.tools.write_file(path, content)
+            if on_mutation is not None:
+                on_mutation()
+            return result
+
+        return await _call(ctx, write, f"Запись {path}")
 
     @agent.tool(sequential=True)
+    @_ignore_extra_arguments
     async def edit_file(ctx: RunContext[RunRequest], path: str, old: str, new: str) -> object:
         """Заменить точный фрагмент old на new. Фрагмент должен встречаться ровно один раз."""
-        return await _call(ctx, lambda: ctx.deps.tools.edit_file(path, old, new), f"Правка {path}")
+
+        async def edit() -> object:
+            result = await ctx.deps.tools.edit_file(path, old, new)
+            if on_mutation is not None:
+                on_mutation()
+            return result
+
+        return await _call(ctx, edit, f"Правка {path}")
 
     @agent.tool(sequential=True)
+    @_ignore_extra_arguments
     async def delete_file(ctx: RunContext[RunRequest], path: str) -> object:
         """Удалить файл или папку со всем её содержимым."""
-        return await _call(ctx, lambda: ctx.deps.tools.delete_file(path), f"Удаление {path}")
+
+        async def delete() -> None:
+            await ctx.deps.tools.delete_file(path)
+            if on_mutation is not None:
+                on_mutation()
+
+        return await _call(ctx, delete, f"Удаление {path}")
 
     @agent.tool(sequential=True)
-    async def compile(ctx: RunContext[RunRequest], **_ignored: object) -> object:
+    @_ignore_extra_arguments
+    async def compile(ctx: RunContext[RunRequest]) -> object:
         """Собрать отчёт в PDF и вернуть статус сборки и диагностику."""
 
         async def build() -> BuildResult:
             result = await ctx.deps.tools.compile()
+            if on_compile is not None:
+                on_compile(result)
+            if result.status == "timeout":
+                raise FixLoopStopped(
+                    "Сборка ещё выполняется. Дождитесь её завершения и проверьте результат."
+                )
             fix_loop.check(result)
             return result.model_copy(
                 update={
@@ -106,16 +166,19 @@ def register_tools(agent: Agent[RunRequest, str]) -> None:
         return await _call(ctx, build, "Сборка PDF")
 
     @agent.tool(sequential=True)
-    async def run_checks(ctx: RunContext[RunRequest], **_ignored: object) -> object:
+    @_ignore_extra_arguments
+    async def run_checks(ctx: RunContext[RunRequest]) -> object:
         """Проверить отчёт и получить находки и состояние проверки PDF."""
         return await _call(ctx, ctx.deps.tools.run_checks, "Проверка отчёта")
 
     @agent.tool
-    async def list_materials(ctx: RunContext[RunRequest], **_ignored: object) -> object:
+    @_ignore_extra_arguments
+    async def list_materials(ctx: RunContext[RunRequest]) -> object:
         """Показать загруженные материалы и готовность извлечённого текста."""
         return await _call(ctx, ctx.deps.tools.list_materials, "Список материалов")
 
     @agent.tool
+    @_ignore_extra_arguments
     async def read_material(
         ctx: RunContext[RunRequest], path: str, offset: int = 0, limit: int = DEFAULT_MATERIAL_LIMIT
     ) -> object:
@@ -125,6 +188,7 @@ def register_tools(agent: Agent[RunRequest, str]) -> None:
         )
 
     @agent.tool
+    @_ignore_extra_arguments
     async def get_image(ctx: RunContext[RunRequest], path: str) -> ToolReturn[str] | str:
         """Посмотреть загруженное изображение PNG или JPEG."""
         image = await _call(ctx, lambda: ctx.deps.tools.get_image(path), f"Изображение {path}")
@@ -136,11 +200,13 @@ def register_tools(agent: Agent[RunRequest, str]) -> None:
         )
 
     @agent.tool
-    async def get_template_guide(ctx: RunContext[RunRequest], **_ignored: object) -> object:
+    @_ignore_extra_arguments
+    async def get_template_guide(ctx: RunContext[RunRequest]) -> object:
         """Получить разделы, правила, поля и макросы текущего шаблона."""
         return await _call(ctx, ctx.deps.tools.get_template_guide, "Руководство по шаблону")
 
     @agent.tool
-    async def get_profile(ctx: RunContext[RunRequest], **_ignored: object) -> object:
+    @_ignore_extra_arguments
+    async def get_profile(ctx: RunContext[RunRequest]) -> object:
         """Получить учебный профиль владельца проекта."""
         return await _call(ctx, ctx.deps.tools.get_profile, "Учебный профиль")
