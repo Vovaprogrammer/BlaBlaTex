@@ -1,0 +1,58 @@
+name: e2e
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  playwright:
+    name: e2e-playwright
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPOSE_FILE: deploy/compose.yaml:deploy/compose.e2e.yaml
+      COMPOSE_PROJECT_NAME: blablatex-e2e
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+          run_install: false
+      - name: Install dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        working-directory: frontend
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Start the test stack
+        run: docker compose up --build --wait --wait-timeout 180
+      - name: Run Playwright
+        working-directory: frontend
+        run: pnpm test:e2e
+      - name: Collect Compose logs
+        if: failure()
+        run: docker compose logs --no-color > compose-e2e.log
+      - name: Upload diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-diagnostics
+          path: |
+            compose-e2e.log
+            frontend/playwright-report/
+            frontend/test-results/
+      - name: Stop the test stack
+        if: always()
+        run: docker compose down --volumes
