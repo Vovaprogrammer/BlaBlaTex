@@ -62,3 +62,11 @@ uv run --project backend ruff check --config backend/pyproject.toml eval/report.
 uv run --project backend ruff format --check --config backend/pyproject.toml eval/report.py eval/tests/test_report.py
 uv run --project backend python -m pytest -q eval/tests/test_report.py
 ```
+
+Для оценки стоимости в USD добавьте к любой команде отчёта
+`--application-costs /путь/к/выгрузке.csv`. Файл UTF-8 с заголовком
+`run_id,estimated_usd` содержит одну строку на UUID прогона и сумму с десятичной
+точкой из учёта приложения. Используйте отдельную строку для каждого повтора кейса.
+Нулевую сумму указывайте только при наличии такой записи. При отсутствии UUID в
+выгрузке отчёт покажет «недоступно». Оценка выводится отдельно от поля стоимости
+публичного API. Исходные JSON остаются пригодными для повторной сверки.

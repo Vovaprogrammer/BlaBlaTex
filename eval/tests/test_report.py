@@ -87,3 +87,34 @@ def test_null_error_is_none_and_missing_error_is_unknown() -> None:
     lines = text.splitlines()
     assert any(line.startswith("| a |") and line.endswith("| нет |") for line in lines)
     assert any(line.startswith("| b |") and line.endswith("| недоступно |") for line in lines)
+
+
+def test_estimates_match_only_the_exact_run_id(tmp_path):
+    key = "12345678-1234-1234-1234-123456789abc"
+    source = tmp_path / "estimates.csv"
+    source.write_text(f"run_id,estimated_usd\n{key},0.000000\n")
+    costs = report.read_estimates(source)
+    matched = {"case_id": "same", "run_id": key}
+    other = {"case_id": "same", "run_id": key[:-1] + "d"}
+    assert "| Оценка приложения, USD | 0.000000 |" in report.render_report(matched, {}, costs)
+    assert "| Оценка приложения, USD | недоступно |" in report.render_report(other, {}, costs)
+    rows = [
+        s
+        for s in report.render_overview([matched, other], costs).splitlines()
+        if s.startswith("| same")
+    ]
+    assert rows[0].endswith("0.000000 |") and rows[1].endswith("недоступно |")
+
+
+@pytest.mark.parametrize("amount", ["duplicate", "-1", "nan", "", "1,2"])
+def test_invalid_estimates_rejected(tmp_path, amount):
+    key = "12345678-1234-1234-1234-123456789abc"
+    source = tmp_path / "estimates.csv"
+    row = f"{key},0.012\n"
+    source.write_text(
+        "run_id,estimated_usd\n"
+        + row
+        + (row if amount == "duplicate" else f"{key[:-1]}d,{amount}\n")
+    )
+    with pytest.raises(ValueError):
+        report.read_estimates(source)
