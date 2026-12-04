@@ -82,5 +82,5 @@ async def test_scripted_fix_cycle(
     )
     result = await runner.run_agent(request)
     assert result.status == "done"
-    assert (await tools.read_file("main.tex")).text
+    assert tools.content("main.tex") == source.replace(old, new, 1)
     assert events.types == ["run.tool_call", "run.tool_result"] * 3 + ["run.delta"]
