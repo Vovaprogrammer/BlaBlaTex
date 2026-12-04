@@ -1,18 +1,32 @@
 import asyncio
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from pydantic import SecretStr
-from pydantic_ai import BinaryContent
-from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
+from pydantic_ai import Agent, BinaryContent
+from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
-from pydantic_ai.usage import RequestUsage, RunUsage
+from pydantic_ai.usage import RequestUsage, RunUsage, UsageLimits
 
-from app.modules.agent import vision
+from app.modules.agent import planner, vision
+from app.modules.agent.contract import RunRequest
+from app.modules.agent.tools import register_tools
 from app.modules.materials import tasks
+from tests.fake_make_plan import plan_request
+from tests.fake_project_tools import FakeMaterial, FakeProjectTools
+from tests.fake_run_events import FakeRunEvents
 
 
 @pytest.mark.parametrize("mime", ["image/png", "image/jpeg"])
@@ -112,3 +126,91 @@ def test_materials_uses_vision_only_when_enabled(monkeypatch: pytest.MonkeyPatch
         tasks, "get_settings", lambda: SimpleNamespace(material_describe_images=False)
     )
     assert tasks.describer() is None
+
+
+@pytest.mark.parametrize("route", ["chat", "plan"])
+@pytest.mark.parametrize(("limit", "token_limit"), [(1, 1000), (2, 1000), (3, 1000), (3, 100)])
+async def test_image_tool_shares_budget_and_returns_only_text(
+    monkeypatch: pytest.MonkeyPatch, route: str, limit: int, token_limit: int
+) -> None:
+    path = "materials/test-result.png"
+    data = await asyncio.to_thread(
+        (Path(__file__).parents[2] / "templates/_examples/lab-logic" / path).read_bytes
+    )
+    tools = FakeProjectTools(materials={path: FakeMaterial(content=data)})
+    request = await plan_request(tools, max_tokens=token_limit)
+    expected_calls = min(limit, 2) if token_limit == 100 else limit
+    calls = []
+
+    def main(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        calls.append("main")
+        if len(calls) == 1:
+            parts = [ToolCallPart("get_image", {"path": path})]
+        else:
+            assert len(messages[-1].parts) == 1
+            reply = messages[-1].parts[0]
+            assert isinstance(reply, ToolReturnPart) and reply.content == "Описание"
+            parts = (
+                [TextPart("Готово")]
+                if route == "chat"
+                else [ToolCallPart(info.output_tools[0].name, {"sections": []})]
+            )
+        return ModelResponse(parts=parts, usage=RequestUsage(input_tokens=10, output_tokens=4))
+
+    def image(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        calls.append("vision")
+        prompt = messages[-1].parts[0]
+        assert isinstance(prompt, UserPromptPart)
+        assert any(isinstance(p, BinaryContent) and p.data == data for p in prompt.content)
+        return ModelResponse(
+            parts=[TextPart("Описание")],
+            provider_url="https://vision.test",
+            usage=RequestUsage(input_tokens=100, output_tokens=50),
+        )
+
+    rates = SimpleNamespace(name="image", input_price=Decimal(2), output_price=Decimal(4))
+    provider = SimpleNamespace(base_url="https://vision.test", models={"vision": rates})
+    settings = SimpleNamespace(
+        llm_default_provider="local",
+        llm_fallback_provider=None,
+        llm_providers={"local": provider},
+        agent_run_max_requests=limit,
+    )
+    monkeypatch.setattr(vision, "get_settings", lambda: settings)
+    monkeypatch.setattr(vision, "get_model", lambda role, key: FunctionModel(image))
+    if route == "plan":
+        monkeypatch.setattr(planner, "get_settings", lambda: settings)
+        monkeypatch.setattr(planner, "get_model", lambda role, key: FunctionModel(main))
+        result = await planner.make_plan(request)
+        assert result.status == ("done" if expected_calls == 3 else "failed")
+        tokens, cost = result.usage.tokens_in, result.usage.cost
+    else:
+        agent = Agent(FunctionModel(main), deps_type=RunRequest)
+        costs = register_tools(agent)
+        deps = RunRequest(
+            request.run_id,
+            request.history,
+            request.context,
+            tools,
+            FakeRunEvents(),
+            request.cancel,
+            request.max_tokens,
+        )
+        usage = RunUsage()
+        operation = agent.run(
+            "Посмотри изображение",
+            deps=deps,
+            usage=usage,
+            usage_limits=UsageLimits(request_limit=limit, total_tokens_limit=token_limit),
+        )
+        if expected_calls < 3:
+            with pytest.raises(UsageLimitExceeded):
+                await operation
+        else:
+            assert (await operation).output == "Готово"
+        tokens, cost = usage.input_tokens, costs.total
+    assert calls == ["main", "vision", "main"][:expected_calls]
+    assert tokens == [10, 110, 120][expected_calls - 1]
+    output_tokens = result.usage.tokens_out if route == "plan" else usage.output_tokens
+    assert output_tokens == [4, 54, 58][expected_calls - 1]
+    assert cost == (Decimal("0.0004") if limit >= 2 else Decimal(0))

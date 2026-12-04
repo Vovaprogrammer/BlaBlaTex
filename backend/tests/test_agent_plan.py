@@ -118,9 +118,9 @@ async def test_failed_run_keeps_model_responses_for_cost(monkeypatch: pytest.Mon
     original_usage = planner._usage
     captured: list[ModelMessage] = []
 
-    def record_usage(usage, messages, model_name):
+    def record_usage(usage, messages, model_name, vision_cost):
         captured.extend(messages)
-        return original_usage(usage, messages, model_name)
+        return original_usage(usage, messages, model_name, vision_cost)
 
     monkeypatch.setattr(planner, "get_model", lambda role, key: FunctionModel(model))
     monkeypatch.setattr(planner, "_usage", record_usage)

@@ -2,16 +2,19 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from dataclasses import replace
+from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from uuid import uuid4
 
 import pytest
-from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, UserPromptPart
+from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
+from pydantic_ai.usage import RequestUsage
 
 from app.core.config import Settings
-from app.modules.agent import runner
+from app.modules.agent import runner, vision
 from app.modules.agent.contract import HistoryMessage, RunRequest
 from app.modules.agent.section_materials import SectionMaterials
 from app.modules.checks import service as checks_service
@@ -36,7 +39,10 @@ def safe_runner_settings(monkeypatch: pytest.MonkeyPatch, settings: Settings) ->
 
 
 def make_tools(
-    *, builds: list[BuildResult] | None = None, real_checks: bool = False
+    *,
+    builds: list[BuildResult] | None = None,
+    real_checks: bool = False,
+    materials: dict[str, FakeMaterial] | None = None,
 ) -> FakeProjectTools:
     guide = DEFAULT_GUIDE.model_copy(
         update={
@@ -57,6 +63,7 @@ def make_tools(
     }
     return FakeProjectTools(
         files=files,
+        materials=materials,
         builds=builds or [build_ok()],
         guide=guide,
         checks={"section-empty"} if real_checks else (),
@@ -145,6 +152,48 @@ async def test_sections_are_written_compiled_and_checked(monkeypatch: pytest.Mon
         i for i, call in enumerate(tools.calls) if call == "compile"
     )
     assert "Проверки:" in result.text and result.text == request.events.text
+
+
+async def test_vision_cost_accumulates_across_sections(monkeypatch: pytest.MonkeyPatch) -> None:
+    path = "materials/test-result.png"
+    data = await asyncio.to_thread(
+        (Path(__file__).parents[2] / "templates/_examples/lab-logic" / path).read_bytes
+    )
+    tools = make_tools(materials={path: FakeMaterial(content=data)})
+    request = make_request(tools, "one", "two")
+    assert request.plan
+    for section in request.plan.sections:
+        section.materials.append(path)
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | DeltaToolCalls]:
+        if any(isinstance(message, ModelResponse) for message in messages):
+            yield "Готово."
+        else:
+            yield {0: DeltaToolCall("get_image", json.dumps({"path": path}), tool_call_id="img")}
+
+    def image(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        return ModelResponse(
+            parts=[TextPart("Описание")],
+            provider_url="https://vision.test",
+            usage=RequestUsage(input_tokens=100, output_tokens=50),
+        )
+
+    rates = SimpleNamespace(name="image", input_price=Decimal(2), output_price=Decimal(4))
+    provider = SimpleNamespace(base_url="https://vision.test", models={"vision": rates})
+    settings = SimpleNamespace(
+        llm_default_provider="local", llm_fallback_provider=None, llm_providers={"local": provider}
+    )
+    monkeypatch.setattr(vision, "get_settings", lambda: settings)
+    monkeypatch.setattr(vision, "get_model", lambda role, key: FunctionModel(image))
+    monkeypatch.setattr(
+        runner, "get_model", lambda role, key: FunctionModel(stream_function=stream)
+    )
+    result = await runner.run_agent(request)
+    assert result.status == "done"
+    assert tools.calls.count("get_image") == 2
+    assert result.usage.cost == Decimal("0.0008")
 
 
 async def test_model_claim_without_section_change_has_honest_warning(

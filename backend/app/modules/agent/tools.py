@@ -4,10 +4,11 @@ import inspect
 from collections.abc import Awaitable, Callable
 from functools import wraps
 
-from pydantic_ai import Agent, BinaryContent, RunContext, ToolReturn
+from pydantic_ai import Agent, RunContext
 
 from app.modules.agent.contract import RunRequest
 from app.modules.agent.fix_loop import FixLoop, FixLoopStopped
+from app.modules.agent.vision import VisionCosts
 from app.modules.projects.tools import (
     DEFAULT_MATERIAL_LIMIT,
     DEFAULT_MAX_RESULTS,
@@ -73,7 +74,8 @@ def register_tools(
     fix_loop: FixLoop | None = None,
     on_compile: Callable[[BuildResult], None] | None = None,
     on_mutation: Callable[[], None] | None = None,
-) -> None:
+) -> VisionCosts:
+    costs = VisionCosts()
     fix_loop = fix_loop if fix_loop is not None else FixLoop()
 
     @agent.tool
@@ -187,17 +189,11 @@ def register_tools(
             ctx, lambda: ctx.deps.tools.read_material(path, offset, limit), f"Материал {path}"
         )
 
-    @agent.tool
+    @agent.tool(sequential=True)
     @_ignore_extra_arguments
-    async def get_image(ctx: RunContext[RunRequest], path: str) -> ToolReturn[str] | str:
-        """Посмотреть загруженное изображение PNG или JPEG."""
-        image = await _call(ctx, lambda: ctx.deps.tools.get_image(path), f"Изображение {path}")
-        if isinstance(image, str):
-            return image
-        return ToolReturn(
-            return_value="Изображение приложено.",
-            content=[BinaryContent(data=image.data, media_type=image.mime)],
-        )
+    async def get_image(ctx: RunContext[RunRequest], path: str) -> str:
+        """Получить текстовое описание загруженного изображения PNG или JPEG."""
+        return await _call(ctx, lambda: costs.read(ctx, path), f"Изображение {path}")
 
     @agent.tool
     @_ignore_extra_arguments
@@ -210,3 +206,5 @@ def register_tools(
     async def get_profile(ctx: RunContext[RunRequest]) -> object:
         """Получить учебный профиль владельца проекта."""
         return await _call(ctx, ctx.deps.tools.get_profile, "Учебный профиль")
+
+    return costs
