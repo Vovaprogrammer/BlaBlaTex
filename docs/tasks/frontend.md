@@ -215,7 +215,7 @@
 3. `feat(ui): first-run hints in workspace` — 3–4 подсказки, можно закрыть навсегда.
 
 ### F3.4 Быстрые действия
-**Статус:** не начата
+**Статус:** не начата — [#133](https://github.com/Vovaprogrammer/BlaBlaTex/issues/133)
 
 **Ветка:** `feat/f3.4-quick-actions` · **Зависит от:** A3.4
 
@@ -223,7 +223,7 @@
 1. `feat(chat): quick actions above composer` — это обычные сообщения агенту. Набор лежит в `src/features/chat/quick-actions.ts`, тексты — из A3.4. Действия, которым нужен выбор (например, «Сократи раздел…»), сначала спрашивают раздел.
 
 ### F3.5 E2E-тесты
-**Статус:** не начата
+**Статус:** не начата — [#134](https://github.com/Vovaprogrammer/BlaBlaTex/issues/134)
 
 **Ветка:** `test/f3.5-e2e` · **Зависит от:** A2.5, коммит 3 (детерминированная тестовая модель), B3.4
 
@@ -280,7 +280,7 @@
 ## Этап 4 — русло 2
 
 ### F4.1 Токены и страница подключения MCP
-**Статус:** коммит 1 сделан — [#90](https://github.com/Vovaprogrammer/BlaBlaTex/pull/90); коммит 2 ждёт A4.4
+**Статус:** коммит 1 сделан — [#90](https://github.com/Vovaprogrammer/BlaBlaTex/pull/90). Коммит 2 ждёт A4.4 — [#140](https://github.com/Vovaprogrammer/BlaBlaTex/issues/140).
 
 **Ветка:** `feat/f4.1-mcp-settings` · **Зависит от:** B4.1, A4.3
 
@@ -289,7 +289,7 @@
 2. `feat(settings): MCP setup page with copyable commands` — Claude Code (плагин), opencode, Cursor; тексты — из `docs/mcp.md` (A4.4).
 
 ### F4.2 SyncTeX
-**Статус:** не начата
+**Статус:** не начата — [#135](https://github.com/Vovaprogrammer/BlaBlaTex/issues/135)
 
 **Ветка:** `feat/f4.2-synctex` · **Зависит от:** B4.3
 
@@ -298,7 +298,7 @@
 2. `feat(editor): show cursor position in PDF`
 
 ### F4.3 Исправления по итоговой проверке
-**Статус:** не начата
+**Статус:** не начата — [#144](https://github.com/Vovaprogrammer/BlaBlaTex/issues/144)
 
 Задачи из GitHub Issues с меткой `check` (T3.2, B4.5), а когда будет пилот вуза — и с меткой `pilot`. Каждая — отдельный PR.
 
