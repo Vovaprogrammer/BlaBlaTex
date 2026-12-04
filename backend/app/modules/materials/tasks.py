@@ -15,6 +15,7 @@ from app.core.errors import AppError
 from app.core.events import EventPublisher, EventType, MaterialReadyData
 from app.core.storage import Storage
 from app.modules.agent.contract import DescribeImage
+from app.modules.agent.vision import describe_image
 from app.modules.llm import service as llm_service
 from app.modules.materials import extraction
 from app.modules.materials import service as materials_service
@@ -34,9 +35,8 @@ SWEEP_INTERVAL_S = 30
 
 FAILED_MESSAGE = "Не удалось обработать файл из-за сбоя сервиса. Загрузите его ещё раз."
 
-# describe_image (9.4): A2.4 подключит настоящую одной строкой. Пока его нет — описание
-# пропускается, даже если оно включено настройкой MATERIAL_DESCRIBE_IMAGES.
-DESCRIBE_IMAGE: DescribeImage | None = None
+# Описание включается настройкой и вызывается после загрузки материала.
+DESCRIBE_IMAGE: DescribeImage | None = describe_image
 # Сколько ждать описание картинки. Не дождались — описание пустое, текст всё равно готов.
 DESCRIBE_TIMEOUT_S = 60
 # Длиннее описание не бывает; больше — ошибка модели, а не скриншот.
