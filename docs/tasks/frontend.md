@@ -215,7 +215,7 @@
 3. `feat(ui): first-run hints in workspace` — 3–4 подсказки, можно закрыть навсегда.
 
 ### F3.4 Быстрые действия
-**Статус:** не начата — [#133](https://github.com/Vovaprogrammer/BlaBlaTex/issues/133)
+**Статус:** сделана — [#147](https://github.com/Vovaprogrammer/BlaBlaTex/pull/147)
 
 **Ветка:** `feat/f3.4-quick-actions` · **Зависит от:** A3.4
 
