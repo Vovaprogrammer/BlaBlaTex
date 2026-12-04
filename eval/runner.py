@@ -30,6 +30,60 @@ class FinishedEvents:
     last_seq: int
     compile_calls: int
     complete: bool
+    repair_iterations: int | None
+
+
+@dataclass
+class RepairCounter:
+    """Сборки и правки в новом изолированном проекте одного eval-кейса."""
+
+    iterations: int = 0
+    valid: bool = True
+    failed: bool = False
+    edited: bool = False
+    tool: str | None = None
+    call_id: str | None = None
+    build_id: str | None = None
+    outcome: str | None = None
+
+    def observe(self, event: str, data: dict) -> None:
+        if event == "run.tool_call":
+            tool = data.get("tool")
+            if tool in ("compile", "edit_file", "write_file", "delete_file"):
+                if self.tool or not isinstance(data.get("call_id"), str):
+                    self.valid = False
+                self.tool, self.call_id = tool, data.get("call_id")
+        elif event == "build.started":
+            if self.tool != "compile" or self.build_id or not isinstance(data.get("build_id"), str):
+                self.valid = False
+            self.build_id = data.get("build_id")
+        elif event == "build.finished":
+            if (
+                self.tool != "compile"
+                or not self.build_id
+                or self.build_id != data.get("build_id")
+                or self.outcome
+                or data.get("status") not in TERMINAL_BUILD
+            ):
+                self.valid = False
+            self.outcome = data.get("status")
+        elif event == "run.tool_result" and self.tool and data.get("call_id") == self.call_id:
+            if self.tool == "compile":
+                if self.outcome is None:
+                    self.valid = False
+                if self.failed and self.edited:
+                    self.iterations += 1
+                self.failed = self.outcome in ("error", "timeout")
+                self.edited = False
+                self.build_id = self.outcome = None
+            elif type(data.get("ok")) is not bool:
+                self.valid = False
+            elif data["ok"]:
+                self.edited = True
+            self.tool = self.call_id = None
+
+    def result(self) -> int | None:
+        return self.iterations if self.valid and self.tool is None else None
 
 
 class CaseError(Exception):
@@ -122,13 +176,22 @@ async def _events(
         complete = True
         seq = 0
         calls = 0
+        repairs = RepairCounter()
         async for line in response.aiter_lines():
             if not line:
-                if event in SEQUENCED_EVENTS | {"run.started", "run.finished"} and parts:
+                if (
+                    event
+                    in SEQUENCED_EVENTS
+                    | {"run.started", "run.finished", "build.started", "build.finished"}
+                    and parts
+                ):
                     try:
                         data = json.loads("\n".join(parts))
                         if not isinstance(data, dict):
                             complete = False
+                        elif event.startswith("build."):
+                            if started:
+                                repairs.observe(event, data)
                         elif data.get("run_id") != run_id:
                             pass
                         elif event == "run.started":
@@ -136,6 +199,7 @@ async def _events(
                                 complete = False
                             started = True
                         elif event in SEQUENCED_EVENTS:
+                            repairs.observe(event, data)
                             number = data.get("seq")
                             if not started or type(number) is not int or number != seq + 1:
                                 complete = False
@@ -148,7 +212,10 @@ async def _events(
                                     calls += 1
                         elif data.get("status") in TERMINAL_RUN:
                             usage = data.get("usage") or {}
-                            in_tokens, out_tokens = usage.get("tokens_in"), usage.get("tokens_out")
+                            in_tokens, out_tokens = (
+                                usage.get("tokens_in"),
+                                usage.get("tokens_out"),
+                            )
                             return FinishedEvents(
                                 status=data["status"],
                                 tokens_in=in_tokens
@@ -159,11 +226,17 @@ async def _events(
                                 else None,
                                 last_seq=seq,
                                 compile_calls=calls,
+                                repair_iterations=repairs.result(),
                                 complete=started and complete,
                             )
                     except (ValueError, TypeError, AttributeError):
                         complete = False
-                elif event in SEQUENCED_EVENTS | {"run.started", "run.finished"}:
+                elif event in SEQUENCED_EVENTS | {
+                    "run.started",
+                    "run.finished",
+                    "build.started",
+                    "build.finished",
+                }:
                     complete = False
                 event, parts = "", []
             elif line.startswith("event:"):
@@ -185,26 +258,46 @@ async def _poll_message(
 
 
 async def wait_run(
-    client: httpx.AsyncClient, project_id: str, run_id: str, message_id: str, timeout_s: float
-) -> tuple[str, int | None, int | None, int | None]:
+    client: httpx.AsyncClient,
+    project_id: str,
+    run_id: str,
+    message_id: str,
+    timeout_s: float,
+) -> tuple[str, int | None, int | None, int | None, int | None]:
     """Читает SSE параллельно с проверкой чата; при потере событий расход неизвестен."""
     deadline = asyncio.get_running_loop().time() + timeout_s
     task = asyncio.create_task(_events(client, project_id, run_id, message_id))
 
-    async def finish(event: FinishedEvents) -> tuple[str, int | None, int | None, int | None]:
+    async def finish(
+        event: FinishedEvents,
+    ) -> tuple[str, int | None, int | None, int | None, int | None]:
         remaining = deadline - asyncio.get_running_loop().time()
         if remaining <= 0.02:
-            return event.status, event.tokens_in, event.tokens_out, None
+            return event.status, event.tokens_in, event.tokens_out, None, None
         try:
             message = await asyncio.wait_for(
-                _poll_message(client, project_id, message_id), timeout=min(2, remaining - 0.01)
+                _poll_message(client, project_id, message_id),
+                timeout=min(2, remaining - 0.01),
             )
-        except (TimeoutError, httpx.HTTPError, CaseError, ValueError, TypeError, AttributeError):
+        except (
+            TimeoutError,
+            httpx.HTTPError,
+            CaseError,
+            ValueError,
+            TypeError,
+            AttributeError,
+        ):
             message = None
         count = None
         if event.complete and message == (event.status, event.last_seq):
             count = event.compile_calls
-        return event.status, event.tokens_in, event.tokens_out, count
+        return (
+            event.status,
+            event.tokens_in,
+            event.tokens_out,
+            count,
+            event.repair_iterations if count is not None else None,
+        )
 
     try:
         async with asyncio.timeout(timeout_s):
@@ -232,7 +325,8 @@ async def wait_run(
                             result = await asyncio.wait_for(
                                 asyncio.shield(task),
                                 timeout=max(
-                                    0.001, min(2, deadline - asyncio.get_running_loop().time())
+                                    0.001,
+                                    min(2, deadline - asyncio.get_running_loop().time()),
                                 ),
                             )
                         except (TimeoutError, httpx.HTTPError, CaseError):
@@ -243,8 +337,14 @@ async def wait_run(
                                 if result.complete and message == (result.status, result.last_seq)
                                 else None
                             )
-                            return result.status, result.tokens_in, result.tokens_out, count
-                    return message[0], None, None, None
+                            return (
+                                result.status,
+                                result.tokens_in,
+                                result.tokens_out,
+                                count,
+                                result.repair_iterations if count is not None else None,
+                            )
+                    return message[0], None, None, None, None
     except TimeoutError as error:
         raise CaseError("run_timeout") from error
     finally:
@@ -274,7 +374,14 @@ async def section_files(client: httpx.AsyncClient, project_id: str, case: dict) 
             matches = [s for s in guide_sections if s.get("title") == title]
             if len(matches) == 1 and isinstance(matches[0].get("file"), str):
                 result[title] = matches[0]["file"] in paths
-    except (httpx.HTTPError, CaseError, KeyError, TypeError, ValueError, AttributeError):
+    except (
+        httpx.HTTPError,
+        CaseError,
+        KeyError,
+        TypeError,
+        ValueError,
+        AttributeError,
+    ):
         return dict.fromkeys(sections)
     return result
 
@@ -293,6 +400,7 @@ def result_for(case_id: str) -> dict:
         "tokens_out": None,
         "cost": None,
         "compile_calls": None,
+        "repair_iterations": None,
         "section_files": {},
         "error": None,
     }
@@ -312,7 +420,11 @@ async def run_case(
     result = result_for(folder.name)
     try:
         case, files = await asyncio.to_thread(load_case, folder)
-        body = {"title": folder.name, "template_slug": "mtuci-lab", "fields": case["meta"]}
+        body = {
+            "title": folder.name,
+            "template_slug": "mtuci-lab",
+            "fields": case["meta"],
+        }
         project = _json(await client.post("/projects", json=body))
         project_id = _id(project["id"])
         result["project_id"] = project_id
@@ -331,7 +443,9 @@ async def run_case(
                     ]
                     _json(
                         await client.post(
-                            f"/projects/{project_id}/upload", data={"dir": dest}, files=parts
+                            f"/projects/{project_id}/upload",
+                            data={"dir": dest},
+                            files=parts,
                         )
                     )
         created = _json(
@@ -339,14 +453,19 @@ async def run_case(
         )
         run = created["run"]
         result["run_id"] = _id(run["id"])
-        status, tokens_in, tokens_out, compile_calls = await wait_run(
-            client, project_id, result["run_id"], _id(run["message_id"]), timeout_s
-        )
+        (
+            status,
+            tokens_in,
+            tokens_out,
+            compile_calls,
+            repair_iterations,
+        ) = await wait_run(client, project_id, result["run_id"], _id(run["message_id"]), timeout_s)
         result.update(
             run_status=status,
             tokens_in=tokens_in,
             tokens_out=tokens_out,
             compile_calls=compile_calls,
+            repair_iterations=repair_iterations,
         )
         if status != "done":
             raise CaseError("run_not_done")
