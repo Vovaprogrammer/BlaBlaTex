@@ -64,19 +64,20 @@ async def list_scans(session: AsyncSession, project: Project) -> Sequence[VkrSca
     return (await session.scalars(statement)).all()
 
 
-async def get_scan(session: AsyncSession, project: Project, slot: ScanSlot) -> VkrScan:
+async def open_scan(
+    session: AsyncSession, storage: Storage, project: Project, slot: ScanSlot
+) -> tuple[VkrScan, AsyncIterator[bytes]]:
     service.require_vkr(project)
-    scan = await session.get(VkrScan, (project.id, slot))
+    # Замена и удаление строки ждут, пока скачивание откроет blob, на который она ссылается.
+    # Сессия запроса освобождает блокировку до передачи ответа клиенту.
+    scan = await session.get(VkrScan, (project.id, slot), with_for_update={"read": True})
     if scan is None:
         raise _scan_not_found()
-    return scan
-
-
-async def open_scan(storage: Storage, scan: VkrScan) -> AsyncIterator[bytes]:
     try:
-        return await storage.open_stream(scan.blob_sha256)
+        stream = await storage.open_stream(scan.blob_sha256)
     except BlobNotFoundError:
         raise _scan_not_found() from None
+    return scan, stream
 
 
 async def save_scan(
