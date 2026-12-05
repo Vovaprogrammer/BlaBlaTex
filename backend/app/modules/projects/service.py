@@ -17,6 +17,7 @@ from pathlib import PurePosixPath
 from typing import BinaryIO, Literal
 
 import structlog
+from pydantic import JsonValue
 from sqlalchemy import (
     Select,
     String,
@@ -76,6 +77,7 @@ from app.modules.projects.schemas import (
     ProjectUpdate,
     RevertConflictReason,
 )
+from app.modules.projects.vkr_schemas import VkrData, VkrDataPatch
 
 logger = structlog.get_logger(__name__)
 
@@ -127,6 +129,7 @@ class NewProject:
     engine: Engine
     main_file: str
     fields: dict[str, str | int]
+    vkr_data: dict[str, JsonValue] | None = None
 
 
 async def create_project(
@@ -201,7 +204,13 @@ async def create_project(
 
 
 async def write_generated_file(
-    session: AsyncSession, writer: Writer, project_id: uuid.UUID, path: str, content: str
+    session: AsyncSession,
+    writer: Writer,
+    project_id: uuid.UUID,
+    path: str,
+    content: str,
+    *,
+    require_text: bool = False,
 ) -> ProjectChange | None:
     """Пишет файл role=generated (meta.tex): создаёт его или заменяет текст.
 
@@ -211,6 +220,9 @@ async def write_generated_file(
     не растёт. Проекта уже нет или по пути папка — файл не пишется: из-за одного
     такого проекта не должно падать сохранение профиля. Запись — новый changeset
     автора writer (author=system, раздел 5).
+
+    require_text: при сохранении данных ВКР занятый путь вызывает ошибку, поскольку
+    поля и файл должны обновляться вместе.
 
     Возвращает изменение, если файл создан или изменился, иначе None. После commit
     вызывающий рассылает его события: await change.publish().
@@ -239,6 +251,8 @@ async def write_generated_file(
         await session.flush()
         await change.created([file.id])
     elif file.kind != "text":
+        if require_text:
+            raise _path_taken()
         logger.warning("generated_file_skipped", project_id=str(project_id), path=path)
         return None
     elif file.content == content and file.role == "generated":
@@ -289,6 +303,35 @@ async def update_project(session: AsyncSession, project: Project, data: ProjectU
         setattr(project, field, value)
     await session.commit()
     return project
+
+
+def require_vkr(project: Project) -> None:
+    if project.kind != "vkr":
+        raise _not_found(PROJECT_NOT_FOUND_MESSAGE)
+
+
+def get_vkr_data(project: Project) -> VkrData:
+    require_vkr(project)
+    return VkrData.model_validate(project.vkr_data or {})
+
+
+async def lock_project_for_metadata(session: AsyncSession, project: Project) -> None:
+    """После ожидания блокировки читаем последние данные, в том числе правки другой вкладки."""
+    if not await ensure_unlocked(session, project.id):
+        raise _not_found(PROJECT_NOT_FOUND_MESSAGE)
+    await session.refresh(project)
+
+
+def merge_vkr_data(project: Project, patch: VkrDataPatch) -> VkrData:
+    data = get_vkr_data(project).model_dump()
+    for section, fields in patch.model_dump(exclude_unset=True).items():
+        data[section] = data[section] | fields if fields is not None else {}
+    return VkrData.model_validate(data)
+
+
+async def save_vkr_data(session: AsyncSession, project: Project, data: VkrData) -> None:
+    project.vkr_data = data.model_dump(mode="json")
+    await session.commit()
 
 
 async def delete_project(session: AsyncSession, project: Project) -> None:

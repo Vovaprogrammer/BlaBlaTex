@@ -232,6 +232,14 @@ class TemplateManifest(BaseModel):
             raise ValueError("дисциплина задана и в шаблоне, и полем discipline")
         return self
 
+    @model_validator(mode="after")
+    def _vkr_keys(self) -> Self:
+        if self.kind == "vkr":
+            for field in self.fields:
+                if field.key == "vkr" or field.key.startswith("vkr_"):
+                    raise ValueError(f"ключ {field.key} зарезервирован для данных ВКР")
+        return self
+
 
 def _reject_repeats(values: list[str], what: str) -> None:
     seen: set[str] = set()

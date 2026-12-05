@@ -17,10 +17,11 @@ from app.modules.profiles import service as profiles_service
 from app.modules.profiles.models import Profile
 from app.modules.profiles.schemas import ProfileUpdate
 from app.modules.projects import service as projects_service
-from app.modules.projects.history import ProjectChange, Writer, ensure_unlocked
+from app.modules.projects.history import ProjectChange, Writer
 from app.modules.projects.models import Project
 from app.modules.projects.schemas import ProjectCreate, ProjectUpdate
 from app.modules.projects.tools import GuideField, TemplateGuide, TemplateMacro
+from app.modules.projects.vkr_schemas import VkrData, VkrDataPatch
 from app.modules.templates.manifest import MAX_VALUE_LENGTH, TemplateManifest, macro_suffix
 from app.modules.templates.meta import discipline_text, render_meta
 from app.modules.templates.naming import report_name
@@ -165,6 +166,8 @@ async def create_project(
     if template is None:
         raise request_error(["body", "template_slug"], "Такого шаблона нет")
     manifest = template.manifest
+    if data.vkr is not None and manifest.kind != "vkr":
+        raise request_error(["body", "vkr"], "Данные ВКР можно передать только для шаблона ВКР")
     fields = validate_fields(manifest, data.fields)
     new = projects_service.NewProject(
         title=data.title,
@@ -174,11 +177,12 @@ async def create_project(
         engine=manifest.engine,
         main_file=manifest.main,
         fields=fields,
+        vkr_data=data.vkr.model_dump(mode="json") if data.vkr is not None else None,
     )
     # Профиль блокируется до коммита: параллельная правка профиля дождётся нового проекта
     # и перепишет его meta.tex, а не пропустит его.
     profile = await profiles_service.get_profile(session, owner_id, lock=True)
-    meta = render_meta(profile, manifest, fields)
+    meta = render_meta(profile, manifest, fields, data.vkr)
     return await projects_service.create_project(
         session, owner_id, new, template.files, generated={META_FILE: meta}
     )
@@ -205,18 +209,49 @@ async def update_project(
         profile = await profiles_service.get_profile(session, project.owner_id, lock=True)
         # Поля читает агент, поэтому во время прогона их не меняют (architecture.md 8);
         # название менять можно.
-        await ensure_unlocked(session, project.id)
+        await projects_service.lock_project_for_metadata(session, project)
+        vkr = projects_service.get_vkr_data(project) if project.kind == "vkr" else None
         meta = await projects_service.write_generated_file(
             session,
             Writer(events, "system", project.owner_id),
             project.id,
             META_FILE,
-            render_meta(profile, template.manifest, fields),
+            render_meta(profile, template.manifest, fields, vkr),
         )
     project = await projects_service.update_project(session, project, data)
     if meta is not None:
         await meta.publish()
     return project
+
+
+async def update_vkr(
+    session: AsyncSession,
+    events: EventPublisher,
+    project: Project,
+    patch: VkrDataPatch,
+    templates: Registry,
+) -> VkrData:
+    """Сохраняет черновик и сгенерированный meta.tex вместе."""
+    projects_service.require_vkr(project)
+    template = templates.get(project.template_slug)
+    if template is None:
+        raise request_error(["body"], "Шаблона проекта больше нет — данные ВКР не изменить")
+    # Тот же порядок, что у правки полей шаблона и профиля.
+    profile = await profiles_service.get_profile(session, project.owner_id, lock=True)
+    await projects_service.lock_project_for_metadata(session, project)
+    vkr = projects_service.merge_vkr_data(project, patch)
+    meta = await projects_service.write_generated_file(
+        session,
+        Writer(events, "system", project.owner_id),
+        project.id,
+        META_FILE,
+        render_meta(profile, template.manifest, project.fields, vkr),
+        require_text=True,
+    )
+    await projects_service.save_vkr_data(session, project, vkr)
+    if meta is not None:
+        await meta.publish()
+    return vkr
 
 
 async def update_profile(
@@ -245,7 +280,8 @@ async def update_profile(
                 template_slug=project.template_slug,
             )
             continue
-        meta = render_meta(profile, template.manifest, project.fields)
+        vkr = projects_service.get_vkr_data(project) if project.kind == "vkr" else None
+        meta = render_meta(profile, template.manifest, project.fields, vkr)
         change = await projects_service.write_generated_file(
             session, writer, project.id, META_FILE, meta
         )

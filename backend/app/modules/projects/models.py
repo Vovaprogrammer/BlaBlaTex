@@ -3,6 +3,7 @@
 import uuid
 from datetime import datetime
 
+from pydantic import JsonValue
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
@@ -40,6 +41,7 @@ class Project(UUIDPrimaryKeyMixin, CreatedAtMixin, UpdatedAtMixin, Base):
     __table_args__ = (
         CheckConstraint(f"kind IN ({literal_values(ProjectKind)})", name="kind"),
         CheckConstraint(f"engine IN ({literal_values(Engine)})", name="engine"),
+        CheckConstraint("kind = 'vkr' OR vkr_data IS NULL", name="vkr_data_kind"),
     )
 
     owner_id: Mapped[uuid.UUID] = mapped_column(
@@ -51,6 +53,7 @@ class Project(UUIDPrimaryKeyMixin, CreatedAtMixin, UpdatedAtMixin, Base):
     template_version: Mapped[int]
     # Значения полей шаблона, например {"lab_number": 3}.
     fields: Mapped[dict[str, str | int]] = mapped_column(JSONB)
+    vkr_data: Mapped[dict[str, JsonValue] | None] = mapped_column(JSONB(none_as_null=True))
     main_file: Mapped[str] = mapped_column(String(255))
     engine: Mapped[Engine] = mapped_column(String(16))
     # Последний выданный номер версии файла: версии сквозные в пределах проекта (раздел 5).
