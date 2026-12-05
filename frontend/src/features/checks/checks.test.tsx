@@ -132,7 +132,7 @@ test('после события сборки повторяет незаверш
   await act(() =>
     emitMockEvent(demoId, {
       event: 'build.finished',
-      data: { build_id: 'checks-build', status: 'ok', pages: 3, errors_count: 0 },
+      data: { build_id: 'checks-build', document: 'main', status: 'ok', pages: 3, errors_count: 0 },
     }),
   );
   expect(await dialog.findByText('Замечаний не найдено.')).toBeInTheDocument();

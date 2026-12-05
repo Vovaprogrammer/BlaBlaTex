@@ -8,6 +8,10 @@ const changeset = { changeset_id: id.nullable() };
 const run = { run_id: id };
 const message = { ...run, message_id: id };
 const tool = { ...run, call_id: id, seq: count, summary: z.string() };
+const build = {
+  build_id: id,
+  document: z.enum(['main', 'electronic', 'slides', 'handout']).default('main'),
+};
 const envelope = <T extends ProjectEvent['event'], D extends z.ZodRawShape>(event: T, data: D) =>
   z.object({ id: z.string().regex(/^\d+-\d+$/), event: z.literal(event), data: z.object(data) });
 
@@ -21,9 +25,9 @@ const events = [
   envelope('file.deleted', { path: z.string(), ...changeset }),
   envelope('file.moved', { from: z.string(), to: z.string(), ...changeset }),
   envelope('material.ready', { path: z.string(), status: z.enum(['ready', 'failed']) }),
-  envelope('build.started', { build_id: id }),
+  envelope('build.started', build),
   envelope('build.finished', {
-    build_id: id,
+    ...build,
     status: z.enum(['ok', 'error', 'timeout']),
     pages: count.nullable(),
     errors_count: count,

@@ -154,6 +154,7 @@ test('сборка другого клиента появляется в инт�
   mockState.current.builds.set(id, {
     id,
     project_id: demoId,
+    document: 'main',
     status: 'ok',
     engine: 'xelatex',
     pages: 3,
@@ -166,7 +167,7 @@ test('сборка другого клиента появляется в инт�
   await act(() =>
     emitMockEvent(demoId, {
       event: 'build.finished',
-      data: { build_id: id, status: 'ok', pages: 3, errors_count: 0 },
+      data: { build_id: id, document: 'main', status: 'ok', pages: 3, errors_count: 0 },
     }),
   );
   expect(await screen.findByText('Документ собран')).toBeInTheDocument();

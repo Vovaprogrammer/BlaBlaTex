@@ -311,6 +311,46 @@ export interface paths {
         patch: operations["update_vkr_api_v1_projects__pid__vkr_patch"];
         trace?: never;
     };
+    "/api/v1/projects/{pid}/vkr/defense": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Initialize Defense
+         * @description Создаёт недостающие исходники презентации, раздатки и доклада.
+         */
+        post: operations["initialize_defense_api_v1_projects__pid__vkr_defense_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/defense/speech": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Speech
+         * @description Скачивает сохранённый текст доклада.
+         */
+        get: operations["download_speech_api_v1_projects__pid__vkr_defense_speech_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{pid}/vkr/scans": {
         parameters: {
             query?: never;
@@ -752,7 +792,7 @@ export interface paths {
          * Start Build
          * @description Ставит сборку в очередь и сразу отвечает; собирает воркер (architecture.md 9.1).
          *
-         *     Пока сборка проекта ждёт в очереди, повторный запрос возвращает её же. Итог —
+         *     Пока сборка выбранного документа ждёт в очереди, повторный запрос возвращает её же. Итог —
          *     статус сборки: ошибки LaTeX и недоступный компилятор — это status=error и список
          *     errors, а не HTTP-ошибка. Очередь недоступна — 500, сборка не создаётся.
          *     Больше 60 запросов за 10 минут — 429.
@@ -773,7 +813,7 @@ export interface paths {
         };
         /**
          * Latest Build
-         * @description Последняя сборка проекта; 404, если сборок ещё не было. С status=ok — последняя
+         * @description Последняя сборка документа; 404, если сборок ещё не было. С status=ok — последняя
          *     успешная; 404, если успешных ещё не было.
          */
         get: operations["latest_build_api_v1_projects__pid__builds_latest_get"];
@@ -1109,6 +1149,12 @@ export interface components {
              */
             build_id: string;
             /**
+             * Document
+             * @default main
+             * @enum {string}
+             */
+            document: "main" | "electronic" | "slides" | "handout";
+            /**
              * Status
              * @enum {string}
              */
@@ -1145,6 +1191,12 @@ export interface components {
              */
             project_id: string;
             /**
+             * Document
+             * @default main
+             * @enum {string}
+             */
+            document: "main" | "electronic" | "slides" | "handout";
+            /**
              * Status
              * @enum {string}
              */
@@ -1180,6 +1232,12 @@ export interface components {
              * Format: uuid
              */
             build_id: string;
+            /**
+             * Document
+             * @default main
+             * @enum {string}
+             */
+            document: "main" | "electronic" | "slides" | "handout";
         };
         /** BuildStartedEvent */
         BuildStartedEvent: {
@@ -1385,6 +1443,24 @@ export interface components {
              * @description Проверки по PDF сделаны или их у шаблона нет; false — сборка ещё идёт, находок по PDF в ответе нет: повторите запрос
              */
             pdf_checked: boolean;
+        };
+        /** DefenseInit */
+        DefenseInit: {
+            /** Chapter Paths */
+            chapter_paths?: string[] | null;
+            /** Figure Paths */
+            figure_paths?: string[];
+        };
+        /** DefenseMaterials */
+        DefenseMaterials: {
+            /** Slides */
+            slides: string;
+            /** Handout */
+            handout: string;
+            /** Slide Content */
+            slide_content: string;
+            /** Speech */
+            speech: string;
         };
         /** ErrorBody */
         ErrorBody: {
@@ -3578,6 +3654,103 @@ export interface operations {
             };
         };
     };
+    initialize_defense_api_v1_projects__pid__vkr_defense_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DefenseInit"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefenseMaterials"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Проект занят: работает ИИ */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectLockedResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    download_speech_api_v1_projects__pid__vkr_defense_speech_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Текст доклада */
+            200: {
+                headers: {
+                    /** @description Версия файла в кавычках, например "7" */
+                    ETag?: string;
+                    /** @description attachment с именем speech.md */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     list_vkr_scans_api_v1_projects__pid__vkr_scans_get: {
         parameters: {
             query?: never;
@@ -4751,7 +4924,10 @@ export interface operations {
     };
     start_build_api_v1_projects__pid__builds_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Вид PDF. main — основной документ */
+                document?: "main" | "electronic" | "slides" | "handout";
+            };
             header?: never;
             path: {
                 pid: string;
@@ -4794,6 +4970,8 @@ export interface operations {
             query?: {
                 /** @description ok — последняя успешная сборка, её PDF виден и после неудачной */
                 status?: "ok" | null;
+                /** @description Вид PDF. main — основной документ */
+                document?: "main" | "electronic" | "slides" | "handout";
             };
             header?: never;
             path: {

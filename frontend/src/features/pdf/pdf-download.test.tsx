@@ -24,6 +24,7 @@ test.each([
   const build: Schemas['BuildOut'] = {
     id: 'download-build',
     project_id: demoId,
+    document: 'main',
     status: 'ok',
     has_pdf: true,
     engine: 'xelatex',
