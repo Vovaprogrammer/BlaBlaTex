@@ -58,7 +58,7 @@ from app.modules.projects.history import (
     plan_revert,
 )
 from app.modules.projects.history import segments as changeset_segments
-from app.modules.projects.models import Changeset, File, FileRevision, Project
+from app.modules.projects.models import Changeset, File, FileRevision, Project, VkrScan
 from app.modules.projects.paths import (
     BINARY_FILE_TYPES,
     MATERIALS_DIR,
@@ -211,6 +211,7 @@ async def write_generated_file(
     content: str,
     *,
     require_text: bool = False,
+    enforce_project_limit: bool = False,
 ) -> ProjectChange | None:
     """Пишет файл role=generated (meta.tex): создаёт его или заменяет текст.
 
@@ -235,6 +236,8 @@ async def write_generated_file(
     file = await session.scalar(
         select(File).where(File.project_id == project_id, File.path == path)
     )
+    if enforce_project_limit and (file is None or file.kind == "text"):
+        await ensure_project_capacity(session, project_id, size - (file.size if file else 0))
     if file is None:
         await _ensure_folders(session, change, project_id, _parents(path))
         file = File(
@@ -334,18 +337,28 @@ async def save_vkr_data(session: AsyncSession, project: Project, data: VkrData) 
     await session.commit()
 
 
-async def delete_project(session: AsyncSession, project: Project) -> None:
+async def delete_project(session: AsyncSession, project: Project) -> set[str]:
     """Удаляет проект; его файлы база удаляет сама (ON DELETE CASCADE).
 
     Пока проект держит прогон агента — 423: сначала его нужно остановить.
+    Возвращает хеши его сканов для уборки хранилища после commit.
     """
-    await ensure_unlocked(session, project.id)
+    if not await ensure_unlocked(session, project.id):
+        raise _not_found(PROJECT_NOT_FOUND_MESSAGE)
+    scans = set()
+    if project.kind == "vkr":
+        scans = set(
+            await session.scalars(
+                select(VkrScan.blob_sha256).where(VkrScan.project_id == project.id)
+            )
+        )
     await session.delete(project)
     await session.commit()
+    return scans
 
 
 async def owner_blobs(session: AsyncSession, owner_id: uuid.UUID) -> set[str]:
-    """sha256 бинарных файлов и ревизий во всех проектах владельца."""
+    """sha256 бинарных файлов, ревизий и сканов во всех проектах владельца."""
     files = (
         select(File.blob_sha256)
         .join(Project, Project.id == File.project_id)
@@ -357,17 +370,23 @@ async def owner_blobs(session: AsyncSession, owner_id: uuid.UUID) -> set[str]:
         .join(Project, Project.id == Changeset.project_id)
         .where(Project.owner_id == owner_id, FileRevision.blob_sha256.is_not(None))
     )
-    return {sha256 for sha256 in await session.scalars(union(files, revisions)) if sha256}
+    scans = (
+        select(VkrScan.blob_sha256)
+        .join(Project, Project.id == VkrScan.project_id)
+        .where(Project.owner_id == owner_id)
+    )
+    return {sha256 for sha256 in await session.scalars(union(files, revisions, scans)) if sha256}
 
 
 async def referenced_blobs(session: AsyncSession, sha256s: Collection[str]) -> set[str]:
-    """Какие из sha256 упомянуты в файлах или ревизиях любого проекта."""
+    """Какие из sha256 упомянуты в файлах, ревизиях или сканах любого проекта."""
     if not sha256s:
         return set()
     wanted = list(sha256s)
     files = select(File.blob_sha256).where(File.blob_sha256.in_(wanted))
     revisions = select(FileRevision.blob_sha256).where(FileRevision.blob_sha256.in_(wanted))
-    return {sha256 for sha256 in await session.scalars(union(files, revisions)) if sha256}
+    scans = select(VkrScan.blob_sha256).where(VkrScan.blob_sha256.in_(wanted))
+    return {sha256 for sha256 in await session.scalars(union(files, revisions, scans)) if sha256}
 
 
 def file_too_large() -> AppError:
@@ -423,11 +442,24 @@ def _check_binary_rename(from_path: str, to_path: str) -> None:
 
 
 async def _project_size(session: AsyncSession, project_id: uuid.UUID) -> int:
-    """Сколько байт уже занимают файлы проекта (9.8)."""
+    """Сколько байт уже занимают файлы и сканы проекта (9.8)."""
+    scan_bytes = (
+        select(func.coalesce(func.sum(VkrScan.size), 0))
+        .where(VkrScan.project_id == project_id)
+        .scalar_subquery()
+    )
     used = await session.scalar(
-        select(func.coalesce(func.sum(File.size), 0)).where(File.project_id == project_id)
+        select(func.coalesce(func.sum(File.size), 0) + scan_bytes).where(
+            File.project_id == project_id
+        )
     )
     return used or 0
+
+
+async def ensure_project_capacity(session: AsyncSession, project_id: uuid.UUID, delta: int) -> None:
+    """Проверяет прирост размера под уже взятой блокировкой проекта."""
+    if delta > 0 and await _project_size(session, project_id) + delta > PROJECT_MAX_BYTES:
+        raise _project_too_large()
 
 
 def _not_found(message: str = FILE_NOT_FOUND_MESSAGE) -> AppError:

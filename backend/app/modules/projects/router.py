@@ -1,8 +1,8 @@
 """Проекты, дерево и файлы проекта. Проект создаётся из шаблона через модуль шаблонов."""
 
 import re
-from collections.abc import AsyncIterator
-from contextlib import aclosing
+from collections.abc import AsyncIterator, Callable
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import Annotated, get_args
@@ -10,17 +10,17 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from starlette.datastructures import UploadFile
+from starlette.datastructures import FormData, UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from app.core.db import DbSession
-from app.core.errors import TEXT_CONTENT, AppError, ErrorCode, not_implemented, request_error
+from app.core.errors import TEXT_CONTENT, AppError, ErrorCode, request_error
 from app.core.events import EventsDep
 from app.core.http import content_disposition
 from app.core.pagination import PAGE_DEFAULT_LIMIT, PageLimit
 from app.core.storage import StorageDep, read_chunks
 from app.modules.auth.dependencies import CurrentUser, has_credentials, unauthorized
-from app.modules.projects import export, history, service
+from app.modules.projects import export, history, scans, service
 from app.modules.projects.dependencies import (
     BrowserOwnedProject,
     OwnedChangeset,
@@ -243,24 +243,29 @@ def _upload_too_large() -> AppError:
     )
 
 
-async def _limited(stream: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+async def _limited(
+    stream: AsyncIterator[bytes], max_bytes: int, too_large: Callable[[], AppError]
+) -> AsyncIterator[bytes]:
     """Тело запроса, которое обрывается, как только пришло больше лимита загрузки."""
     received = 0
     async with aclosing(stream):
         async for chunk in stream:
             received += len(chunk)
-            if received > service.UPLOAD_REQUEST_MAX_BYTES:
-                raise _upload_too_large()
+            if received > max_bytes:
+                raise too_large()
             yield chunk
 
 
-async def _read_upload(request: Request) -> AsyncIterator[UploadForm]:
-    """Форма загрузки: файлы во временных файлах и папка назначения.
-
-    Разбирается здесь, а не FastAPI: он читает форму до любой проверки и без лимита
-    размера. Без cookie сессии и токена — сразу 401, как у PUT. Временные файлы закрываются
-    (и удаляются) после ответа.
-    """
+@asynccontextmanager
+async def _upload_form(
+    request: Request,
+    *,
+    max_bytes: int,
+    max_files: int,
+    max_fields: int,
+    too_large: Callable[[], AppError],
+) -> AsyncIterator[FormData]:
+    """Ограничивает multipart до чтения всего запроса и закрывает временные файлы."""
     if not has_credentials(request):
         raise unauthorized()
     if not request.headers.get("content-type", "").startswith("multipart/form-data"):
@@ -268,28 +273,49 @@ async def _read_upload(request: Request) -> AsyncIterator[UploadForm]:
             ["header", "content-type"], "Файлы отправляются как multipart/form-data"
         )
     length = request.headers.get("content-length", "")
-    if length.isdigit() and int(length) > service.UPLOAD_REQUEST_MAX_BYTES:
-        raise _upload_too_large()
+    length = length.lstrip("0")
+    if (
+        length.isascii()
+        and length.isdecimal()
+        and (len(length) > len(str(max_bytes)) or int(length) > max_bytes)
+    ):
+        raise too_large()
     # aclosing: если разбор оборвётся раньше конца тела, поток запроса закроется сразу.
-    async with aclosing(_limited(request.stream())) as body:
+    async with aclosing(_limited(request.stream(), max_bytes, too_large)) as body:
         parser = _UploadParser(
             request.headers,
             body,
-            max_files=service.UPLOAD_MAX_FILES,
-            max_fields=10,
+            max_files=max_files,
+            max_fields=max_fields,
             max_part_size=4096,
         )
         try:
             form = await parser.parse()
         except MultiPartException as error:
             # У Starlette текст ошибки — единственный признак, что превышен лимит файлов.
-            message = (
-                f"За один раз можно загрузить не больше {service.UPLOAD_MAX_FILES} файлов"
-                if error.message.startswith("Too many files")
-                else "Не удалось прочитать файлы из запроса"
-            )
+            message = "Не удалось прочитать файлы из запроса"
+            if error.message.startswith("Too many files"):
+                message = (
+                    "В запросе может быть только один файл"
+                    if max_files == 1
+                    else f"За один раз можно загрузить не больше {max_files} файлов"
+                )
             raise service.upload_error(["body"], message) from None
     try:
+        yield form
+    finally:
+        await form.close()
+
+
+async def _read_upload(request: Request) -> AsyncIterator[UploadForm]:
+    """Форма загрузки: временные файлы и папка назначения."""
+    async with _upload_form(
+        request,
+        max_bytes=service.UPLOAD_REQUEST_MAX_BYTES,
+        max_files=service.UPLOAD_MAX_FILES,
+        max_fields=10,
+        too_large=_upload_too_large,
+    ) as form:
         # Файлы под другим именем поля (например, files[]) молча не потеряются.
         for key, value in form.multi_items():
             if key != "files" and isinstance(value, UploadFile):
@@ -303,12 +329,25 @@ async def _read_upload(request: Request) -> AsyncIterator[UploadForm]:
         if not isinstance(folder, str):
             raise service.upload_error(["body", "dir"], "Ожидается путь папки")
         yield UploadForm(folder, files)
-    finally:
-        await form.close()
+
+
+async def _read_scan_upload(request: Request) -> AsyncIterator[service.IncomingFile]:
+    async with _upload_form(
+        request,
+        max_bytes=service.UPLOAD_FILE_MAX_BYTES + service.MB,
+        max_files=1,
+        max_fields=0,
+        too_large=scans.scan_too_large,
+    ) as form:
+        item = form.get("file")
+        if not isinstance(item, UploadFile):
+            raise request_error(["body", "file"], "Скан передаётся в поле file")
+        yield service.IncomingFile(item.filename or "", item.file, item.size or 0)
 
 
 # Как TextBody: объявляется в маршруте первым, база не занята, пока приходят файлы.
 UploadBody = Annotated[UploadForm, Depends(_read_upload)]
+ScanUploadBody = Annotated[service.IncomingFile, Depends(_read_scan_upload)]
 
 
 @router.get("")
@@ -356,9 +395,11 @@ async def update_vkr(
 
 
 @router.get("/{pid}/vkr/scans")
-async def list_vkr_scans(project: BrowserOwnedProject) -> VkrScanList:
+async def list_vkr_scans(project: BrowserOwnedProject, session: DbSession) -> VkrScanList:
     """Загруженные подписанные сканы ВКР. Только с сайта."""
-    raise not_implemented()
+    return VkrScanList(
+        items=[VkrScanOut.model_validate(scan) for scan in await scans.list_scans(session, project)]
+    )
 
 
 @router.put(
@@ -366,21 +407,40 @@ async def list_vkr_scans(project: BrowserOwnedProject) -> VkrScanList:
     responses=LOCKED_RESPONSES,
     openapi_extra={"requestBody": SCAN_UPLOAD_BODY},
 )
-async def put_vkr_scan(project: BrowserOwnedProject, slot: ScanSlot) -> VkrScanOut:
+async def put_vkr_scan(
+    form: ScanUploadBody,
+    project: BrowserOwnedProject,
+    slot: ScanSlot,
+    session: DbSession,
+    storage: StorageDep,
+) -> VkrScanOut:
     """Загружает или заменяет скан на выбранной позиции. Только с сайта."""
-    raise not_implemented()
+    scan = await scans.save_scan(session, storage, project, slot, form)
+    return VkrScanOut.model_validate(scan)
 
 
 @router.get("/{pid}/vkr/scans/{slot}", response_class=Response, responses=SCAN_DOWNLOAD_RESPONSES)
-async def download_vkr_scan(project: BrowserOwnedProject, slot: ScanSlot) -> Response:
+async def download_vkr_scan(
+    project: BrowserOwnedProject, slot: ScanSlot, session: DbSession, storage: StorageDep
+) -> Response:
     """Отдаёт подписанный скан файлом. Только с сайта."""
-    raise not_implemented()
+    scan = await scans.get_scan(session, project, slot)
+    stream = await scans.open_scan(storage, scan)
+    headers = {
+        "Content-Disposition": content_disposition(scan.filename, attachment=True),
+        "Content-Length": str(scan.size),
+        "Cache-Control": "no-store",
+        **_NO_SNIFF,
+    }
+    return StreamingResponse(stream, media_type=scan.mime, headers=headers)
 
 
 @router.delete("/{pid}/vkr/scans/{slot}", status_code=204, responses=LOCKED_RESPONSES)
-async def delete_vkr_scan(project: BrowserOwnedProject, slot: ScanSlot) -> None:
+async def delete_vkr_scan(
+    project: BrowserOwnedProject, slot: ScanSlot, session: DbSession, storage: StorageDep
+) -> None:
     """Удаляет скан с выбранной позиции. Только с сайта."""
-    raise not_implemented()
+    await scans.delete_scan(session, storage, project, slot)
 
 
 @router.get("/{pid}/template-guide")
@@ -408,9 +468,9 @@ async def update_project(
 
 
 @router.delete("/{pid}", status_code=204, responses=LOCKED_RESPONSES)
-async def delete_project(project: OwnedProject, session: DbSession) -> None:
+async def delete_project(project: OwnedProject, session: DbSession, storage: StorageDep) -> None:
     """Удаляет проект со всеми файлами."""
-    await service.delete_project(session, project)
+    await scans.delete_project(session, storage, project)
 
 
 @router.get("/{pid}/tree")

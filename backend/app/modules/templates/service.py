@@ -217,6 +217,7 @@ async def update_project(
             project.id,
             META_FILE,
             render_meta(profile, template.manifest, fields, vkr),
+            enforce_project_limit=project.kind == "vkr",
         )
     project = await projects_service.update_project(session, project, data)
     if meta is not None:
@@ -247,6 +248,7 @@ async def update_vkr(
         META_FILE,
         render_meta(profile, template.manifest, project.fields, vkr),
         require_text=True,
+        enforce_project_limit=True,
     )
     await projects_service.save_vkr_data(session, project, vkr)
     if meta is not None:
@@ -283,7 +285,12 @@ async def update_profile(
         vkr = projects_service.get_vkr_data(project) if project.kind == "vkr" else None
         meta = render_meta(profile, template.manifest, project.fields, vkr)
         change = await projects_service.write_generated_file(
-            session, writer, project.id, META_FILE, meta
+            session,
+            writer,
+            project.id,
+            META_FILE,
+            meta,
+            enforce_project_limit=project.kind == "vkr",
         )
         if change is not None:
             changed.append(change)

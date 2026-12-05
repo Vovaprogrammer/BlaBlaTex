@@ -38,7 +38,8 @@ from app.modules.templates.registry import META_FILE, Template, load_templates
 from app.modules.templates.service import CLASS_MACROS
 from tests.build_worker import BuildWorker
 from tests.fake_events import FakeEvents
-from tests.helpers import create_empty_project, writer
+from tests.file_samples import PDF
+from tests.helpers import TEMPLATE_FIXTURES, create_empty_project, writer
 
 pytestmark = pytest.mark.compiler
 
@@ -204,6 +205,51 @@ async def test_api_serves_pdf_built_by_real_compiler(
     assert pdf.status_code == 200
     assert pdf.headers["content-type"] == "application/pdf"
     assert pdf.content.startswith(b"%PDF")
+
+
+async def test_vkr_template_builds_with_saved_title_and_assignment(
+    app: FastAPI, user_client: AsyncClient, build_worker: BuildWorker, compiler: CompilerClient
+) -> None:
+    app.state.templates = load_templates(TEMPLATE_FIXTURES / "_b51")
+    build_worker.compiler = compiler
+    body = {
+        "title": "ВКР",
+        "template_slug": "test-vkr-data",
+        "fields": {},
+        "vkr": {
+            "title": {"topic": "Исследование & анализ"},
+            "assignment": {
+                "rows": [
+                    {"question": "Обзор рынка", "volume_percent": 25, "due_date": "2026-12-19"}
+                ]
+            },
+        },
+    }
+    response = await user_client.post("/api/v1/projects", json=body)
+    assert response.status_code == 201, response.text
+    project = f"/api/v1/projects/{response.json()['id']}"
+    tree = await user_client.get(f"{project}/tree")
+    assert {item["path"] for item in tree.json()["items"] if item["kind"] == "text"} == {
+        "main.tex",
+        "meta.tex",
+        "chapters/first.tex",
+        "chapters/second.tex",
+        "chapters/third.tex",
+    }
+    scan = await user_client.put(f"{project}/vkr/scans/title", files={"file": ("title.pdf", PDF)})
+    assert scan.status_code == 200, scan.text
+
+    started = await user_client.post(f"{project}/builds")
+    assert started.status_code == 202, started.text
+    await build_worker.run()
+    build = (await user_client.get(f"/api/v1/builds/{started.json()['id']}")).json()
+    assert build["status"] == "ok", build["errors"]
+    pdf = await user_client.get(f"/api/v1/builds/{build['id']}/pdf")
+    assert pdf.status_code == 200
+    text = extract_text(io.BytesIO(pdf.content))
+    assert "Исследование & анализ" in text
+    assert "Обзор рынка" in text
+    assert "19.12.2026" in text
 
 
 SYNCTEX_MAIN_TEX = r"""\documentclass{article}
