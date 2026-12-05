@@ -21,7 +21,7 @@ import tarfile
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 
 import structlog
@@ -585,8 +585,9 @@ async def _produce(
     pdf_name = vkr.pdf_name(await templates_service.project_report_name(session, project), document)
     problem = find_input_problem(files, main)
     extra = []
+    scan_markers = []
     if document == "electronic" and problem is None:
-        extra = await vkr.electronic_files(session, storage, project, files)
+        extra, scan_markers = await vkr.electronic_files(session, storage, project, files)
         if len(files) + len(extra) > MAX_INPUT_FILES or (
             sum(file.size for file in files) + sum(len(data) for _, data in extra) > MAX_INPUT_BYTES
         ):
@@ -629,9 +630,17 @@ async def _produce(
 
     archive = await _pack(storage, inputs)
     result = await compiler.compile(archive, main=main, engine=engine, on_start=on_compile)
+    missing_scan = result.status == "ok" and any(
+        marker not in result.log for marker in scan_markers
+    )
+    if missing_scan:
+        result = replace(result, status="error", pdf=None, synctex=None)
     # Исходники — для файлов из лога и контекста вокруг ошибок.
     sources = {file.path: file.content for file in files if file.content is not None}
     build, artifacts = await _read_result(result, sources, engine)
+    if missing_scan:
+        message = "Шаблон не подключил все страницы электронной копии. Проверьте раздел со сканами."
+        build.errors.insert(0, _problem(message).model_dump())
     build.engine = engine
     build.inputs_hash = key
     build.pdf_name = pdf_name

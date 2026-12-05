@@ -23,7 +23,7 @@ from app.modules.builds import service as builds_service
 from app.modules.builds.dependencies import get_api_compiler, get_enqueue
 from app.modules.builds.models import Build
 from app.modules.builds.router import BUILDS_LIMIT
-from app.modules.builds.vkr import OPTIONS
+from app.modules.builds.vkr import OPTIONS, OPTIONS_MARKER
 from app.modules.projects.paths import HANDOUT_PATH, SLIDES_PATH, SPEECH_PATH
 from app.modules.templates.registry import load_templates
 from tests.build_worker import BuildWorker
@@ -622,7 +622,9 @@ async def test_electronic_copy_rebuilds_after_replacing_a_scan(
     url = f"/api/v1/projects/{thesis}/vkr/scans/title"
     assert (await user_client.put(url, files={"file": ("Титул.pdf", SCAN_PDF)})).status_code == 200
     await built(user_client, build_worker, thesis)
+    build_worker.fake.files["output.log"] += f"{OPTIONS_MARKER}\nBBT-VKR-SCAN-title\n".encode()
     first = await built(user_client, build_worker, thesis, "electronic")
+    assert first["status"] == "ok"
     assert [request.fields["main"] for request in requests] == ["main.tex", "main.tex"]
     assert OPTIONS not in requests[0].files()
     assert requests[1].files()["_bbt/vkr/title.pdf"] == SCAN_PDF
@@ -645,10 +647,30 @@ async def test_electronic_copy_rebuilds_after_replacing_a_scan(
     assert requests[-1].files()["_bbt/vkr/title.pdf"] == other_scan
 
 
+async def test_electronic_copy_reports_a_scan_that_the_template_omitted(
+    user_client: AsyncClient, build_worker: BuildWorker, thesis: str
+) -> None:
+    url = f"/api/v1/projects/{thesis}/vkr/scans/assignment"
+    response = await user_client.put(url, files={"file": ("Задание.pdf", SCAN_PDF)})
+    assert response.status_code == 200, response.text
+    log = LOG + f"{OPTIONS_MARKER}\n".encode()
+    build_worker.fake.files["output.log"] = log
+
+    failed = await built(user_client, build_worker, thesis, "electronic")
+    assert failed["status"] == "error"
+    assert failed["errors"][0]["message"].startswith("Шаблон не подключил все страницы")
+    assert not failed["has_pdf"]
+    url = f"/api/v1/builds/{failed['id']}"
+    assert (await user_client.get(f"{url}/pdf")).status_code == 404
+    assert (await user_client.get(f"{url}/log")).content == log
+
+
 async def test_electronic_copy_does_not_expose_scans_by_token_or_to_another_user(
     user_client: AsyncClient, sign_up: SignUp, build_worker: BuildWorker, thesis: str
 ) -> None:
+    build_worker.fake.files["output.log"] += f"{OPTIONS_MARKER}\n".encode()
     copy = await built(user_client, build_worker, thesis, "electronic")
+    assert copy["status"] == "ok"
     token = await issue_token(user_client)
     use_token(user_client, token["token"])
     url = f"/api/v1/projects/{thesis}/builds"
