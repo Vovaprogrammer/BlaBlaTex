@@ -21,6 +21,7 @@ from pdfminer.high_level import extract_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import TEMPLATES_DIR
+from app.core.events import BuildDocument
 from app.core.storage import LocalStorage
 from app.modules.auth import service as auth_service
 from app.modules.builds.compiler import (
@@ -33,6 +34,7 @@ from app.modules.builds.service import pack_project, queue_build, run_queued_bui
 from app.modules.profiles.models import Profile
 from app.modules.projects import service as projects_service
 from app.modules.projects.models import File, Project
+from app.modules.projects.paths import HANDOUT_PATH, SLIDE_CONTENT_PATH, SLIDES_PATH
 from app.modules.templates.meta import render_meta
 from app.modules.templates.registry import META_FILE, Template, load_templates
 from app.modules.templates.service import CLASS_MACROS
@@ -250,6 +252,119 @@ async def test_vkr_template_builds_with_saved_title_and_assignment(
     assert "Исследование & анализ" in text
     assert "Обзор рынка" in text
     assert "19.12.2026" in text
+
+
+async def _document_pdf(
+    client: AsyncClient, worker: BuildWorker, project: str, document: BuildDocument
+) -> bytes:
+    started = await client.post(f"{project}/builds", params={"document": document})
+    assert started.status_code == 202, started.text
+    await worker.run()
+    url = f"/api/v1/builds/{started.json()['id']}"
+    build = (await client.get(url)).json()
+    assert build["status"] == "ok", build["errors"]
+    assert build["document"] == document
+    pdf = await client.get(f"{url}/pdf")
+    assert pdf.status_code == 200, pdf.text
+    return pdf.content
+
+
+@pytest.mark.parametrize("document", ["main", "electronic"])
+async def test_thesis_front_matter_page_order(
+    app: FastAPI,
+    user_client: AsyncClient,
+    build_worker: BuildWorker,
+    compiler: CompilerClient,
+    document: BuildDocument,
+) -> None:
+    app.state.templates = load_templates(TEMPLATE_FIXTURES / "_b52")
+    build_worker.compiler = compiler
+    response = await user_client.post(
+        "/api/v1/projects",
+        json={
+            "title": "Синтетическая ВКР",
+            "template_slug": "test-vkr-documents",
+            "fields": {},
+            "vkr": {"title": {"topic": "Тема тестовой работы"}},
+        },
+    )
+    assert response.status_code == 201, response.text
+    project = f"/api/v1/projects/{response.json()['id']}"
+    signed_pages = {
+        "title": "SignedTitle",
+        "assignment": r"SignedAssignment\newpage AssignmentContinued",
+    }
+    for slot, source in signed_pages.items():
+        tex = (
+            r"\documentclass[a4paper]{article}\pagestyle{empty}\begin{document}"
+            + source
+            + r"\end{document}"
+        )
+        scan = await compiler.compile(
+            pack_project([("scan.tex", tex.encode())]), main="scan.tex", engine="xelatex"
+        )
+        assert scan.status == "ok" and scan.pdf is not None
+        uploaded = await user_client.put(
+            f"{project}/vkr/scans/{slot}", files={"file": (f"{slot}.pdf", scan.pdf)}
+        )
+        assert uploaded.status_code == 200, uploaded.text
+    uploaded = await user_client.put(
+        f"{project}/vkr/scans/review", files={"file": ("review.png", PIXEL_PNG)}
+    )
+    assert uploaded.status_code == 200, uploaded.text
+
+    pdf = await _document_pdf(user_client, build_worker, project, document)
+    pages = [page.splitlines() for page in extract_text(io.BytesIO(pdf)).rstrip("\f").split("\f")]
+    lines = [[line.strip() for line in page if line.strip()] for page in pages]
+    front = (
+        [
+            ["Print title: Тема тестовой работы"],
+            ["Print assignment"],
+            ["Supervisor review placeholder"],
+            ["Reviewer placeholder"],
+            ["Abstract"],
+        ]
+        if document == "main"
+        else [
+            ["SignedTitle"],
+            ["SignedAssignment"],
+            ["AssignmentContinued"],
+            ["Supervisor review placeholder"],
+            [],
+            ["Abstract"],
+        ]
+    )
+    assert lines[: len(front)] == front
+    assert lines[len(front)] == ["Contents", str(len(front) + 1)]
+    assert lines[len(front) + 1][-1] == str(len(front) + 2)
+
+
+async def test_defense_documents_compile_the_same_slides_from_different_main_files(
+    app: FastAPI, user_client: AsyncClient, build_worker: BuildWorker, compiler: CompilerClient
+) -> None:
+    app.state.templates = load_templates(TEMPLATE_FIXTURES / "_b52")
+    build_worker.compiler = compiler
+    response = await user_client.post(
+        "/api/v1/projects",
+        json={"title": "ВКР", "template_slug": "test-vkr-documents", "fields": {}},
+    )
+    assert response.status_code == 201, response.text
+    project = f"/api/v1/projects/{response.json()['id']}"
+    for path, label in [(SLIDES_PATH, "Slides"), (HANDOUT_PATH, "Handout")]:
+        tex = (
+            r"\documentclass{article}\input{meta}\begin{document}"
+            + label
+            + rf"\par\input{{{SLIDE_CONTENT_PATH}}}\end{{document}}"
+        )
+        assert (await user_client.put(f"{project}/files/{path}", content=tex)).status_code == 201
+    assert (
+        await user_client.put(f"{project}/files/{SLIDE_CONTENT_PATH}", content="Shared slide")
+    ).status_code == 201
+
+    slides = await _document_pdf(user_client, build_worker, project, "slides")
+    handout = await _document_pdf(user_client, build_worker, project, "handout")
+    assert "Slides\nShared slide" in extract_text(io.BytesIO(slides))
+    assert "Handout\nShared slide" in extract_text(io.BytesIO(handout))
 
 
 SYNCTEX_MAIN_TEX = r"""\documentclass{article}

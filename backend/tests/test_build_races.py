@@ -15,6 +15,7 @@ from app.modules.builds.compiler import CompilerClient
 from app.modules.builds.models import Build
 from app.modules.builds.service import run_project_builds, wait_for_build
 from app.modules.projects import service as projects_service
+from app.modules.projects.paths import HANDOUT_PATH, SLIDES_PATH
 from tests.fake_compiler import FakeCompiler, parse_compile_request
 from tests.fake_events import FakeEvents
 from tests.helpers import writer
@@ -114,6 +115,48 @@ async def test_same_build_taken_by_several_workers_runs_once(live: Live) -> None
     assert len(compiler.fake.requests) == 1
     [stored] = await builds_of(live, build.project_id)
     assert stored.status == "ok"
+
+
+async def test_worker_drains_multiple_document_types_after_main(live: Live) -> None:
+    compiler = GatedCompiler()
+    project_id = await new_project(live)
+    async with live.sessionmaker() as session:
+        project = await projects_service.get_project(session, project_id)
+        assert project is not None
+        project.kind = "vkr"
+        await session.commit()
+        for path in (SLIDES_PATH, HANDOUT_PATH):
+            await projects_service.write_text_file(session, writer(), project_id, path, MAIN_TEX)
+    main = await queue(live, project_id)
+    first_worker = worker(live, compiler, main)
+    try:
+        await compiler.wait_compiling(1)
+        slides = await queue(live, project_id, "slides")
+        handout = await queue(live, project_id, "handout")
+        assert (await queue(live, project_id, "slides")).id == slides.id
+        await asyncio.wait_for(
+            asyncio.gather(worker(live, compiler, slides), worker(live, compiler, handout)), WAIT_S
+        )
+        assert {build.document: build.status for build in await builds_of(live, project_id)} == {
+            "main": "running",
+            "slides": "queued",
+            "handout": "queued",
+        }
+    finally:
+        compiler.release.set()
+        await asyncio.wait_for(first_worker, WAIT_S)
+
+    assert [call.fields["main"] for call in compiler.fake.requests] == [
+        "main.tex",
+        SLIDES_PATH,
+        HANDOUT_PATH,
+    ]
+    assert compiler.peak_total == 1
+    assert {build.document: build.status for build in await builds_of(live, project_id)} == {
+        "main": "ok",
+        "slides": "ok",
+        "handout": "ok",
+    }
 
 
 async def test_builds_of_different_projects_run_in_parallel(live: Live) -> None:

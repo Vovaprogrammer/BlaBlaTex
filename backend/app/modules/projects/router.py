@@ -29,7 +29,7 @@ from app.modules.projects.dependencies import (
     UserWriter,
 )
 from app.modules.projects.models import Changeset, File, Project
-from app.modules.projects.paths import BINARY_FILE_TYPES
+from app.modules.projects.paths import BINARY_FILE_TYPES, SPEECH_PATH
 from app.modules.projects.schemas import (
     LOCKED_RESPONSES,
     ChangesetDiff,
@@ -392,6 +392,40 @@ async def update_vkr(
 ) -> VkrData:
     """Сохраняет переданные поля титула и задания ВКР."""
     return await templates_service.update_vkr(session, events, project, body, templates)
+
+
+@router.get(
+    "/{pid}/vkr/defense/speech",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "Текст доклада",
+            "headers": {
+                **ETAG_HEADER,
+                "Content-Disposition": {
+                    "description": "attachment с именем speech.md",
+                    "schema": {"type": "string"},
+                },
+            },
+            "content": TEXT_CONTENT,
+        }
+    },
+)
+async def download_speech(project: OwnedProject, session: DbSession) -> Response:
+    """Скачивает сохранённый текст доклада."""
+    service.require_vkr(project)
+    file = await service.read_text_file(session, project.id, SPEECH_PATH)
+    return Response(
+        file.content,
+        media_type="text/plain",
+        headers={
+            **_NO_SNIFF,
+            "ETag": _etag(file),
+            "Content-Disposition": content_disposition(
+                PurePosixPath(SPEECH_PATH).name, attachment=True
+            ),
+        },
+    )
 
 
 @router.get("/{pid}/vkr/scans")

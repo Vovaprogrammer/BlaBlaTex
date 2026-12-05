@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.core.events import BuildDocument
 from app.modules.projects.schemas import Engine
 
 BuildStatus = Literal["queued", "running", "ok", "error", "timeout"]
@@ -24,6 +25,7 @@ class BuildError(BaseModel):
 class BuildOut(BaseModel):
     id: UUID
     project_id: UUID
+    document: BuildDocument = "main"
     status: BuildStatus
     engine: Engine
     pages: int | None

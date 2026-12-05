@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
 
@@ -24,6 +25,13 @@ _SCAN_TYPES: dict[str, ScanMime] = {
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
 }
+
+
+@dataclass(frozen=True)
+class ScanSource:
+    slot: ScanSlot
+    mime: ScanMime
+    content: bytes
 
 
 def scan_too_large() -> AppError:
@@ -78,6 +86,28 @@ async def open_scan(
     except BlobNotFoundError:
         raise _scan_not_found() from None
     return scan, stream
+
+
+async def read_build_scans(
+    session: AsyncSession, storage: Storage, project: Project
+) -> list[ScanSource]:
+    """Снимок позиций и их содержимого на начало электронной сборки."""
+    service.require_vkr(project)
+    statement = (
+        select(VkrScan)
+        .where(VkrScan.project_id == project.id)
+        .order_by(VkrScan.slot)
+        .with_for_update(read=True)
+    )
+    result = []
+    for scan in await session.scalars(statement):
+        # Замена и удаление скана ждут, пока воркер прочитает выбранный файл.
+        try:
+            content = await storage.get(scan.blob_sha256)
+        except BlobNotFoundError:
+            raise _scan_not_found() from None
+        result.append(ScanSource(scan.slot, scan.mime, content))
+    return result
 
 
 async def save_scan(

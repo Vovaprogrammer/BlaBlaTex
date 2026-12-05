@@ -8,13 +8,14 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, CreatedAtMixin, UUIDPrimaryKeyMixin, literal_values
+from app.core.events import BuildDocument
 from app.modules.builds.schemas import BuildStatus
 from app.modules.projects.schemas import Engine
 
 SHA256_LENGTH = 64
 
 # Уникальные индексы, по именам которых сервис узнаёт, что у проекта уже есть такая сборка.
-ONE_QUEUED_INDEX = "ix_builds_one_queued_per_project"
+ONE_QUEUED_INDEX = "ix_builds_one_queued_per_document"
 ONE_RUNNING_INDEX = "ix_builds_one_running_per_project"
 # Условие индекса очереди: queue_build передаёт его в ON CONFLICT тем же текстом.
 ONE_QUEUED_WHERE = "status = 'queued'"
@@ -30,13 +31,19 @@ class Build(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     __table_args__ = (
         CheckConstraint(f"status IN ({literal_values(BuildStatus)})", name="status"),
         CheckConstraint(f"engine IN ({literal_values(Engine)})", name="engine"),
-        # Последняя сборка проекта.
-        Index("ix_builds_project_id_created_at", "project_id", "created_at"),
+        CheckConstraint(f"document IN ({literal_values(BuildDocument)})", name="document"),
+        # Последняя сборка выбранного документа проекта.
+        Index("ix_builds_project_document_created_at", "project_id", "document", "created_at"),
         # Кэш: успешная сборка проекта с теми же входными данными.
         Index("ix_builds_project_id_inputs_hash", "project_id", "inputs_hash"),
-        # У проекта не больше одной сборки в очереди и одной идущей. Это держит сама база,
-        # сколько бы воркеров ни брали сборки одновременно.
-        Index(ONE_QUEUED_INDEX, "project_id", unique=True, postgresql_where=text(ONE_QUEUED_WHERE)),
+        # Одна ожидающая сборка каждого вида и одна выполняющаяся на проект.
+        Index(
+            ONE_QUEUED_INDEX,
+            "project_id",
+            "document",
+            unique=True,
+            postgresql_where=text(ONE_QUEUED_WHERE),
+        ),
         Index(
             ONE_RUNNING_INDEX,
             "project_id",
@@ -46,6 +53,7 @@ class Build(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     )
 
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    document: Mapped[BuildDocument] = mapped_column(String(16), server_default="main")
     status: Mapped[BuildStatus] = mapped_column(String(16))
     engine: Mapped[Engine] = mapped_column(String(16))
     # Ключ кэша (architecture.md 6). null — до компилятора дело не дошло: например,

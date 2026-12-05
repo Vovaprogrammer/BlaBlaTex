@@ -1,0 +1,30 @@
+\newcommand{\bbtVkrIncludePdfScan}[1]{%
+  \includepdf[pages=-,pagecommand={\thispagestyle{empty}}]{#1}%
+}
+\newcommand{\bbtVkrIncludeImageScan}[1]{%
+  \thispagestyle{empty}\noindent
+  \includegraphics[width=\linewidth,height=.82\textheight,keepaspectratio]{#1}\clearpage
+}
+\newcommand{\testvkrpage}[1]{\thispagestyle{empty}\noindent #1\clearpage}
+\InputIfFileExists{_bbt/vkr/options.tex}{}{}
+\ifdefined\bbtVkrScanTitle
+  \bbtVkrScanTitle
+\else
+  \testvkrpage{Print title: \bbtVkrTopic}
+\fi
+\ifdefined\bbtVkrScanAssignment
+  \bbtVkrScanAssignment
+\else
+  \testvkrpage{Print assignment}
+\fi
+\ifdefined\bbtVkrScanSupervisorReview
+  \bbtVkrScanSupervisorReview
+\else
+  \testvkrpage{Supervisor review placeholder}
+\fi
+\ifdefined\bbtVkrScanReview
+  \bbtVkrScanReview
+\else
+  \testvkrpage{Reviewer placeholder}
+\fi
+\testvkrpage{Abstract}

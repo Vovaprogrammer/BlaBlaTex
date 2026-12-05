@@ -26,6 +26,12 @@ OUT_DIR = "out"
 # Папка материалов в корне (9.8): методичка, задание, код и скриншоты для ИИ.
 MATERIALS_DIR = "materials"
 
+SLIDES_PATH = "defense/slides.tex"
+HANDOUT_PATH = "defense/handout.tex"
+SLIDE_CONTENT_PATH = "defense/slides-content.tex"
+SPEECH_PATH = "defense/speech.md"
+DEFENSE_PATHS = frozenset({SLIDES_PATH, HANDOUT_PATH, SLIDE_CONTENT_PATH, SPEECH_PATH})
+
 
 # Типы файлов, которые пишутся текстом (9.8): документ LaTeX, данные и код.
 TEXT_FILE_EXTENSIONS = (

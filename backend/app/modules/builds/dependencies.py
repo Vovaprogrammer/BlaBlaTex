@@ -7,7 +7,8 @@ from fastapi import Depends, Request
 
 from app.core.db import DbSession
 from app.core.errors import AppError, ErrorCode
-from app.modules.auth.dependencies import CurrentUser
+from app.core.events import BuildDocument
+from app.modules.auth.dependencies import BROWSER_ONLY_MESSAGE, CurrentPrincipal, Principal
 from app.modules.builds import service
 from app.modules.builds.compiler import CompilerClient
 from app.modules.builds.models import Build
@@ -21,11 +22,18 @@ def get_enqueue() -> Enqueue:
     return enqueue_build
 
 
-async def get_owned_build(bid: UUID, user: CurrentUser, session: DbSession) -> Build:
+def require_document_access(document: BuildDocument, principal: Principal) -> None:
+    """PDF со сканами использует те же правила доступа, что и сами сканы."""
+    if document == "electronic" and principal.via != "session":
+        raise AppError(ErrorCode.FORBIDDEN, BROWSER_ONLY_MESSAGE, 403)
+
+
+async def get_owned_build(bid: UUID, principal: CurrentPrincipal, session: DbSession) -> Build:
     """Сборка {bid} из проекта текущего пользователя. Нет такой или она чужая — 404."""
-    build = await service.get_owned_build(session, bid, user.id)
+    build = await service.get_owned_build(session, bid, principal.user.id)
     if build is None:
         raise AppError(ErrorCode.NOT_FOUND, BUILD_NOT_FOUND_MESSAGE, 404)
+    require_document_access(build.document, principal)
     return build
 
 
