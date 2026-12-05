@@ -289,7 +289,7 @@
 2. `feat(settings): MCP setup page with copyable commands` — Claude Code (плагин), opencode, Cursor; тексты — из `docs/mcp.md` (A4.4).
 
 ### F4.2 SyncTeX
-**Статус:** не начата — [#135](https://github.com/Vovaprogrammer/BlaBlaTex/issues/135)
+**Статус:** сделана — [#149](https://github.com/Vovaprogrammer/BlaBlaTex/pull/149)
 
 **Ветка:** `feat/f4.2-synctex` · **Зависит от:** B4.3
 
