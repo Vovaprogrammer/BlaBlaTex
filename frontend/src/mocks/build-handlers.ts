@@ -25,6 +25,7 @@ export const buildHandlers = [
     const build: Schemas['BuildOut'] = {
       id: crypto.randomUUID(),
       project_id: value.project.id,
+      document: 'main',
       status: 'queued',
       engine: value.project.engine,
       pages: null,

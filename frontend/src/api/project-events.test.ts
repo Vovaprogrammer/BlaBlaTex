@@ -115,3 +115,16 @@ test('контракт проверяет seq и все данные событ�
   ).toBe('run.delta');
   expect(parseProjectEvent('run.thinking', '3-0', '{"run_id":"r"}')).toBeNull();
 });
+
+test('события сборки различают документ и читают старые записи журнала', () => {
+  expect(parseProjectEvent('build.started', '1-0', '{"build_id":"b"}')).toMatchObject({
+    data: { build_id: 'b', document: 'main' },
+  });
+  expect(
+    parseProjectEvent(
+      'build.finished',
+      '1-1',
+      '{"build_id":"b","document":"slides","status":"ok","pages":4,"errors_count":0}',
+    ),
+  ).toMatchObject({ data: { document: 'slides' } });
+});

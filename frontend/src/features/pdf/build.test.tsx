@@ -14,6 +14,7 @@ function history(success = true) {
   const old: Schemas['BuildOut'] = {
     id: 'previous',
     project_id: demoId,
+    document: 'main',
     status: 'ok',
     has_pdf: true,
     engine: 'xelatex',
@@ -227,7 +228,7 @@ test('событие обновляет успешный PDF, даже если 
   await act(() =>
     emitMockEvent(demoId, {
       event: 'build.finished',
-      data: { build_id: old.id, status: 'ok', pages: 3, errors_count: 0 },
+      data: { build_id: old.id, document: 'main', status: 'ok', pages: 3, errors_count: 0 },
     }),
   );
   await waitFor(() => expect(screen.getByRole('button', { name: 'Скачать PDF' })).toBeEnabled());
@@ -287,6 +288,7 @@ test('неудачная новая сборка сохраняет прежни
   const old: Schemas['BuildOut'] = {
     id: 'old',
     project_id: demoId,
+    document: 'main',
     status: 'ok',
     has_pdf: true,
     engine: 'xelatex',

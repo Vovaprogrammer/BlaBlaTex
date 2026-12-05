@@ -1160,6 +1160,177 @@
         }
       }
     },
+    "/api/v1/projects/{pid}/vkr/defense": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Initialize Defense",
+        "description": "Создаёт недостающие исходники презентации, раздатки и доклада.",
+        "operationId": "initialize_defense_api_v1_projects__pid__vkr_defense_post",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DefenseInit"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefenseMaterials"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Проект занят: работает ИИ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectLockedResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/defense/speech": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Download Speech",
+        "description": "Скачивает сохранённый текст доклада.",
+        "operationId": "download_speech_api_v1_projects__pid__vkr_defense_speech_get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Текст доклада",
+            "headers": {
+              "ETag": {
+                "description": "Версия файла в кавычках, например \"7\"",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "attachment с именем speech.md",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{pid}/vkr/scans": {
       "get": {
         "tags": [
@@ -3248,7 +3419,7 @@
           "builds"
         ],
         "summary": "Start Build",
-        "description": "Ставит сборку в очередь и сразу отвечает; собирает воркер (architecture.md 9.1).\n\nПока сборка проекта ждёт в очереди, повторный запрос возвращает её же. Итог —\nстатус сборки: ошибки LaTeX и недоступный компилятор — это status=error и список\nerrors, а не HTTP-ошибка. Очередь недоступна — 500, сборка не создаётся.\nБольше 60 запросов за 10 минут — 429.",
+        "description": "Ставит сборку в очередь и сразу отвечает; собирает воркер (architecture.md 9.1).\n\nПока сборка выбранного документа ждёт в очереди, повторный запрос возвращает её же. Итог —\nстатус сборки: ошибки LaTeX и недоступный компилятор — это status=error и список\nerrors, а не HTTP-ошибка. Очередь недоступна — 500, сборка не создаётся.\nБольше 60 запросов за 10 минут — 429.",
         "operationId": "start_build_api_v1_projects__pid__builds_post",
         "security": [
           {
@@ -3271,6 +3442,24 @@
               "format": "uuid",
               "title": "Pid"
             }
+          },
+          {
+            "name": "document",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "main",
+                "electronic",
+                "slides",
+                "handout"
+              ],
+              "type": "string",
+              "description": "Вид PDF. main — основной документ",
+              "default": "main",
+              "title": "Document"
+            },
+            "description": "Вид PDF. main — основной документ"
           }
         ],
         "responses": {
@@ -3313,7 +3502,7 @@
           "builds"
         ],
         "summary": "Latest Build",
-        "description": "Последняя сборка проекта; 404, если сборок ещё не было. С status=ok — последняя\nуспешная; 404, если успешных ещё не было.",
+        "description": "Последняя сборка документа; 404, если сборок ещё не было. С status=ok — последняя\nуспешная; 404, если успешных ещё не было.",
         "operationId": "latest_build_api_v1_projects__pid__builds_latest_get",
         "security": [
           {
@@ -3355,6 +3544,24 @@
               "title": "Status"
             },
             "description": "ok — последняя успешная сборка, её PDF виден и после неудачной"
+          },
+          {
+            "name": "document",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "main",
+                "electronic",
+                "slides",
+                "handout"
+              ],
+              "type": "string",
+              "description": "Вид PDF. main — основной документ",
+              "default": "main",
+              "title": "Document"
+            },
+            "description": "Вид PDF. main — основной документ"
           }
         ],
         "responses": {
@@ -4369,6 +4576,17 @@
             "format": "uuid",
             "title": "Build Id"
           },
+          "document": {
+            "type": "string",
+            "enum": [
+              "main",
+              "electronic",
+              "slides",
+              "handout"
+            ],
+            "title": "Document",
+            "default": "main"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -4438,6 +4656,17 @@
             "type": "string",
             "format": "uuid",
             "title": "Project Id"
+          },
+          "document": {
+            "type": "string",
+            "enum": [
+              "main",
+              "electronic",
+              "slides",
+              "handout"
+            ],
+            "title": "Document",
+            "default": "main"
           },
           "status": {
             "type": "string",
@@ -4523,6 +4752,17 @@
             "type": "string",
             "format": "uuid",
             "title": "Build Id"
+          },
+          "document": {
+            "type": "string",
+            "enum": [
+              "main",
+              "electronic",
+              "slides",
+              "handout"
+            ],
+            "title": "Document",
+            "default": "main"
           }
         },
         "type": "object",
@@ -4969,6 +5209,64 @@
         ],
         "title": "CheckResult",
         "description": "Итог проверок проекта: находки по месту и что с проверками по PDF."
+      },
+      "DefenseInit": {
+        "properties": {
+          "chapter_paths": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter Paths"
+          },
+          "figure_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Figure Paths"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "DefenseInit"
+      },
+      "DefenseMaterials": {
+        "properties": {
+          "slides": {
+            "type": "string",
+            "title": "Slides"
+          },
+          "handout": {
+            "type": "string",
+            "title": "Handout"
+          },
+          "slide_content": {
+            "type": "string",
+            "title": "Slide Content"
+          },
+          "speech": {
+            "type": "string",
+            "title": "Speech"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slides",
+          "handout",
+          "slide_content",
+          "speech"
+        ],
+        "title": "DefenseMaterials"
       },
       "ErrorBody": {
         "properties": {

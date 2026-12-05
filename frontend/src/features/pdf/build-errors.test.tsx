@@ -9,6 +9,7 @@ function failed(issues: Schemas['BuildError'][]) {
   mockState.current.builds.set('failed', {
     id: 'failed',
     project_id: demoId,
+    document: 'main',
     engine: 'xelatex',
     status: 'error',
     has_pdf: false,
