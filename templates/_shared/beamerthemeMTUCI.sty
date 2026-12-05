@@ -44,6 +44,38 @@
 
 \providecommand\bbtVkrSupervisor{}
 
+\ExplSyntaxOn
+\tl_new:N \l__bbt_title_tl
+\tl_new:N \l__bbt_title_word_tl
+\seq_new:N \l__bbt_title_words_seq
+\box_new:N \l__bbt_title_word_box
+% В длинных идентификаторах разрешаем переносы между группами символов.
+\NewDocumentCommand \bbtFitTitleWords { m }
+  {
+    \group_begin:
+      \protected@edef \l__bbt_title_tl {#1}
+      \seq_set_split:NnV \l__bbt_title_words_seq {~} \l__bbt_title_tl
+      \seq_map_indexed_inline:Nn \l__bbt_title_words_seq
+        {
+          \int_compare:nNnT {##1} > {1} {\space}
+          \int_compare:nNnTF {\tl_count:n {##2}} > {24}
+            {
+              \tl_set:Nn \l__bbt_title_word_tl {##2}
+              \regex_replace_all:nnN {((?:\cL.|\cO.|\c{_}){8})} {\1\c{allowbreak}}
+                \l__bbt_title_word_tl
+              \tl_use:N \l__bbt_title_word_tl
+            }
+            {
+              \hbox_set:Nn \l__bbt_title_word_box {##2}
+              \dim_compare:nNnTF {\box_wd:N \l__bbt_title_word_box} > {\linewidth}
+                {\adjustbox{max~width=\linewidth}{\box_use:N \l__bbt_title_word_box}}
+                {##2}
+            }
+        }
+    \group_end:
+  }
+\ExplSyntaxOff
+
 \setbeamertemplate{title page}{%
   \begin{tikzpicture}[remember picture,overlay]
     \draw[mtuciPurple,line width=1.2bp,rounded corners=5mm]
@@ -55,7 +87,8 @@
     \raggedright
     \adjustbox{max totalheight=95mm}{%
       \begin{minipage}{\linewidth}
-        \raggedright\color{mtuciPurple}\fontsize{40bp}{47bp}\selectfont\inserttitle\par
+        \raggedright\color{mtuciPurple}\fontsize{40bp}{47bp}\selectfont
+        \bbtFitTitleWords{\inserttitle}\par
       \end{minipage}%
     }\par
     \vspace{5mm}

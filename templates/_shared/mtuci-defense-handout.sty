@@ -26,47 +26,58 @@
 \providecommand\bbtVkrSupervisor{}
 
 \newcommand\bbtHandoutName[1]{\ifx#1\empty\rule{32mm}{.35pt}\else#1\fi}
+\newsavebox\bbtHandoutFields
 
 \newcommand\bbtHandoutTitle{%
-  % PGF прибавляет начало координат TeX в один дюйм и для готового бокса.
-  \pgfpagesshipoutlogicalpage{1}\vbox to \dimexpr\pgfphysicalheight-1in\relax{%
-    \vskip\dimexpr32mm-1in\relax
-    \hbox to \dimexpr\pgfphysicalwidth-1in\relax{%
-      \hskip\dimexpr25mm-1in\relax
-      \begin{minipage}{170mm}
-        \bbtHandoutFont\fontsize{12bp}{14bp}\selectfont\color{black}
-        \centering
-        Министерство цифрового развития, связи и массовых коммуникаций Российской Федерации\\
-        Ордена Трудового Красного Знамени федеральное государственное бюджетное\\
-        образовательное учреждение высшего образования\\
-        «Московский технический университет связи и информатики»\par
-        \vspace{14mm}
-        {\raggedright
-          Утверждаю\\
-          Зав. кафедрой\\[3mm]
-          \rule{25mm}{.35pt}\quad\bbtHandoutName{\bbtVkrDepartmentHead}\\[4mm]
-          \rule{28mm}{.35pt}\ 20\rule{7mm}{.35pt}\ г.\par}
-        \vspace{18mm}
-        Раздаточный материал к выпускной квалификационной работе\\
-        студента \bbtHandoutName{\bbtFullName}\enspace гр.~\bbtHandoutName{\bbtGroup}\enspace на тему\par
-        \vspace{2mm}
-        \begin{minipage}{142mm}
-          \centering
-          \ifx\bbtVkrTopic\empty\bbtHandoutName{\bbtTopic}\else\bbtVkrTopic\fi\par
-        \end{minipage}\par
-        \vspace{5mm}
-        объём \getrefnumber{bbt-handout-pages} страниц\par
-        \vspace{17mm}
-        \begin{tabular}{@{}l@{\quad}l@{\quad}p{59mm}@{}}
-          Студент & \rule{20mm}{.35pt} & \bbtHandoutName{\bbtFullName}\\[5mm]
-          Руководитель & \rule{20mm}{.35pt} & \bbtHandoutName{\bbtVkrSupervisor}
-        \end{tabular}
-      \end{minipage}%
-      \hfil
-    }%
-    \vfil
+  \sbox\bbtHandoutFields{%
+    \begin{minipage}{170mm}
+      \bbtHandoutFont\fontsize{12bp}{14bp}\selectfont\color{black}
+      \centering
+      Министерство цифрового развития, связи и массовых коммуникаций Российской Федерации\\
+      Ордена Трудового Красного Знамени федеральное государственное бюджетное\\
+      образовательное учреждение высшего образования\\
+      «Московский технический университет связи и информатики»\par
+      \vspace{14mm}
+      {\raggedright
+        Утверждаю\\
+        Зав. кафедрой\\[3mm]
+        \rule{25mm}{.35pt}\quad\bbtHandoutName{\bbtVkrDepartmentHead}\\[4mm]
+        \rule{28mm}{.35pt}\ 20\rule{7mm}{.35pt}\ г.\par}
+      \vspace{18mm}
+      Раздаточный материал к выпускной квалификационной работе\\
+      студента \bbtHandoutName{\bbtFullName}\enspace гр.~\bbtHandoutName{\bbtGroup}\enspace на тему\par
+      \vspace{2mm}
+      \ifx\bbtVkrTopic\empty
+        \ifx\bbtTopic\empty\bbtHandoutName{\bbtTopic}\else\bbtFitTitleWords{\bbtTopic}\fi
+      \else
+        \bbtFitTitleWords{\bbtVkrTopic}%
+      \fi\par
+      \vspace{5mm}
+      объём \getrefnumber{bbt-handout-pages} страниц\par
+      \vspace{17mm}
+      \begin{tabular}{@{}l@{\quad}l@{\quad}p{59mm}@{}}
+        Студент & \rule{20mm}{.35pt} & \bbtHandoutName{\bbtFullName}\\[5mm]
+        Руководитель & \rule{20mm}{.35pt} & \bbtHandoutName{\bbtVkrSupervisor}
+      \end{tabular}
+    \end{minipage}%
   }%
-  \pgfshipoutphysicalpage
+  % Верхнее поле 32 мм, нижнее поле минимум 15 мм.
+  \ifdim\dimexpr\ht\bbtHandoutFields+\dp\bbtHandoutFields\relax>\dimexpr\pgfphysicalheight-47mm\relax
+    \PackageError{mtuci-defense-handout}{Реквизиты не помещаются на титуле раздатки}%
+      {Сократите тему или другие реквизиты титула.}%
+  \else
+    % PGF прибавляет начало координат TeX в один дюйм и для готового бокса.
+    \pgfpagesshipoutlogicalpage{1}\vbox to \dimexpr\pgfphysicalheight-1in\relax{%
+      \vskip\dimexpr32mm-1in\relax
+      \hbox to \dimexpr\pgfphysicalwidth-1in\relax{%
+        \hskip\dimexpr25mm-1in\relax
+        \usebox\bbtHandoutFields
+        \hfil
+      }%
+      \vfil
+    }%
+    \pgfshipoutphysicalpage
+  \fi
   \pgfpagesuselayout{2 on 1}[a4paper,border shrink=8mm]%
   \pgfpageslogicalpageoptions{1}{original width=\paperwidth,original height=\paperheight,scale=1}%
 }

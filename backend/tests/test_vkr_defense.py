@@ -227,9 +227,18 @@ async def test_initialized_slides_and_handout_compile(
     profile = (await user_client.get("/api/v1/profile")).json()
     profile |= {"last_name": "Примеров", "first_name": "Алексей", "group_name": "БВТ0000"}
     assert (await user_client.put("/api/v1/profile", json=profile)).status_code == 200
+    topic = "Тема защиты & иллюстрации"
+    if slide_count == 7:
+        topic += " проверка распределённых заявок" * 48
     details = await user_client.patch(
         f"{thesis}/vkr",
-        json={"title": {"supervisor": "Анна Примерова", "department_head": "Ольга Образцова"}},
+        json={
+            "title": {
+                "topic": topic,
+                "supervisor": "Анна Примерова",
+                "department_head": "Ольга Образцова",
+            }
+        },
     )
     assert details.status_code == 200, details.text
     await figure(user_client, thesis)
@@ -285,6 +294,10 @@ async def test_initialized_slides_and_handout_compile(
     assert characters and all(
         character.size == pytest.approx(12, abs=0.1) for character in characters
     )
+    assert all(
+        0 <= character.x0 <= character.x1 <= 595.28 and 0 <= character.y0 <= character.y1 <= 841.89
+        for character in characters
+    )
     volume = re.search(r"объём\s+(\d+)\s+страниц", title)
     assert volume and int(volume[1]) == len(handout_pages)
     last = extract_text(io.BytesIO(handout), page_numbers=[len(handout_pages) - 1])
@@ -293,3 +306,22 @@ async def test_initialized_slides_and_handout_compile(
         assert "Ручная правка выводов." not in last
     else:
         assert "Ручная правка выводов." in last
+
+
+@pytest.mark.compiler
+async def test_handout_reports_a_cover_that_cannot_fit(
+    user_client: AsyncClient, thesis: str, build_worker: BuildWorker, compiler: CompilerClient
+) -> None:
+    build_worker.compiler = compiler
+    long_topic = await user_client.patch(f"{thesis}/vkr", json={"title": {"topic": "Ш" * 2000}})
+    assert long_topic.status_code == 200, long_topic.text
+    assert (await user_client.post(f"{thesis}/vkr/defense")).status_code == 200
+    started = await user_client.post(f"{thesis}/builds", params={"document": "handout"})
+    assert started.status_code == 202, started.text
+    await build_worker.run()
+    build = (await user_client.get(f"/api/v1/builds/{started.json()['id']}")).json()
+    assert build["status"] == "error"
+    assert any(
+        "Реквизиты не помещаются на титуле раздатки" in error["message"]
+        for error in build["errors"]
+    )
