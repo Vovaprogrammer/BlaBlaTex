@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import aclosing
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
-from typing import Annotated
+from typing import Annotated, get_args
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
@@ -14,7 +14,7 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from app.core.db import DbSession
-from app.core.errors import TEXT_CONTENT, AppError, ErrorCode, request_error
+from app.core.errors import TEXT_CONTENT, AppError, ErrorCode, not_implemented, request_error
 from app.core.events import EventsDep
 from app.core.http import content_disposition
 from app.core.pagination import PAGE_DEFAULT_LIMIT, PageLimit
@@ -48,6 +48,14 @@ from app.modules.projects.schemas import (
     UploadResult,
 )
 from app.modules.projects.tools import TemplateGuide
+from app.modules.projects.vkr_schemas import (
+    ScanMime,
+    ScanSlot,
+    VkrData,
+    VkrDataPatch,
+    VkrScanList,
+    VkrScanOut,
+)
 from app.modules.templates import service as templates_service
 from app.modules.templates.dependencies import Templates
 
@@ -112,6 +120,32 @@ UPLOAD_BODY = {
                 },
             }
         }
+    },
+}
+SCAN_UPLOAD_BODY = {
+    "required": True,
+    "content": {
+        "multipart/form-data": {
+            "schema": {
+                "type": "object",
+                "required": ["file"],
+                "properties": {
+                    "file": {"type": "string", "contentMediaType": "application/octet-stream"},
+                },
+            },
+        },
+    },
+}
+SCAN_DOWNLOAD_RESPONSES = {
+    200: {
+        "description": "Подписанный скан",
+        "headers": {
+            "Content-Disposition": {
+                "description": "attachment с именем файла",
+                "schema": {"type": "string"},
+            },
+        },
+        "content": {mime: FILE_CONTENT[mime] for mime in get_args(ScanMime)},
     },
 }
 
@@ -294,6 +328,8 @@ async def create_project(
     значение — 422 с ключом поля в loc; непереданное поле с default получает default.
     Нет такого шаблона — 422 у template_slug.
     """
+    if body.vkr is not None:
+        raise not_implemented()
     project = await templates_service.create_project(session, user.id, body, templates)
     return _project_out(project)
 
@@ -301,6 +337,46 @@ async def create_project(
 @router.get("/{pid}")
 async def get_project(project: OwnedProject) -> ProjectOut:
     return _project_out(project)
+
+
+@router.get("/{pid}/vkr")
+async def get_vkr(project: OwnedProject) -> VkrData:
+    """Титул и черновик задания ВКР."""
+    raise not_implemented()
+
+
+@router.patch("/{pid}/vkr", responses=LOCKED_RESPONSES)
+async def update_vkr(body: VkrDataPatch, project: OwnedProject) -> VkrData:
+    """Сохраняет переданные поля титула и задания ВКР."""
+    raise not_implemented()
+
+
+@router.get("/{pid}/vkr/scans")
+async def list_vkr_scans(project: BrowserOwnedProject) -> VkrScanList:
+    """Загруженные подписанные сканы ВКР. Только с сайта."""
+    raise not_implemented()
+
+
+@router.put(
+    "/{pid}/vkr/scans/{slot}",
+    responses=LOCKED_RESPONSES,
+    openapi_extra={"requestBody": SCAN_UPLOAD_BODY},
+)
+async def put_vkr_scan(project: BrowserOwnedProject, slot: ScanSlot) -> VkrScanOut:
+    """Загружает или заменяет скан на выбранной позиции. Только с сайта."""
+    raise not_implemented()
+
+
+@router.get("/{pid}/vkr/scans/{slot}", response_class=Response, responses=SCAN_DOWNLOAD_RESPONSES)
+async def download_vkr_scan(project: BrowserOwnedProject, slot: ScanSlot) -> Response:
+    """Отдаёт подписанный скан файлом. Только с сайта."""
+    raise not_implemented()
+
+
+@router.delete("/{pid}/vkr/scans/{slot}", status_code=204, responses=LOCKED_RESPONSES)
+async def delete_vkr_scan(project: BrowserOwnedProject, slot: ScanSlot) -> None:
+    """Удаляет скан с выбранной позиции. Только с сайта."""
+    raise not_implemented()
 
 
 @router.get("/{pid}/template-guide")
