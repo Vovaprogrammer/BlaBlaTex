@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 
-export type EditorTarget = { path: string; line: number; sequence: number };
+export type EditorCursor = { path: string; line: number };
+export type EditorTarget = EditorCursor & { sequence: number };
 export type OpenFileAtLine = (path: string, line?: number) => void;
 export const EditorNavigationContext = createContext<OpenFileAtLine | null>(null);
 

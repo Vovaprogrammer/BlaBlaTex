@@ -4,16 +4,18 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/screen-state'
 import { PdfViewer } from './pdf-viewer';
 import type { PdfPosition } from './pdf-position';
 import type { OpenFileAtLine } from '@/features/editor/editor-navigation';
-import { useSynctexEdit } from './synctex-queries';
+import { useSynctexEdit, type SyncTexBox } from './synctex-queries';
 
 export function PdfPanel({
   bid,
   position,
   openSource,
+  highlights,
 }: {
   bid?: string;
   position: PdfPosition;
   openSource: OpenFileAtLine;
+  highlights?: SyncTexBox[];
 }) {
   const pdf = usePdf(bid);
   const lookup = useSynctexEdit(bid, openSource);
@@ -32,7 +34,13 @@ export function PdfPanel({
         )}
         {pdf.data && (
           <div className="min-h-0 flex-1">
-            <PdfViewer key={bid} blob={pdf.data.blob} position={position} onSourcePoint={lookup} />
+            <PdfViewer
+              key={bid}
+              blob={pdf.data.blob}
+              position={position}
+              onSourcePoint={lookup}
+              highlights={highlights}
+            />
           </div>
         )}
       </div>

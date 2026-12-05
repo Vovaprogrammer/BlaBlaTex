@@ -22,6 +22,7 @@ import { FileTree } from './file-tree';
 import { DocumentTabs } from './document-tabs';
 import { initialTabs, tabsReducer } from './workspace-tabs';
 import { initialPdfPosition } from '@/features/pdf/pdf-position';
+import { useSynctexView } from '@/features/pdf/synctex-queries';
 import { useBuild } from '@/features/pdf/use-build';
 import { BuildToolbar } from '@/features/pdf/build-toolbar';
 import { PdfDownload } from '@/features/pdf/pdf-download';
@@ -53,6 +54,7 @@ function WorkspaceProject({ id }: { id: string }) {
   const [tabs, dispatch] = useReducer(tabsReducer, initialTabs);
   const [pdfPosition] = useState(initialPdfPosition);
   const build = useBuild(id);
+  const highlights = useSynctexView(build.shownPdf?.id, tabs.cursor);
   const tree = useProjectTree(id);
   const drafts = useDraftStore();
   const lockedRun = useProjectLock(id);
@@ -287,6 +289,7 @@ function WorkspaceProject({ id }: { id: string }) {
                       <PdfPanel
                         bid={build.shownPdf?.id}
                         position={pdfPosition}
+                        highlights={highlights}
                         openSource={(path, line) => {
                           if (
                             tree.data?.items.some(

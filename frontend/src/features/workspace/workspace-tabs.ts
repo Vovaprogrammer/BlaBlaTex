@@ -1,22 +1,33 @@
 import { withinPath } from './file-tree-data';
 import type { FileChange } from './file-actions';
-import type { EditorTarget } from '@/features/editor/editor-navigation';
+import type { EditorCursor, EditorTarget } from '@/features/editor/editor-navigation';
 
-export type WorkspaceTabs = { paths: string[]; active: string | null; target?: EditorTarget };
+export type WorkspaceTabs = {
+  paths: string[];
+  active: string | null;
+  target?: EditorTarget;
+  cursor?: EditorCursor;
+};
 export const initialTabs: WorkspaceTabs = { paths: [], active: null };
 export type TabAction =
   | { kind: 'open'; path: string; line?: number }
+  | { kind: 'cursor'; cursor: EditorCursor }
   | { kind: 'select'; path: string | null }
   | { kind: 'close'; path: string }
   | { kind: 'change'; change: FileChange; preserve?: string[] }
   | { kind: 'prune'; paths: string[] };
 export function tabsReducer(state: WorkspaceTabs, action: TabAction): WorkspaceTabs {
   switch (action.kind) {
+    case 'cursor':
+      return state.active === action.cursor.path && state.cursor?.line !== action.cursor.line
+        ? { ...state, cursor: action.cursor }
+        : state;
     case 'open':
       return {
         ...state,
         paths: state.paths.includes(action.path) ? state.paths : [...state.paths, action.path],
         active: action.path,
+        cursor: state.cursor?.path === action.path ? state.cursor : undefined,
         ...(action.line !== undefined && Number.isSafeInteger(action.line) && action.line > 0
           ? {
               target: {
@@ -27,12 +38,15 @@ export function tabsReducer(state: WorkspaceTabs, action: TabAction): WorkspaceT
             }
           : {}),
       };
-    case 'select':
+    case 'select': {
+      const active =
+        action.path === null || state.paths.includes(action.path) ? action.path : state.active;
       return {
         ...state,
-        active:
-          action.path === null || state.paths.includes(action.path) ? action.path : state.active,
+        active,
+        cursor: active === null || active === state.cursor?.path ? state.cursor : undefined,
       };
+    }
     case 'close': {
       const index = state.paths.indexOf(action.path);
       const paths = state.paths.filter((path) => path !== action.path);
@@ -40,6 +54,7 @@ export function tabsReducer(state: WorkspaceTabs, action: TabAction): WorkspaceT
         paths,
         active:
           state.active !== action.path ? state.active : (paths[index] ?? paths.at(-1) ?? null),
+        cursor: state.cursor?.path === action.path ? undefined : state.cursor,
       };
     }
     case 'change': {
@@ -55,6 +70,10 @@ export function tabsReducer(state: WorkspaceTabs, action: TabAction): WorkspaceT
           ...state,
           paths: [...new Set(state.paths.map(move))],
           active: state.active === null ? null : move(state.active),
+          cursor:
+            state.cursor && move(state.cursor.path) === state.cursor.path
+              ? state.cursor
+              : undefined,
           ...(state.target ? { target: { ...state.target, path: move(state.target.path) } } : {}),
         };
       }
@@ -64,6 +83,7 @@ export function tabsReducer(state: WorkspaceTabs, action: TabAction): WorkspaceT
       return {
         paths,
         active: state.active !== null && paths.includes(state.active) ? state.active : null,
+        cursor: state.cursor && paths.includes(state.cursor.path) ? state.cursor : undefined,
       };
     }
     case 'prune': {
@@ -72,6 +92,7 @@ export function tabsReducer(state: WorkspaceTabs, action: TabAction): WorkspaceT
       return {
         paths,
         active: state.active !== null && paths.includes(state.active) ? state.active : null,
+        cursor: state.cursor && paths.includes(state.cursor.path) ? state.cursor : undefined,
       };
     }
   }

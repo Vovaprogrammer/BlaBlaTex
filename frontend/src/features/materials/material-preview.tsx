@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { errorMessage } from '@/app/query-client';
 import type { ProjectFile } from '@/features/workspace/file-tree-data';
-import type { EditorTarget } from '@/features/editor/editor-navigation';
+import type { EditorCursor, EditorTarget } from '@/features/editor/editor-navigation';
 import { FileEditor } from '@/features/editor/file-editor';
 import { useMaterialText } from './material-queries';
 import { MaterialStatus } from './material-status';
@@ -15,10 +15,12 @@ export function MaterialPreview({
   id,
   file,
   target,
+  onCursor,
 }: {
   id: string;
   file: ProjectFile;
   target?: EditorTarget;
+  onCursor?: (cursor: EditorCursor) => void;
 }) {
   const [view, setView] = useState<'file' | 'text'>('file');
   return (
@@ -50,7 +52,13 @@ export function MaterialPreview({
         {view === 'text' ? (
           <ExtractedText key={file.version} id={id} file={file} />
         ) : file.kind === 'text' ? (
-          <FileEditor id={id} path={file.path} version={file.version} target={target} />
+          <FileEditor
+            id={id}
+            path={file.path}
+            version={file.version}
+            target={target}
+            onCursor={onCursor}
+          />
         ) : (
           <Suspense
             fallback={

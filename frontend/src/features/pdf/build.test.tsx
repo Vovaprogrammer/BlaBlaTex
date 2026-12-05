@@ -104,6 +104,77 @@ test('Ctrl+клик без исходника оставляет пользов�
   expect(screen.getByRole('tab', { name: 'PDF' })).toHaveAttribute('aria-selected', 'true');
 });
 
+test('остановка курсора подсвечивает строку в PDF, учитывает масштаб и переиспользует ответ', async () => {
+  const { old } = history();
+  mockState.current.projects.get(demoId)!.files.get('main.tex')!.text = 'Первая\nВторая\nТретья';
+  const lookup = vi.fn(({ request, params }) => {
+    expect(params.bid).toBe(old.id);
+    expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({
+      path: 'main.tex',
+      line: '3',
+    });
+    return HttpResponse.json({ boxes: [{ page: 1, x: 30, y: 120, width: 60, height: 12 }] });
+  });
+  server.use(http.get('/api/v1/builds/:bid/synctex/view', lookup));
+  const user = userEvent.setup();
+  renderApp(`/projects/${demoId}?file=main.tex&line=1`);
+
+  const moveToThirdLine = async () => {
+    const element = await screen.findByRole('textbox', { name: 'Редактор main.tex' });
+    const view = EditorView.findFromDOM(element)!;
+    await act(() => {
+      view.dispatch({ selection: { anchor: view.state.doc.line(2).from } });
+      view.dispatch({ selection: { anchor: view.state.doc.line(3).from } });
+    });
+  };
+  await moveToThirdLine();
+  await user.click(screen.getByRole('tab', { name: 'PDF' }));
+  const highlight = () =>
+    screen.queryByLabelText('Страница 1')?.querySelector('[data-synctex-highlight]');
+  await waitFor(() => expect(highlight()).toBeInTheDocument());
+  expect(lookup).toHaveBeenCalledOnce();
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Масштаб PDF' }), '1');
+  expect(highlight()).toHaveStyle({ left: '29.75px', width: '59.5px' });
+
+  await user.click(screen.getByRole('tab', { name: 'main.tex' }));
+  await moveToThirdLine();
+  await user.click(screen.getByRole('tab', { name: 'PDF' }));
+  await waitFor(() => expect(highlight()).toBeInTheDocument());
+  expect(lookup).toHaveBeenCalledOnce();
+
+  await user.click(screen.getByRole('button', { name: 'Открыть meta.tex' }));
+  await screen.findByRole('textbox', { name: 'Редактор meta.tex' });
+  await user.click(screen.getByRole('tab', { name: 'PDF' }));
+  await screen.findByText('Содержимое PDF: страница 1');
+  expect(highlight()).toBeNull();
+});
+
+test('новая сборка заменяет подсветку, ответ 429 пропускается', async () => {
+  const { old } = history();
+  const lookup = vi.fn(({ params }) =>
+    params.bid === old.id
+      ? HttpResponse.json({ boxes: [{ page: 1, x: 30, y: 120, width: 60, height: 12 }] })
+      : failure(429, 'rate_limited', 'Слишком много запросов SyncTeX.'),
+  );
+  server.use(http.get('/api/v1/builds/:bid/synctex/view', lookup));
+  const { client } = renderApp(`/projects/${demoId}?file=main.tex&line=1`);
+  const user = userEvent.setup();
+  await screen.findByRole('textbox', { name: 'Редактор main.tex' });
+  await user.click(screen.getByRole('tab', { name: 'PDF' }));
+  const highlight = () =>
+    screen.queryByLabelText('Страница 1')?.querySelector('[data-synctex-highlight]');
+  await waitFor(() => expect(highlight()).toBeInTheDocument());
+
+  const newer = { ...old, id: 'newer', created_at: '2026-01-03T00:00:00Z' };
+  mockState.current.builds.set(newer.id, newer);
+  await act(() => client.invalidateQueries({ queryKey: buildKeys.latest(demoId) }));
+  await waitFor(() =>
+    expect(lookup.mock.calls.map(([args]) => args.params.bid)).toEqual([old.id, newer.id]),
+  );
+  expect(highlight()).toBeNull();
+  expect(screen.queryByText('Слишком много запросов SyncTeX.')).not.toBeInTheDocument();
+});
+
 test('404 последней успешной сборки оставляет ошибки и пустой просмотрщик', async () => {
   history(false);
   await open();

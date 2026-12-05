@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import CodeMirror from '@uiw/react-codemirror';
 import { EditorState, type Extension } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { EditorView, type ViewUpdate } from '@codemirror/view';
 import { StreamLanguage, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
 import { tags } from '@lezer/highlight';
 import { useTheme } from '@/app/theme-context';
-import type { EditorTarget } from './editor-navigation';
+import type { EditorCursor, EditorTarget } from './editor-navigation';
 
 export function SourceEditor({
   path,
@@ -16,6 +16,7 @@ export function SourceEditor({
   onCreate,
   extra,
   target,
+  onCursor,
 }: {
   path: string;
   value: string;
@@ -24,9 +25,22 @@ export function SourceEditor({
   onCreate?: (view: EditorView) => void;
   extra?: Extension;
   target?: EditorTarget;
+  onCursor?: (cursor: EditorCursor) => void;
 }) {
   const viewRef = useRef<EditorView | null>(null);
   const applied = useRef<EditorTarget | undefined>(undefined);
+  const reportCursor = useCallback(
+    (view: EditorView) => {
+      onCursor?.({ path, line: view.state.doc.lineAt(view.state.selection.main.head).number });
+    },
+    [onCursor, path],
+  );
+  const trackCursor = useCallback(
+    (update: ViewUpdate) => {
+      if (update.selectionSet || update.docChanged) reportCursor(update.view);
+    },
+    [reportCursor],
+  );
   function jump(view: EditorView) {
     if (!target || target.path !== path || applied.current === target) return;
     const position = view.state.doc.line(Math.min(target.line, view.state.doc.lines)).from;
@@ -119,9 +133,11 @@ export function SourceEditor({
       readOnly={readOnly}
       editable={!readOnly}
       onChange={(text) => onChange(text)}
+      onUpdate={onCursor ? trackCursor : undefined}
       onCreateEditor={(view) => {
         viewRef.current = view;
         jump(view);
+        reportCursor(view);
         onCreate?.(view);
       }}
       placeholder="Файл пуст"
