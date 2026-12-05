@@ -12,7 +12,7 @@ import uuid
 from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import BinaryIO, Literal
 
@@ -543,7 +543,7 @@ async def _reject_generated(session: AsyncSession, target: File) -> None:
 
 @asynccontextmanager
 async def _changing_files(
-    session: AsyncSession, writer: Writer, project_id: uuid.UUID
+    session: AsyncSession, writer: Writer, project_id: uuid.UUID, *, touch: bool = True
 ) -> AsyncIterator[ProjectChange]:
     """Изменение файлов проекта: блокирует проект (lock_project), а при любой ошибке
     откатывает транзакцию. Проект успели удалить — 404.
@@ -554,7 +554,7 @@ async def _changing_files(
     подгрузить их заново в async нельзя, поэтому после ошибки работают только с id.
     """
     try:
-        change = await lock_project(session, project_id, writer)
+        change = await lock_project(session, project_id, writer, touch=touch)
         if change is None:
             raise AppError(ErrorCode.NOT_FOUND, PROJECT_NOT_FOUND_MESSAGE, 404)
         yield change
@@ -846,6 +846,63 @@ async def write_text_file(
         await session.commit()
     await change.publish()
     return file, created
+
+
+async def create_missing_source_files(
+    session: AsyncSession, writer: Writer, project_id: uuid.UUID, contents: Mapping[str, str]
+) -> None:
+    """Создаёт недостающие исходники одним changeset, сохраняя правки в существующих."""
+    checked: dict[str, tuple[str, int]] = {}
+    for path, content in contents.items():
+        path = validate_path(path)
+        _check_text_file_type(path)
+        if role_for(path) != "source":
+            raise _invalid("Выберите путь вне папки материалов")
+        checked[path] = (content, _check_text(content))
+
+    async with _changing_files(session, writer, project_id, touch=False) as change:
+        rows = await session.execute(
+            select(File.path, File.kind, File.role).where(
+                File.project_id == project_id, File.path.in_(checked)
+            )
+        )
+        for path, kind, role in rows:
+            if kind != "text" or role != "source":
+                raise AppError(ErrorCode.ALREADY_EXISTS, f"Путь «{path}» уже занят", 409)
+            checked.pop(path)
+        if not checked:
+            await session.commit()
+            return
+
+        await ensure_project_capacity(
+            session, project_id, sum(size for _, size in checked.values())
+        )
+        folders = sorted({folder for path in checked for folder in _parents(path)})
+        await _ensure_folders(session, change, project_id, folders)
+        created = [
+            File(
+                project_id=project_id,
+                path=path,
+                kind="text",
+                role="source",
+                content=content,
+                mime=TEXT_MIME,
+                size=size,
+                version=change.next_version(),
+            )
+            for path, (content, size) in checked.items()
+        ]
+        session.add_all(created)
+        await session.flush()
+        await change.created([file.id for file in created])
+        for file in created:
+            change.file_changed(file.path, file.version)
+        await change.save()
+        await session.execute(
+            update(Project).where(Project.id == project_id).values(updated_at=datetime.now(UTC))
+        )
+        await session.commit()
+    await change.publish()
 
 
 async def edit_text_file(
