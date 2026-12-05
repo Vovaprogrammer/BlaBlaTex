@@ -2,7 +2,7 @@
 
 Сборка проходит статусы queued → running → ok | error | timeout. queue_build ставит её
 в очередь, воркер собирает (run_project_builds, задача — builds/tasks.py). У проекта не
-больше одной сборки в очереди и одной идущей — это держат уникальные индексы
+больше одной сборки каждого вида в очереди и одной идущей — это держат уникальные индексы
 (models.py), так что сборки одного проекта не идут параллельно, сколько бы ни было
 воркеров. Файлы проекта модуль читает только через сервис projects.
 
@@ -44,8 +44,15 @@ from sqlalchemy.orm import aliased
 
 from app.core import blob_locks
 from app.core.errors import INTERNAL_MESSAGE, AppError, ErrorCode
-from app.core.events import BuildFinishedData, BuildStartedData, EventPublisher, EventType
+from app.core.events import (
+    BuildDocument,
+    BuildFinishedData,
+    BuildStartedData,
+    EventPublisher,
+    EventType,
+)
 from app.core.storage import BlobNotFoundError, Storage
+from app.modules.builds import vkr
 from app.modules.builds.compiler import (
     BUILD_TIMEOUT_S,
     CompilerClient,
@@ -134,10 +141,12 @@ class BuildInput:
     text: bytes | None
 
 
-async def queue_build(session: AsyncSession, project: Project) -> tuple[Build, bool]:
+async def queue_build(
+    session: AsyncSession, project: Project, document: BuildDocument = "main"
+) -> tuple[Build, bool]:
     """Ставит сборку проекта в очередь и возвращает её и признак «новая». Коммитит сессию.
 
-    Если сборка проекта уже ждёт в очереди, новая не создаётся — возвращается та: файлы
+    Если сборка этого документа уже ждёт в очереди, новая не создаётся — возвращается та: файлы
     она прочитает, когда начнётся, поэтому соберёт и последние правки. Идущая сборка не
     мешает: новая начнётся после неё. Проект удалили — 404.
     """
@@ -147,11 +156,18 @@ async def queue_build(session: AsyncSession, project: Project) -> tuple[Build, b
         try:
             build = await session.scalar(
                 insert(Build)
-                .values(project_id=project.id, status="queued", engine=project.engine, errors=[])
+                .values(
+                    project_id=project.id,
+                    document=document,
+                    status="queued",
+                    engine=vkr.engine_for_document(project, document),
+                    errors=[],
+                )
                 # Условие индекса — текстом. Параметром Postgres после пяти выполнений на
                 # соединении перейдёт на общий план, не найдёт индекс, и сборки упадут с 500.
                 .on_conflict_do_nothing(
-                    index_elements=[Build.project_id], index_where=text(ONE_QUEUED_WHERE)
+                    index_elements=[Build.project_id, Build.document],
+                    index_where=text(ONE_QUEUED_WHERE),
                 )
                 .returning(Build)
             )
@@ -160,7 +176,7 @@ async def queue_build(session: AsyncSession, project: Project) -> tuple[Build, b
             raise
         created = build is not None
         if build is None:
-            build = await session.scalar(_queued_build(project.id))
+            build = await session.scalar(_queued_build(project.id, document))
         if build is not None:
             await session.commit()
             return build, created
@@ -192,9 +208,8 @@ async def start_build(
             raise
     await session.commit()
     if build is not None:
-        await events.publish(
-            build.project_id, EventType.BUILD_STARTED, BuildStartedData(build_id=build.id)
-        )
+        data = BuildStartedData(build_id=build.id, document=build.document)
+        await events.publish(build.project_id, EventType.BUILD_STARTED, data)
     return build
 
 
@@ -245,7 +260,12 @@ async def run_project_builds(
                 return
             project_id = build.project_id
             await _run_started(session, storage, compiler, events, build)
-            next_id = await session.scalar(select(Build.id).where(_is_queued(project_id)))
+            next_id = await session.scalar(
+                select(Build.id)
+                .where(_is_queued(project_id))
+                .order_by(Build.created_at, Build.id)
+                .limit(1)
+            )
 
 
 _ARTIFACT_COLUMNS = (Build.pdf_sha256, Build.log_sha256, Build.synctex_sha256)
@@ -386,12 +406,16 @@ async def legacy_pdf_name(session: AsyncSession, build: Build) -> str | None:
 
 
 async def latest_build(
-    session: AsyncSession, project_id: uuid.UUID, *, status: BuildStatus | None = None
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    document: BuildDocument = "main",
+    status: BuildStatus | None = None,
 ) -> Build | None:
     """Последняя поставленная сборка проекта, в том числе ещё не законченная, или None,
     если сборок ещё не было. С status — последняя сборка с этим статусом: например, ok —
     её PDF студент видит, даже если следующая сборка упала."""
-    query = select(Build).where(Build.project_id == project_id)
+    query = select(Build).where(Build.project_id == project_id, Build.document == document)
     if status is not None:
         query = query.where(Build.status == status)
     return await session.scalar(query.order_by(Build.created_at.desc(), Build.id).limit(1))
@@ -423,7 +447,14 @@ def find_input_problem(files: list[File], main: str) -> BuildError | None:
     return None
 
 
-def inputs_hash(inputs: list[BuildInput], *, engine: Engine, main: str, version: str) -> str:
+def inputs_hash(
+    inputs: list[BuildInput],
+    *,
+    engine: Engine,
+    main: str,
+    version: str,
+    document: BuildDocument = "main",
+) -> str:
     """Ключ кэша (architecture.md 6): файлы (путь и sha256), движок, главный файл и версия
     компилятора. Порядок файлов не важен."""
     payload = {
@@ -432,6 +463,9 @@ def inputs_hash(inputs: list[BuildInput], *, engine: Engine, main: str, version:
         "main": main,
         "compiler": version,
     }
+    # У основного документа прежний ключ: старый PDF можно взять из кэша после миграции.
+    if document != "main":
+        payload["document"] = document
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -448,6 +482,7 @@ async def finished_build(session: AsyncSession, project_id: uuid.UUID, key: str)
         select(Build)
         .where(
             Build.project_id == project_id,
+            Build.document == "main",
             Build.inputs_hash == key,
             Build.status.in_(FINISHED_STATUSES),
         )
@@ -480,8 +515,8 @@ def _is_queued(project_id: uuid.UUID) -> ColumnElement[bool]:
     return and_(Build.project_id == project_id, Build.status == "queued")
 
 
-def _queued_build(project_id: uuid.UUID) -> Select[tuple[Build]]:
-    return select(Build).where(_is_queued(project_id))
+def _queued_build(project_id: uuid.UUID, document: BuildDocument) -> Select[tuple[Build]]:
+    return select(Build).where(_is_queued(project_id), Build.document == document)
 
 
 async def _run_started(
@@ -498,7 +533,7 @@ async def _run_started(
     if project is None:
         # Проект удалили, а с ним и сборку.
         return None
-    engine = project.engine
+    engine = vkr.engine_for_document(project, build.document)
 
     async def restart_clock() -> None:
         # Ожидание места у компилятора не в счёт зависания (STALE_AFTER).
@@ -512,8 +547,10 @@ async def _run_started(
     artifacts = _Artifacts()
     try:
         result, cached, artifacts = await _produce(
-            session, storage, compiler, project, on_compile=restart_clock
+            session, storage, compiler, project, build.document, on_compile=restart_clock
         )
+    except vkr.ElectronicBuildError as error:
+        result, cached = _failure(engine, str(error)), False
     except CompilerError as error:
         result, cached = _failure(engine, _compiler_failure_message(project_id, error)), False
     except Exception:
@@ -530,6 +567,7 @@ async def _produce(
     storage: Storage,
     compiler: CompilerClient,
     project: Project,
+    document: BuildDocument,
     *,
     on_compile: Callable[[], Awaitable[None]] | None = None,
 ) -> tuple[Build, bool, _Artifacts]:
@@ -537,35 +575,46 @@ async def _produce(
     «из кэша» и новые файлы сборки, которые ещё не в Storage. Сбой компилятора —
     CompilerError: что с ним делать, решает вызывающий. on_compile вызывается, когда
     запрос уходит компилятору (см. CompilerClient.compile)."""
-    files = await projects_service.list_build_files(session, project.id)
+    files = vkr.build_files(
+        await projects_service.list_build_files(session, project.id), project.kind, document
+    )
+    main = vkr.main_file(project, document)
+    engine = vkr.engine_for_document(project, document)
     # Имя — по тем же данным, что meta.tex этой сборки: студент скачает «ЛР3_…», если
     # на титуле тройка, даже если потом поменял номер и не пересобрал (9.1).
-    pdf_name = await templates_service.project_report_name(session, project)
+    pdf_name = vkr.pdf_name(await templates_service.project_report_name(session, project), document)
+    problem = find_input_problem(files, main)
+    extra = []
+    if document == "electronic" and problem is None:
+        extra = await vkr.electronic_files(session, storage, project, files)
+        if len(files) + len(extra) > MAX_INPUT_FILES or (
+            sum(file.size for file in files) + sum(len(data) for _, data in extra) > MAX_INPUT_BYTES
+        ):
+            raise vkr.ElectronicBuildError("Записка со сканами превышает лимит входов компилятора.")
     await _release_connection(session)
 
-    problem = find_input_problem(files, project.main_file)
     if problem is not None:
         errors = [problem.model_dump()]
         build = Build(
             status="error",
-            engine=project.engine,
-            inputs_hash=await _problem_key(compiler, files, project),
+            engine=engine,
+            inputs_hash=await _problem_key(compiler, files, engine, main, document),
             errors=errors,
             pdf_name=pdf_name,
         )
         return build, False, _Artifacts()
 
     # sha256 всех текстов проекта — работа процессора, не для цикла событий.
-    inputs = await asyncio.to_thread(lambda: [_build_input(file) for file in files])
+    inputs = await asyncio.to_thread(_build_inputs, files, extra)
     version = await compiler.version()
-    key = inputs_hash(inputs, engine=project.engine, main=project.main_file, version=version)
+    key = inputs_hash(inputs, engine=engine, main=main, version=version, document=document)
 
-    cached = await _find_cached(session, storage, project.id, key)
+    cached = await _find_cached(session, storage, project.id, document, key)
     if cached is not None:
         # Файлы в Storage не копируются — они лежат по sha256.
         build = Build(
             status="ok",
-            engine=project.engine,
+            engine=engine,
             inputs_hash=key,
             pdf_sha256=cached.pdf_sha256,
             log_sha256=cached.log_sha256,
@@ -579,19 +628,19 @@ async def _produce(
     await _release_connection(session)
 
     archive = await _pack(storage, inputs)
-    result = await compiler.compile(
-        archive, main=project.main_file, engine=project.engine, on_start=on_compile
-    )
+    result = await compiler.compile(archive, main=main, engine=engine, on_start=on_compile)
     # Исходники — для файлов из лога и контекста вокруг ошибок.
     sources = {file.path: file.content for file in files if file.content is not None}
-    build, artifacts = await _read_result(result, sources, project.engine)
-    build.engine = project.engine
+    build, artifacts = await _read_result(result, sources, engine)
+    build.engine = engine
     build.inputs_hash = key
     build.pdf_name = pdf_name
     return build, False, artifacts
 
 
-async def _problem_key(compiler: CompilerClient, files: list[File], project: Project) -> str | None:
+async def _problem_key(
+    compiler: CompilerClient, files: list[File], engine: Engine, main: str, document: BuildDocument
+) -> str | None:
     """Ключ кэша сборки, которую не отправили компилятору (find_input_problem): по нему
     проверки (9.1) найдут её итог и не будут ставить новую сборку тех же файлов. Компилятор
     не ответил — None: сама такая сборка его не ждёт."""
@@ -600,7 +649,7 @@ async def _problem_key(compiler: CompilerClient, files: list[File], project: Pro
     except CompilerError:
         return None
     inputs = await asyncio.to_thread(lambda: [_build_input(file) for file in files])
-    return inputs_hash(inputs, engine=project.engine, main=project.main_file, version=version)
+    return inputs_hash(inputs, engine=engine, main=main, version=version, document=document)
 
 
 def _failure(engine: Engine, message: str) -> Build:
@@ -621,6 +670,12 @@ def _build_input(file: File) -> BuildInput:
     return BuildInput(file.path, file.blob_sha256, None)
 
 
+def _build_inputs(files: list[File], extra: list[tuple[str, bytes]]) -> list[BuildInput]:
+    inputs = [_build_input(file) for file in files]
+    inputs.extend(BuildInput(path, hashlib.sha256(data).hexdigest(), data) for path, data in extra)
+    return inputs
+
+
 async def _release_connection(session: AsyncSession) -> None:
     """Завершает транзакцию, и соединение возвращается в пул.
 
@@ -632,12 +687,21 @@ async def _release_connection(session: AsyncSession) -> None:
 
 
 async def _find_cached(
-    session: AsyncSession, storage: Storage, project_id: uuid.UUID, key: str
+    session: AsyncSession,
+    storage: Storage,
+    project_id: uuid.UUID,
+    document: BuildDocument,
+    key: str,
 ) -> Build | None:
     """Последняя успешная сборка проекта с тем же ключом, если все её файлы ещё в Storage."""
     build = await session.scalar(
         select(Build)
-        .where(Build.project_id == project_id, Build.inputs_hash == key, Build.status == "ok")
+        .where(
+            Build.project_id == project_id,
+            Build.document == document,
+            Build.inputs_hash == key,
+            Build.status == "ok",
+        )
         .order_by(Build.created_at.desc())
         .limit(1)
     )
@@ -771,6 +835,7 @@ async def _publish_finished(events: EventPublisher, build: Build) -> None:
     """build.finished по записанному итогу; errors_count — ошибки без предупреждений."""
     data = BuildFinishedData(
         build_id=build.id,
+        document=build.document,
         status=build.status,
         pages=build.pages,
         errors_count=sum(error["severity"] == "error" for error in build.errors),

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.events import BuildDocument
 from app.core.storage import LocalStorage
 from app.modules.builds.models import Build
 from app.modules.builds.service import queue_build
@@ -35,11 +36,11 @@ async def new_project(live: Live, text: str = MAIN_TEX) -> uuid.UUID:
         return project.id
 
 
-async def queue(live: Live, project_id: uuid.UUID) -> Build:
+async def queue(live: Live, project_id: uuid.UUID, document: BuildDocument = "main") -> Build:
     async with live.sessionmaker() as session:
         project = await projects_service.get_project(session, project_id)
         assert project is not None
-        build, _ = await queue_build(session, project)
+        build, _ = await queue_build(session, project, document)
         return build
 
 

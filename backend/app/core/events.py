@@ -85,6 +85,7 @@ class EventType(StrEnum):
 
 # Кто изменил файл — те же значения, что у автора changeset (раздел 5).
 Author = Literal["user", "ai", "mcp", "template", "system"]
+BuildDocument = Literal["main", "electronic", "slides", "handout"]
 
 
 class EventData(BaseModel):
@@ -119,10 +120,12 @@ class MaterialReadyData(EventData):
 
 class BuildStartedData(EventData):
     build_id: UUID
+    document: BuildDocument = "main"
 
 
 class BuildFinishedData(EventData):
     build_id: UUID
+    document: BuildDocument = "main"
     status: Literal["ok", "error", "timeout"]
     pages: int | None
     errors_count: int

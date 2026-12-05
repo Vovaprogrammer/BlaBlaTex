@@ -1,0 +1,14 @@
+slug: test-vkr-documents
+version: 1
+kind: vkr
+title: Тестовые документы ВКР
+engine: xelatex
+main: main.tex
+sections:
+  - id: first
+    title: Первая глава
+    file: chapters/first.tex
+  - id: second
+    title: Вторая глава
+    file: chapters/second.tex
+checks: [build-failed]

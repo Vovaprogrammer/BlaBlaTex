@@ -22,6 +22,7 @@ from app.core.errors import AppError, ErrorCode
 from app.core.storage import BlobNotFoundError, Storage
 from app.modules.builds import service as builds_service
 from app.modules.builds import tasks as builds_tasks
+from app.modules.builds import vkr as vkr_builds
 from app.modules.builds.compiler import CompilerClient, CompilerError
 from app.modules.builds.models import Build
 from app.modules.builds.schemas import BuildError
@@ -155,7 +156,7 @@ async def _snapshot(
         texts = await materials_service.statuses(session, [file.id for file in materials])
         profile = await profiles_service.get_profile(session, project.owner_id)
         fields = dict(project.fields)
-        engine, main_file = project.engine, project.main_file
+        engine, main_file, kind = project.engine, project.main_file, project.kind
         profile_values = [
             profile.last_name,
             profile.first_name,
@@ -196,7 +197,9 @@ async def _snapshot(
     return _Project(
         snapshot=snapshot,
         checks=list(manifest.checks),
-        build_files=[file for file, in_build in rows if in_build],
+        build_files=vkr_builds.build_files(
+            (file for file, in_build in rows if in_build), kind, "main"
+        ),
         engine=engine,
         main_file=main_file,
     )

@@ -7,12 +7,13 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import DbSession, DbSessionmaker
-from app.core.errors import TEXT_CONTENT, AppError, ErrorCode
+from app.core.errors import TEXT_CONTENT, AppError, ErrorCode, request_error
+from app.core.events import BuildDocument
 from app.core.http import content_disposition, unless_client_left
 from app.core.ratelimit import Limit, get_rate_limiter
 from app.core.shutdown import ShutdownDep
 from app.core.storage import BlobNotFoundError, StorageDep
-from app.modules.auth.dependencies import CurrentUser
+from app.modules.auth.dependencies import CurrentPrincipal, CurrentUser
 from app.modules.auth.models import User
 from app.modules.builds import service, tasks
 from app.modules.builds.dependencies import (
@@ -20,11 +21,12 @@ from app.modules.builds.dependencies import (
     ApiCompiler,
     BuildEnqueue,
     OwnedBuild,
+    require_document_access,
 )
 from app.modules.builds.models import Build
 from app.modules.builds.schemas import BuildError, BuildOut, SyncTexEditOut, SyncTexViewOut
 from app.modules.projects.dependencies import OwnedProject
-from app.modules.projects.schemas import FilePath
+from app.modules.projects.schemas import FilePath, ProjectKind
 
 router = APIRouter(tags=["builds"])
 
@@ -45,6 +47,12 @@ MAX_SYNCTEX_LINE = 10_000_000
 # позицию курсора, когда он остановился, и не повторяет её для той же строки: это 10–30
 # запросов в минуту. Каждый запрос запускает synctex в компиляторе.
 SYNCTEX_LIMIT = Limit(count=120, period_s=60)
+DocumentQuery = Annotated[BuildDocument, Query(description="Вид PDF. main — основной документ")]
+
+
+def _validate_document(document: BuildDocument, kind: ProjectKind) -> None:
+    if document != "main" and kind != "vkr":
+        raise request_error(["query", "document"], "Этот вид сборки доступен только в проекте ВКР")
 
 
 def _build_out(build: Build) -> BuildOut:
@@ -52,6 +60,7 @@ def _build_out(build: Build) -> BuildOut:
     return BuildOut(
         id=build.id,
         project_id=build.project_id,
+        document=build.document,
         status=build.status,
         engine=build.engine,
         pages=build.pages,
@@ -92,18 +101,25 @@ async def _artifact(
     response_description="Сборка в очереди. Итог — GET /builds/{bid} или событие build.finished",
 )
 async def start_build(
-    project: OwnedProject, session: DbSession, enqueue: BuildEnqueue, request: Request
+    project: OwnedProject,
+    session: DbSession,
+    enqueue: BuildEnqueue,
+    request: Request,
+    principal: CurrentPrincipal,
+    document: DocumentQuery = "main",
 ) -> BuildOut:
     """Ставит сборку в очередь и сразу отвечает; собирает воркер (architecture.md 9.1).
 
-    Пока сборка проекта ждёт в очереди, повторный запрос возвращает её же. Итог —
+    Пока сборка выбранного документа ждёт в очереди, повторный запрос возвращает её же. Итог —
     статус сборки: ошибки LaTeX и недоступный компилятор — это status=error и список
     errors, а не HTTP-ошибка. Очередь недоступна — 500, сборка не создаётся.
     Больше 60 запросов за 10 минут — 429.
     """
+    _validate_document(document, project.kind)
+    require_document_access(document, principal)
     # Проект свой (OwnedProject), поэтому владелец — тот, кто просит сборку.
     await get_rate_limiter(request).check("builds", str(project.owner_id), BUILDS_LIMIT)
-    build = await tasks.request_build(session, project, enqueue)
+    build = await tasks.request_build(session, project, enqueue, document=document)
     return _build_out(build)
 
 
@@ -111,14 +127,18 @@ async def start_build(
 async def latest_build(
     project: OwnedProject,
     session: DbSession,
+    principal: CurrentPrincipal,
     status: Annotated[
         Literal["ok"] | None,
         Query(description="ok — последняя успешная сборка, её PDF виден и после неудачной"),
     ] = None,
+    document: DocumentQuery = "main",
 ) -> BuildOut:
-    """Последняя сборка проекта; 404, если сборок ещё не было. С status=ok — последняя
+    """Последняя сборка документа; 404, если сборок ещё не было. С status=ok — последняя
     успешная; 404, если успешных ещё не было."""
-    build = await service.latest_build(session, project.id, status=status)
+    _validate_document(document, project.kind)
+    require_document_access(document, principal)
+    build = await service.latest_build(session, project.id, document=document, status=status)
     if build is None:
         message = "Удачных сборок ещё не было" if status == "ok" else "Проект ещё не собирали"
         raise AppError(ErrorCode.NOT_FOUND, message, 404)
@@ -196,12 +216,15 @@ async def build_pdf(build: OwnedBuild, session: DbSession, storage: StorageDep) 
         name = await service.legacy_pdf_name(session, build)
         if name is None:
             raise AppError(ErrorCode.NOT_FOUND, BUILD_NOT_FOUND_MESSAGE, 404)
+    headers = {"Content-Disposition": content_disposition(f"{name}.pdf")}
+    if build.document == "electronic":
+        headers["Cache-Control"] = "no-store"
     return await _artifact(
         storage,
         build.pdf_sha256,
         missing="У этой сборки нет PDF",
         media_type="application/pdf",
-        headers={"Content-Disposition": content_disposition(f"{name}.pdf")},
+        headers=headers,
     )
 
 
@@ -217,6 +240,7 @@ async def build_log(build: OwnedBuild, storage: StorageDep) -> Response:
         build.log_sha256,
         missing="У этой сборки нет лога: проект не дошёл до компилятора",
         media_type="text/plain; charset=utf-8",
+        headers={"Cache-Control": "no-store"} if build.document == "electronic" else None,
     )
 
 

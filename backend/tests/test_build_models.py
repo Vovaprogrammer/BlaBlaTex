@@ -42,7 +42,7 @@ async def test_errors_default_to_empty_list_and_keep_json(db_session: AsyncSessi
         select(Build).where(Build.project_id == project_id).order_by(Build.status.desc())
     )
 
-    assert [build.errors for build in builds] == [[], [error]]
+    assert [(build.document, build.errors) for build in builds] == [("main", []), ("main", [error])]
 
 
 @pytest.mark.parametrize(
@@ -51,6 +51,7 @@ async def test_errors_default_to_empty_list_and_keep_json(db_session: AsyncSessi
         ("status", "done", "ck_builds_status"),
         # LuaLaTeX компилятор не собирает (architecture.md 6).
         ("engine", "lualatex", "ck_builds_engine"),
+        ("document", "unknown", "ck_builds_document"),
     ],
 )
 async def test_status_and_engine_are_checked(

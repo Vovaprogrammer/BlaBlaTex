@@ -17,17 +17,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from taskiq.exceptions import SendTaskError
 
 from app.core.errors import INTERNAL_MESSAGE
-from app.core.events import BuildFinishedData, BuildStartedData
+from app.core.events import BuildDocument, BuildFinishedData, BuildStartedData
 from app.core.storage import LocalStorage
 from app.modules.builds import service as builds_service
-from app.modules.builds.dependencies import get_enqueue
+from app.modules.builds.dependencies import get_api_compiler, get_enqueue
 from app.modules.builds.models import Build
 from app.modules.builds.router import BUILDS_LIMIT
+from app.modules.builds.vkr import OPTIONS
+from app.modules.projects.paths import HANDOUT_PATH, SLIDES_PATH, SPEECH_PATH
+from app.modules.templates.registry import load_templates
 from tests.build_worker import BuildWorker
 from tests.fake_compiler import LOG, PDF, FakeCompiler
 from tests.fake_events import FakeEvents
 from tests.fake_rate_limiter import FakeRateLimiter, RateCheck
-from tests.helpers import CSRF, SignUp, set_last_name
+from tests.file_samples import PDF as SCAN_PDF
+from tests.helpers import CSRF, TEMPLATE_FIXTURES, SignUp, set_last_name
 from tests.test_bearer_auth import issue_token, use_token
 
 MAIN_TEX = "\\documentclass{article}\n\\begin{document}\nПривет\n\\end{document}\n"
@@ -53,15 +57,20 @@ async def write(client: AsyncClient, pid: str, path: str, text: str) -> None:
     assert response.status_code in (200, 201), response.text
 
 
-async def start(client: AsyncClient, pid: str) -> dict[str, Any]:
-    response = await client.post(f"/api/v1/projects/{pid}/builds")
+async def start(
+    client: AsyncClient, pid: str, document: BuildDocument | None = None
+) -> dict[str, Any]:
+    params = {} if document is None else {"document": document}
+    response = await client.post(f"/api/v1/projects/{pid}/builds", params=params)
     assert response.status_code == 202, response.text
     return response.json()
 
 
-async def built(client: AsyncClient, worker: BuildWorker, pid: str) -> dict[str, Any]:
+async def built(
+    client: AsyncClient, worker: BuildWorker, pid: str, document: BuildDocument | None = None
+) -> dict[str, Any]:
     """Ставит сборку в очередь, даёт воркеру её собрать и возвращает итог из GET."""
-    queued = await start(client, pid)
+    queued = await start(client, pid, document)
     await worker.run()
     response = await client.get(f"/api/v1/builds/{queued['id']}")
     assert response.status_code == 200, response.text
@@ -79,6 +88,7 @@ async def test_build_is_queued_and_answer_comes_at_once(
     assert build | {"id": None, "created_at": None} == {
         "id": None,
         "project_id": lab,
+        "document": "main",
         "status": "queued",
         "engine": "xelatex",
         "pages": None,
@@ -185,6 +195,7 @@ async def test_worker_result_has_status_and_pdf_flag(
     assert build | {"id": None, "created_at": None, "duration_ms": None} == {
         "id": None,
         "project_id": lab,
+        "document": "main",
         "status": "ok",
         "engine": "xelatex",
         "pages": 1,
@@ -538,3 +549,142 @@ async def test_builds_need_sign_in(db_client: AsyncClient, fake: FakeCompiler, l
     response = await db_client.get(f"/api/v1/projects/{lab}/builds/latest")
 
     assert response.status_code == 401
+
+
+@pytest.fixture
+async def thesis(app: FastAPI, user_client: AsyncClient) -> str:
+    app.state.templates = load_templates(TEMPLATE_FIXTURES / "_b52")
+    response = await user_client.post(
+        "/api/v1/projects",
+        json={"title": "ВКР", "template_slug": "test-vkr-documents", "fields": {}},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+async def test_vkr_status_pdf_and_checks_use_the_selected_document(
+    app: FastAPI, user_client: AsyncClient, build_worker: BuildWorker, thesis: str
+) -> None:
+    fake = build_worker.fake
+    app.dependency_overrides[get_api_compiler] = fake.client
+    main = await built(user_client, build_worker, thesis)
+    await write(user_client, thesis, SLIDES_PATH, MAIN_TEX)
+    await write(user_client, thesis, HANDOUT_PATH, MAIN_TEX)
+    queued_slides = await start(user_client, thesis, "slides")
+    queued_handout = await start(user_client, thesis, "handout")
+    assert (await start(user_client, thesis, "slides"))["id"] == queued_slides["id"]
+    assert queued_slides["id"] != queued_handout["id"]
+    assert [str(bid) for bid in build_worker.queued] == [queued_slides["id"], queued_handout["id"]]
+    fake.files["output.pdf"] = b"%PDF-1.7 defense"
+    await build_worker.run()
+    assert [call.fields["main"] for call in fake.requests] == [
+        "main.tex",
+        SLIDES_PATH,
+        HANDOUT_PATH,
+    ]
+    assert [event.data.document for event in build_worker.events.published[-4:]] == [
+        "slides",
+        "slides",
+        "handout",
+        "handout",
+    ]
+
+    await write(user_client, thesis, SLIDES_PATH, MAIN_TEX + "\n\\broken")
+    fake.result = {"status": "error", "exit_code": 1, "duration_ms": 1}
+    fake.files.pop("output.pdf")
+    failed = await built(user_client, build_worker, thesis, "slides")
+    assert failed["status"] == "error"
+
+    url = f"/api/v1/projects/{thesis}"
+    latest = f"{url}/builds/latest"
+    assert (await user_client.get(latest)).json()["id"] == main["id"]
+    assert (await user_client.get(f"{latest}?status=ok")).json()["id"] == main["id"]
+    assert (await user_client.get(f"{latest}?document=slides")).json()["id"] == failed["id"]
+    assert (await user_client.get(f"{latest}?document=slides&status=ok")).json()["id"] == (
+        queued_slides["id"]
+    )
+    assert (await user_client.get(f"{latest}?document=handout&status=ok")).json()["id"] == (
+        queued_handout["id"]
+    )
+    assert (await user_client.get(f"/api/v1/builds/{main['id']}/pdf")).content == PDF
+    assert (await user_client.get(f"/api/v1/builds/{queued_slides['id']}/pdf")).content == (
+        b"%PDF-1.7 defense"
+    )
+    checked = await user_client.post(f"{url}/checks", params={"wait": 0})
+    assert checked.status_code == 200, checked.text
+    assert (checked.json()["build_id"], checked.json()["pdf_checked"]) == (main["id"], True)
+
+
+async def test_electronic_copy_rebuilds_after_replacing_a_scan(
+    user_client: AsyncClient, build_worker: BuildWorker, thesis: str
+) -> None:
+    requests = build_worker.fake.requests
+    url = f"/api/v1/projects/{thesis}/vkr/scans/title"
+    assert (await user_client.put(url, files={"file": ("Титул.pdf", SCAN_PDF)})).status_code == 200
+    await built(user_client, build_worker, thesis)
+    first = await built(user_client, build_worker, thesis, "electronic")
+    assert [request.fields["main"] for request in requests] == ["main.tex", "main.tex"]
+    assert OPTIONS not in requests[0].files()
+    assert requests[1].files()["_bbt/vkr/title.pdf"] == SCAN_PDF
+    assert b"\\bbtVkrScanTitle" in requests[1].files()[OPTIONS]
+    assert "Титул.pdf" not in requests[1].files()
+    assert (await user_client.get(f"/api/v1/builds/{first['id']}/pdf")).headers[
+        "cache-control"
+    ] == ("no-store")
+
+    await built(user_client, build_worker, thesis, "electronic")
+    assert len(requests) == 2
+    other_scan = SCAN_PDF + b"\n% second version"
+    assert (
+        await user_client.put(url, files={"file": ("Титул.pdf", other_scan)})
+    ).status_code == 200
+    await built(user_client, build_worker, thesis)
+    assert len(requests) == 2
+    await built(user_client, build_worker, thesis, "electronic")
+    assert len(requests) == 3
+    assert requests[-1].files()["_bbt/vkr/title.pdf"] == other_scan
+
+
+async def test_electronic_copy_does_not_expose_scans_by_token_or_to_another_user(
+    user_client: AsyncClient, sign_up: SignUp, build_worker: BuildWorker, thesis: str
+) -> None:
+    copy = await built(user_client, build_worker, thesis, "electronic")
+    token = await issue_token(user_client)
+    use_token(user_client, token["token"])
+    url = f"/api/v1/projects/{thesis}/builds"
+    build_url = f"/api/v1/builds/{copy['id']}"
+    requests = [
+        ("POST", f"{url}?document=electronic"),
+        ("GET", f"{url}/latest?document=electronic"),
+        ("GET", build_url),
+        ("GET", f"{build_url}/pdf"),
+        ("GET", f"{build_url}/log"),
+        ("GET", f"{build_url}/synctex/edit?page=1&x=0&y=0"),
+    ]
+    for method, path in requests:
+        assert (await user_client.request(method, path)).status_code == 403, path
+    assert (await user_client.post(url)).status_code == 202
+
+    user_client.headers.pop("authorization")
+    await sign_up("foreign@example.com")
+    user_client.headers.update(CSRF)
+    for method, path in requests:
+        assert (await user_client.request(method, path)).status_code == 404, path
+
+
+async def test_speech_can_be_edited_and_downloaded(user_client: AsyncClient, thesis: str) -> None:
+    url = f"/api/v1/projects/{thesis}"
+    download = f"{url}/vkr/defense/speech"
+    file = f"{url}/files/{SPEECH_PATH}"
+    assert (await user_client.get(download)).status_code == 404
+    created = await user_client.put(file, content="Первый черновик")
+    assert created.status_code == 201, created.text
+    edited = await user_client.put(
+        file, content="Доклад к первому слайду", headers={"If-Match": created.headers["etag"]}
+    )
+    assert edited.status_code == 200, edited.text
+    response = await user_client.get(download)
+    assert response.status_code == 200
+    assert response.headers["etag"] == edited.headers["etag"]
+    assert response.headers["content-disposition"].startswith("attachment;")
+    assert response.text == "Доклад к первому слайду"

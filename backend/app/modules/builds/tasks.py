@@ -13,7 +13,7 @@ from taskiq.exceptions import SendTaskError
 
 from app.core.broker import WorkerEvents, WorkerSessions, WorkerStorage, broker, get_resource
 from app.core.errors import AppError, ErrorCode
-from app.core.events import EventPublisher
+from app.core.events import BuildDocument, EventPublisher
 from app.modules.builds import service
 from app.modules.builds.compiler import CompilerClient
 from app.modules.builds.models import Build
@@ -61,15 +61,19 @@ async def enqueue_build(build_id: uuid.UUID) -> None:
 
 
 async def request_build(
-    session: AsyncSession, project: Project, enqueue: Enqueue = enqueue_build
+    session: AsyncSession,
+    project: Project,
+    enqueue: Enqueue = enqueue_build,
+    *,
+    document: BuildDocument = "main",
 ) -> Build:
     """Ставит сборку в очередь и будит воркер — для POST /builds и compile() у агента (B2.5).
 
-    Пока сборка проекта ждёт в очереди, возвращается она же, и воркер второй раз не
+    Пока сборка выбранного документа ждёт в очереди, возвращается она же, и воркер второй раз не
     будится. Очередь недоступна — 500, а новая сборка удаляется: без воркера она так и
     ждала бы в очереди.
     """
-    build, created = await service.queue_build(session, project)
+    build, created = await service.queue_build(session, project, document)
     if created:
         try:
             async with asyncio.timeout(ENQUEUE_TIMEOUT_S):
