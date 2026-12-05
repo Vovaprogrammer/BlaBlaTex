@@ -255,6 +255,38 @@ def test_main_from_manifest_must_exist(tmp_path: Path, capsys: pytest.CaptureFix
     assert "нет файла report.tex" in capsys.readouterr().out
 
 
+def test_main_override_keeps_manifest_engine(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_template(tmp_path, "main: main.tex\nengine: pdflatex\n", "main.tex")
+    (tmp_path / "handout.tex").write_text("Тест раздатки", encoding="utf-8")
+
+    def build(template: Path, target: Target) -> tuple[bool, str, str]:
+        assert template == tmp_path
+        assert target == Target("handout.tex", "pdflatex")
+        return True, "1 мс", ""
+
+    monkeypatch.setattr(check_template, "_build", build)
+    assert main(["--main", "handout.tex", str(tmp_path)]) == 0
+    assert "(handout.tex, pdflatex)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("args", "problem"),
+    [
+        (["--main", "handout.tex", "first", "second"], "одну папку шаблона"),
+        (["--main", "../handout.tex", "first"], "относительный путь"),
+    ],
+)
+def test_main_override_validates_arguments(
+    capsys: pytest.CaptureFixture[str], args: list[str], problem: str
+) -> None:
+    with pytest.raises(SystemExit) as failure:
+        main(args)
+    assert failure.value.code == 2
+    assert problem in capsys.readouterr().err
+
+
 def test_several_templates_summary(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # Ошибка в первой папке не мешает проверить остальные; итог — в конце.
     (tmp_path / "a").mkdir()

@@ -321,6 +321,7 @@ checks:
    l.5 \bbtLabGoal
    ```
    Ошибка в `meta.tex` показывается как ошибка в `meta.sample.tex`, ошибка в классе — в `templates/_shared/mtuci-report.cls`. Класс compose берёт из `templates/_shared`, поэтому правка класса видна сразу, без пересборки образа.
+   Для второго входа одного шаблона укажите `--main`. Например, `docker compose run --rm compiler check-template --main defense/handout.tex templates/beamer-mtuci` собирает раздатку тем же движком, что и слайды.
 3. **Эталоны не сломались** — после правки шаблона, класса или указаний (`docker compose up -d`):
    ```
    cd backend

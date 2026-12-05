@@ -118,14 +118,14 @@ async def initialize(
     figures = _figures(files, options.figure_paths)
     slide_content, speech = _content(chapters, figures)
     presentation = templates.get(_PRESENTATION_TEMPLATE)
-    slides = presentation.files.get(SLIDES_PATH, _SLIDES_TEX) if presentation else _SLIDES_TEX
+    layouts = presentation.files if presentation else {}
     await service.create_missing_source_files(
         session,
         Writer(events, "template", project.owner_id),
         project.id,
         {
-            paths.slides: slides,
-            paths.handout: _HANDOUT_TEX,
+            paths.slides: layouts.get(SLIDES_PATH, _SLIDES_TEX),
+            paths.handout: layouts.get(HANDOUT_PATH, _HANDOUT_TEX),
             paths.slide_content: slide_content,
             paths.speech: speech,
         },

@@ -59,3 +59,5 @@ jobs:
           shopt -s nullglob
           folders=(templates/[!_]*/ templates/_class-test/ templates/_examples/*/)
           docker compose run --rm compiler check-template --github "${folders[@]%/}"
+          docker compose run --rm compiler check-template \
+            --github --main defense/handout.tex templates/beamer-mtuci
