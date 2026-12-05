@@ -1,0 +1,16 @@
+\documentclass{report}
+\usepackage{fontspec}
+\setmainfont{Liberation Serif}
+\input{meta}
+\newcommand{\assignmentrow}[3]{#1 & #2 & #3\tabularnewline}
+
+\begin{document}
+\noindent\bbtVkrTopic\par
+\noindent\bbtFullName\quad\bbtGroup\par
+\begin{tabular}{lll}
+\bbtVkrAssignmentRows{\assignmentrow}
+\end{tabular}
+\input{chapters/first}
+\input{chapters/second}
+\input{chapters/third}
+\end{document}

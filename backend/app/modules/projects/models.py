@@ -25,7 +25,7 @@ from app.core.db import (
     literal_values,
 )
 from app.core.events import Author
-from app.modules.projects.paths import MAX_PATH_LENGTH
+from app.modules.projects.paths import MAX_PATH_LENGTH, MAX_SEGMENT_LENGTH
 from app.modules.projects.schemas import (
     PROJECT_TITLE_MAX_LENGTH,
     TEMPLATE_SLUG_MAX_LENGTH,
@@ -34,6 +34,7 @@ from app.modules.projects.schemas import (
     FileRole,
     ProjectKind,
 )
+from app.modules.projects.vkr_schemas import ScanMime, ScanSlot
 
 
 class Project(UUIDPrimaryKeyMixin, CreatedAtMixin, UpdatedAtMixin, Base):
@@ -66,6 +67,26 @@ class Project(UUIDPrimaryKeyMixin, CreatedAtMixin, UpdatedAtMixin, Base):
     # внешнего ключа по той же причине, что у last_changeset_id.
     run_lock_id: Mapped[uuid.UUID | None]
     run_lock_until: Mapped[datetime | None]
+
+
+class VkrScan(UpdatedAtMixin, Base):
+    """Подписанный бланк на одной позиции ВКР. Байты лежат в Storage."""
+
+    __tablename__ = "vkr_scans"
+    __table_args__ = (
+        CheckConstraint(f"slot IN ({literal_values(ScanSlot)})", name="slot"),
+        CheckConstraint(f"mime IN ({literal_values(ScanMime)})", name="mime"),
+        CheckConstraint("size > 0", name="size_positive"),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    slot: Mapped[ScanSlot] = mapped_column(String(20), primary_key=True)
+    filename: Mapped[str] = mapped_column(String(MAX_SEGMENT_LENGTH))
+    mime: Mapped[ScanMime] = mapped_column(String(32))
+    size: Mapped[int] = mapped_column(BigInteger)
+    blob_sha256: Mapped[str] = mapped_column(String(64), index=True)
 
 
 class File(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):

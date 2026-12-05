@@ -1,0 +1,16 @@
+slug: test-vkr-data
+version: 1
+kind: vkr
+title: Тестовая записка ВКР
+engine: xelatex
+main: main.tex
+sections:
+  - id: first
+    title: Первая глава
+    file: chapters/first.tex
+  - id: second
+    title: Вторая глава
+    file: chapters/second.tex
+  - id: third
+    title: Третья глава
+    file: chapters/third.tex
