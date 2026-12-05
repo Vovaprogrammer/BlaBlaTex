@@ -1,0 +1,76 @@
+\ProvidesPackage{beamerthemeMTUCI}
+
+\RequirePackage{lmodern}
+\RequirePackage{fontspec}
+\RequirePackage{adjustbox}
+\RequirePackage{booktabs}
+\RequirePackage{tikz}
+
+\geometry{paperwidth=338.6667mm,paperheight=190.5mm}
+\usefonttheme{professionalfonts}
+\setsansfont[
+  BoldFont=Montserrat-Bold.otf,
+  ItalicFont=Montserrat-SemiBoldItalic.otf,
+  BoldItalicFont=Montserrat-BoldItalic.otf
+]{Montserrat-SemiBold.otf}
+\newfontface\bbtSlideHeavy{Montserrat-ExtraBold.otf}
+
+\definecolor{mtuciPurple}{HTML}{372579}
+\definecolor{mtuciInk}{HTML}{151515}
+\definecolor{mtuciPale}{HTML}{E8E0F7}
+\setbeamercolor{normal text}{fg=mtuciInk,bg=white}
+\setbeamercolor{structure}{fg=mtuciPurple}
+\setbeamercolor{frametitle}{fg=mtuciPurple}
+\setbeamercolor{block title}{fg=mtuciPurple,bg=mtuciPale}
+\setbeamercolor{block body}{fg=mtuciInk,bg=mtuciPale}
+\setbeamerfont{frametitle}{size=\fontsize{32bp}{38bp}\selectfont}
+\setbeamerfont{block title}{size=\fontsize{20bp}{25bp}\selectfont,series=\bfseries}
+\setbeamerfont{caption}{size=\fontsize{16bp}{20bp}\selectfont}
+\setbeamerfont{footline}{size=\fontsize{16bp}{20bp}\selectfont}
+\renewcommand\normalsize{\fontsize{24bp}{31bp}\selectfont}
+\setbeamersize{text margin left=16mm,text margin right=16mm}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize item}[circle]
+\setbeamertemplate{itemize subitem}[circle]
+\setbeamertemplate{frametitle}{%
+  \vspace*{7mm}%
+  \strut\insertframetitle\par
+  \vspace*{5mm}%
+}
+\setbeamertemplate{footline}{%
+  \hbox to \paperwidth{\hfill\insertframenumber\hspace*{16mm}}%
+  \vskip5mm
+}
+
+\providecommand\bbtVkrSupervisor{}
+
+\setbeamertemplate{title page}{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \draw[mtuciPurple,line width=1.2bp,rounded corners=5mm]
+      ([xshift=16mm,yshift=-12mm]current page.north west)
+      rectangle ([xshift=-16mm,yshift=12mm]current page.south east);
+  \end{tikzpicture}%
+  \noindent\hspace*{86mm}%
+  \begin{minipage}{192mm}
+    \raggedright
+    \adjustbox{max totalheight=95mm}{%
+      \begin{minipage}{\linewidth}
+        \raggedright\color{mtuciPurple}\fontsize{40bp}{47bp}\selectfont\inserttitle\par
+      \end{minipage}%
+    }\par
+    \vspace{5mm}
+    {\fontsize{24bp}{29bp}\selectfont\insertsubtitle\par}
+    \vspace{5mm}
+    {\fontsize{16bp}{21bp}\selectfont
+      \insertauthor\par
+      \insertinstitute\par
+      \ifx\bbtVkrSupervisor\empty\else Руководитель: \bbtVkrSupervisor\par\fi
+      \vspace{4mm}
+      \insertdate\par}
+  \end{minipage}%
+}
+
+\newcommand\bbtSlideMetric[2]{%
+  {\color{mtuciPurple}\bbtSlideHeavy\fontsize{48bp}{53bp}\selectfont #1\par}%
+  {\fontsize{20bp}{25bp}\selectfont #2\par}%
+}

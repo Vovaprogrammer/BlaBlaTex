@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=../_schema/template.schema.json
+slug: beamer-mtuci
+version: 1
+kind: slides
+title: Презентация МТУСИ
+engine: xelatex
+main: defense/slides.tex
+fields:
+  - key: topic
+    label: Тема презентации
+    type: string
+    required: true
+  - key: subtitle
+    label: Подзаголовок
+    type: string
+sections:
+  - id: slides
+    title: Слайды
+    file: defense/slides-content.tex
+    required: true
+ai_rules: |
+  Редактируй кадры Beamer в defense/slides-content.tex. Используй рисунки из проекта
+  и числа из материалов. Замени демонстрационные данные данными студента.
+checks: []

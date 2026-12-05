@@ -19,7 +19,7 @@ export function ProjectChat({
 }: {
   project: string;
   templateSlug: string;
-  onOpenPlan: () => void;
+  onOpenPlan?: () => void;
   chat: ReturnType<typeof useChatData>;
   actions: ChatActions;
   older: ReturnType<typeof useOlderMessages>;
@@ -74,22 +74,26 @@ export function ProjectChat({
           )
         }
       />
-      <ChatQuickActions
-        project={project}
-        templateSlug={templateSlug}
-        actions={actions}
-        active={active}
-        unavailable={!history.data}
-      >
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!history.data || Boolean(active) || actions.send.isPending || actions.uploading}
-          onClick={() => void actions.makePlan(active)}
+      {onOpenPlan && (
+        <ChatQuickActions
+          project={project}
+          templateSlug={templateSlug}
+          actions={actions}
+          active={active}
+          unavailable={!history.data}
         >
-          Составить план
-        </Button>
-      </ChatQuickActions>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={
+              !history.data || Boolean(active) || actions.send.isPending || actions.uploading
+            }
+            onClick={() => void actions.makePlan(active)}
+          >
+            Составить план
+          </Button>
+        </ChatQuickActions>
+      )}
       <ChatComposer actions={actions} active={active} unavailable={!history.data} />
     </section>
   );

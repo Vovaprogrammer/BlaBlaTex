@@ -1,0 +1,78 @@
+% Здесь правятся текст и порядок кадров. Реквизиты титула берутся из meta.tex.
+\title{\bbtTopic}
+\subtitle{\bbtSubtitle}
+\author{\bbtFullName\ifx\bbtGroup\empty\else\ifx\bbtFullName\empty\else\\\fi Группа \bbtGroup\fi}
+\institute{\bbtDepartment}
+\date{\bbtCity, \bbtYear}
+\begin{frame}[plain]
+  \titlepage
+\end{frame}
+
+\begin{frame}[t]{Что нужно изменить}
+  \begin{minipage}{.67\linewidth}
+    \begin{itemize}
+      \item Собрать заявки в одном журнале.
+      \item Назначить ответственного за каждую заявку.
+      \item Сохранять время передачи и закрытия заявки.
+    \end{itemize}
+  \end{minipage}
+\end{frame}
+
+\begin{frame}[t]{Как проходит заявка}
+  \begin{figure}
+    \centering
+    \input{figures/request-flow.tex}
+    \caption{Путь заявки от регистрации до закрытия}
+  \end{figure}
+\end{frame}
+
+\begin{frame}[t]{Проверка прототипа}
+  \begin{table}
+    \fontsize{22bp}{29bp}\selectfont
+    \renewcommand{\arraystretch}{1.3}
+    \begin{tabular}{@{}lrr@{}}
+      \toprule
+      \textbf{Операция} & \textbf{Проверок} & \textbf{Пройдено} \\
+      \midrule
+      Регистрация & 8 & 8 \\
+      Назначение & 10 & 9 \\
+      Закрытие & 6 & 5 \\
+      \bottomrule
+    \end{tabular}
+    \caption{Результаты на синтетических данных}
+  \end{table}
+\end{frame}
+
+\begin{frame}[t]{Результаты пробного запуска}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.46\linewidth}
+      \bbtSlideMetric{24}{синтетические проверки трёх операций}
+    \end{column}
+    \begin{column}{.46\linewidth}
+      \bbtSlideMetric{22}{проверки прошли с первого запуска}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[t]{Что меняется для диспетчера}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.46\linewidth}
+      \begin{block}{До внедрения}
+        Заявки поступают в разные каналы. Состояние приходится уточнять вручную.
+      \end{block}
+    \end{column}
+    \begin{column}{.46\linewidth}
+      \begin{block}{В прототипе}
+        Заявка получает номер и ответственного. Изменения видны в общем журнале.
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[t]{Выводы}
+  \begin{block}{Что получилось}
+    Прототип сохраняет историю заявок и показывает, кому они назначены.
+  \end{block}
+  \medskip
+  Следующий шаг — проверить одновременное назначение и повторное закрытие заявки.
+\end{frame}

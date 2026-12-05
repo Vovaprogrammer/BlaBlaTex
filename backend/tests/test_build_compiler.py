@@ -18,6 +18,8 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 from pdfminer.high_level import extract_text
+from pdfminer.pdfpage import PDFPage
+from pdfminer.pdftypes import resolve1
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import TEMPLATES_DIR
@@ -262,11 +264,57 @@ async def _document_pdf(
     await worker.run()
     url = f"/api/v1/builds/{started.json()['id']}"
     build = (await client.get(url)).json()
-    assert build["status"] == "ok", build["errors"]
+    assert build["status"] == "ok", (build["errors"], (await client.get(f"{url}/log")).text[-8000:])
     assert build["document"] == document
     pdf = await client.get(f"{url}/pdf")
     assert pdf.status_code == 200, pdf.text
     return pdf.content
+
+
+async def test_standalone_mtuci_presentation_builds_with_embedded_montserrat(
+    app: FastAPI, user_client: AsyncClient, build_worker: BuildWorker, compiler: CompilerClient
+) -> None:
+    app.state.templates = load_templates(TEMPLATES_DIR)
+    build_worker.compiler = compiler
+    topic = (
+        "Проектирование системы регистрации и диспетчеризации заявок "
+        "для учебной лаборатории вычислительных сетей"
+    )
+    created = await user_client.post(
+        "/api/v1/projects",
+        json={"title": "Пример", "template_slug": "beamer-mtuci", "fields": {"topic": topic}},
+    )
+    assert created.status_code == 201, created.text
+    project = created.json()
+    assert project["kind"] == "slides"
+    assert project["main_file"] == SLIDES_PATH
+
+    pdf = await _document_pdf(
+        user_client, build_worker, f"/api/v1/projects/{project['id']}", "main"
+    )
+    pages = list(PDFPage.get_pages(io.BytesIO(pdf)))
+    assert len(pages) == 7
+    text = " ".join(extract_text(io.BytesIO(pdf)).split())
+    assert topic in text
+    assert "Путь заявки от регистрации до закрытия" in text
+    assert "Результаты на синтетических данных" in text
+    assert "Выводы" in text
+    faces = set()
+    for page in pages:
+        assert page.mediabox == pytest.approx((0, 0, 960, 540), abs=0.1)
+        for reference in resolve1(page.resources["Font"]).values():
+            font = resolve1(reference)
+            name = font["BaseFont"].name.split("+")[-1]
+            if name.startswith("Montserrat-"):
+                descendant = resolve1(font["DescendantFonts"][0])
+                descriptor = resolve1(descendant["FontDescriptor"])
+                assert any(key.startswith("FontFile") for key in descriptor)
+                faces.add(name)
+    assert faces >= {
+        "Montserrat-SemiBold-Identity-H",
+        "Montserrat-Bold-Identity-H",
+        "Montserrat-ExtraBold-Identity-H",
+    }
 
 
 @pytest.mark.parametrize("document", ["main", "electronic"])

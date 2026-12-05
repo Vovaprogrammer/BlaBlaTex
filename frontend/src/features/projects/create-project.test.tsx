@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { expect, test, vi } from 'vitest';
 import { renderApp } from '@/test/render-app';
-import { mockState, template } from '@/mocks/data';
+import { mockState, newFile, newProject, template, type Schemas } from '@/mocks/data';
 import { server } from '@/test/server';
 import { failure, invalid } from '@/mocks/responses';
 import { createProjectSchema, projectFields } from './project-form';
@@ -37,6 +37,119 @@ test('мастер предлагает выбрать шаблон докуме
   expect(title).toBeRequired();
   expect(title.labels?.[0]).toHaveTextContent('Название проекта *');
 });
+
+test.each([false, true])(
+  'отдельная презентация открывается для правки, материалы: %s',
+  async (withMaterial) => {
+    const content = 'defense/slides-content.tex';
+    const slides: Schemas['TemplateDetail'] = {
+      slug: 'beamer-mtuci',
+      version: 1,
+      kind: 'slides',
+      title: 'Презентация МТУСИ',
+      discipline: null,
+      fields: [
+        {
+          key: 'topic',
+          label: 'Тема презентации',
+          type: 'string',
+          required: true,
+          default: null,
+          options: [],
+        },
+      ],
+      sections: [{ id: 'slides', title: 'Слайды', file: content, required: true, guide: '' }],
+    };
+    const send = vi.fn(() => failure(500, 'internal', 'Автоматический запрос не ожидался.'));
+    const upload = vi.fn(async ({ request }: { request: Request }) => {
+      const body = await request.text();
+      expect(body).toContain('name="dir"');
+      expect(body).toContain('materials');
+      expect(body).toContain('filename="results.csv"');
+      return HttpResponse.json({
+        items: [newFile('materials/results.csv', 'data', 'material').info],
+      });
+    });
+    server.use(
+      http.get('/api/v1/templates', () => HttpResponse.json({ items: [template, slides] })),
+      http.get('/api/v1/templates/:slug', ({ params }) =>
+        HttpResponse.json(params.slug === slides.slug ? slides : template),
+      ),
+      http.post('/api/v1/projects/:pid/messages', send),
+      http.post('/api/v1/projects/:pid/upload', upload),
+      http.post('/api/v1/projects', async ({ request }) => {
+        expect(await request.json()).toEqual({
+          title: 'Новая презентация',
+          template_slug: slides.slug,
+          fields: { topic: 'Учебная лаборатория' },
+        });
+        const project: Schemas['ProjectOut'] = {
+          ...newProject(crypto.randomUUID()),
+          title: 'Новая презентация',
+          template_slug: slides.slug,
+          kind: 'slides',
+          fields: { topic: 'Учебная лаборатория' },
+          main_file: 'defense/slides.tex',
+        };
+        mockState.current.projects.set(project.id, {
+          project,
+          owner: mockState.current.currentUserId!,
+          files: new Map([
+            [content, newFile(content, '\\begin{frame}Синтетический слайд\\end{frame}')],
+          ]),
+        });
+        return HttpResponse.json(project, { status: 201 });
+      }),
+    );
+
+    renderApp('/projects');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Новый проект' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Новый проект' });
+    const option = within(dialog).getByRole('radio', { name: /Презентация/ });
+    await waitFor(() => expect(option).toBeEnabled());
+    await user.click(option);
+    await next(user, dialog);
+    expect(within(dialog).getByRole('combobox', { name: 'Шаблон документа' })).toHaveValue(
+      slides.slug,
+    );
+    expect(
+      within(dialog).queryByRole('option', { name: /Учебный шаблон/ }),
+    ).not.toBeInTheDocument();
+    await next(user, dialog);
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'Название проекта' }),
+      'Новая презентация',
+    );
+    await user.type(
+      within(dialog).getByRole('textbox', { name: /Тема презентации/ }),
+      'Учебная лаборатория',
+    );
+    await next(user, dialog);
+    const materials = within(dialog).getByRole('region', { name: 'Материалы для презентации' });
+    if (withMaterial) {
+      fireEvent.drop(within(materials).getByText(/Добавьте рисунки/), {
+        dataTransfer: {
+          types: ['Files'],
+          files: [new File(['data'], 'results.csv', { type: 'text/csv' })],
+        },
+      });
+    }
+    await user.click(within(dialog).getByRole('button', { name: 'Создать проект' }));
+    expect(await screen.findByText(/Синтетический слайд/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'План отчёта' })).not.toBeInTheDocument();
+    expect(send).not.toHaveBeenCalled();
+    expect(upload).toHaveBeenCalledTimes(withMaterial ? 1 : 0);
+    const build = within(screen.getByRole('region', { name: 'Сборка презентации' })).getByRole(
+      'button',
+      { name: 'Собрать PDF' },
+    );
+    await waitFor(() => expect(build).toBeEnabled());
+    await user.click(build);
+    expect(await screen.findByText('Документ собран')).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Экспорт PDF' })).toBeEnabled());
+  },
+);
 
 test('форма показывает типы и defaults шаблона, создаёт проект и открывает его', async () => {
   const { user, dialog } = await open();

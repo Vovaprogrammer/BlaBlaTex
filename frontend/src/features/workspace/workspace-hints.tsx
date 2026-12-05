@@ -13,7 +13,7 @@ function readHidden() {
   }
 }
 
-export function WorkspaceHints() {
+export function WorkspaceHints({ isPresentation = false }: { isPresentation?: boolean }) {
   const [hidden, setHidden] = useState(readHidden);
   if (hidden) return null;
 
@@ -36,8 +36,17 @@ export function WorkspaceHints() {
           С чего начать
         </summary>
         <ul className="mt-2 grid gap-2 text-sm text-muted-foreground lg:grid-cols-3">
-          <li>В разделе «Файлы» добавьте методичку, код и скриншоты в «Материалы».</li>
-          <li>В чате напишите помощнику, какой отчёт нужно подготовить.</li>
+          {isPresentation ? (
+            <>
+              <li>В разделе «Файлы» добавьте рисунки и данные в «Материалы».</li>
+              <li>Измените текст и порядок кадров в файле слайдов.</li>
+            </>
+          ) : (
+            <>
+              <li>В разделе «Файлы» добавьте методичку, код и скриншоты в «Материалы».</li>
+              <li>В чате напишите помощнику, какой отчёт нужно подготовить.</li>
+            </>
+          )}
           <li>В разделе PDF нажмите «Собрать PDF», чтобы проверить готовый документ.</li>
         </ul>
         <Link to="/help" target="_blank" className={cn('mt-2 inline-block text-sm', textLinkClass)}>

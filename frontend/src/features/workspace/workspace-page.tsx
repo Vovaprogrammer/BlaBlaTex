@@ -45,6 +45,7 @@ export function WorkspacePage() {
 
 function WorkspaceProject({ id }: { id: string }) {
   const project = useProject(id);
+  const isPresentation = project.data?.kind === 'slides';
   const [section, setSection] = useState<MobileSection>('chat');
   const [sidebar, setSidebar] = useState<'files' | 'chats'>('files');
   const [showPlan, setShowPlan] = useState(false);
@@ -119,7 +120,7 @@ function WorkspaceProject({ id }: { id: string }) {
             returnFocus={() => buildPanel.current?.focus()}
           />
         )}
-        {project.data && <WorkspaceHints />}
+        {project.data && <WorkspaceHints isPresentation={isPresentation} />}
         {project.data && project.isError && (
           <ErrorState
             className="mx-3 mt-3 shrink-0 sm:mx-6"
@@ -205,28 +206,30 @@ function WorkspaceProject({ id }: { id: string }) {
             }
             chat={
               <div className="flex h-full min-h-0 flex-col">
-                <div
-                  role="group"
-                  aria-label="Вкладки чата"
-                  className="flex shrink-0 gap-2 border-b p-2"
-                >
-                  <Button
-                    size="sm"
-                    variant={showPlan ? 'ghost' : 'secondary'}
-                    aria-pressed={!showPlan}
-                    onClick={showChat}
+                {!isPresentation && (
+                  <div
+                    role="group"
+                    aria-label="Вкладки чата"
+                    className="flex shrink-0 gap-2 border-b p-2"
                   >
-                    Чат
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant={showPlan ? 'secondary' : 'ghost'}
-                    aria-pressed={showPlan}
-                    onClick={openPlan}
-                  >
-                    План отчёта
-                  </Button>
-                </div>
+                    <Button
+                      size="sm"
+                      variant={showPlan ? 'ghost' : 'secondary'}
+                      aria-pressed={!showPlan}
+                      onClick={showChat}
+                    >
+                      Чат
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant={showPlan ? 'secondary' : 'ghost'}
+                      aria-pressed={showPlan}
+                      onClick={openPlan}
+                    >
+                      План отчёта
+                    </Button>
+                  </div>
+                )}
                 <div hidden={showPlan} className="min-h-0 flex-1">
                   <ProjectChat
                     project={id}
@@ -234,7 +237,7 @@ function WorkspaceProject({ id }: { id: string }) {
                     chat={chat}
                     actions={chatActions}
                     older={older}
-                    onOpenPlan={openPlan}
+                    onOpenPlan={isPresentation ? undefined : openPlan}
                   />
                 </div>
                 <div className={showPlan ? 'flex min-h-0 flex-1' : 'hidden'} hidden={!showPlan}>
@@ -257,7 +260,12 @@ function WorkspaceProject({ id }: { id: string }) {
                 tools={
                   <>
                     <EventStatus {...events} />
-                    <div ref={buildPanel} tabIndex={-1} role="region" aria-label="Сборка отчёта">
+                    <div
+                      ref={buildPanel}
+                      tabIndex={-1}
+                      role="region"
+                      aria-label={isPresentation ? 'Сборка презентации' : 'Сборка отчёта'}
+                    >
                       <BuildToolbar id={id} controller={build} previewOpen={tabs.active === null}>
                         <ChecksPanel
                           id={id}
