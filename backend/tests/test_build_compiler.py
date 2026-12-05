@@ -17,7 +17,8 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from pdfminer.high_level import extract_text
+from pdfminer.high_level import extract_pages, extract_text
+from pdfminer.layout import LTChar, LTTextBox
 from pdfminer.pdfpage import PDFPage
 from pdfminer.pdftypes import resolve1
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -271,15 +272,24 @@ async def _document_pdf(
     return pdf.content
 
 
+@pytest.mark.parametrize(
+    "topic",
+    [
+        "Проектирование системы регистрации и диспетчеризации заявок "
+        "для учебной лаборатории вычислительных сетей",
+        "LONG_IDENTIFIER_" * 12,
+    ],
+    ids=["prose", "single-word"],
+)
 async def test_standalone_mtuci_presentation_builds_with_embedded_montserrat(
-    app: FastAPI, user_client: AsyncClient, build_worker: BuildWorker, compiler: CompilerClient
+    app: FastAPI,
+    user_client: AsyncClient,
+    build_worker: BuildWorker,
+    compiler: CompilerClient,
+    topic: str,
 ) -> None:
     app.state.templates = load_templates(TEMPLATES_DIR)
     build_worker.compiler = compiler
-    topic = (
-        "Проектирование системы регистрации и диспетчеризации заявок "
-        "для учебной лаборатории вычислительных сетей"
-    )
     created = await user_client.post(
         "/api/v1/projects",
         json={"title": "Пример", "template_slug": "beamer-mtuci", "fields": {"topic": topic}},
@@ -295,7 +305,17 @@ async def test_standalone_mtuci_presentation_builds_with_embedded_montserrat(
     pages = list(PDFPage.get_pages(io.BytesIO(pdf)))
     assert len(pages) == 7
     text = " ".join(extract_text(io.BytesIO(pdf)).split())
-    assert topic in text
+    title = extract_text(io.BytesIO(pdf), page_numbers=[0])
+    assert "".join(topic.split()) in "".join(title.split())
+    cover = next(extract_pages(io.BytesIO(pdf), page_numbers=[0]))
+    for box in cover:
+        if isinstance(box, LTTextBox):
+            assert all(
+                0 <= char.x0 <= char.x1 <= 960 and 0 <= char.y0 <= char.y1 <= 540
+                for line in box
+                for char in line
+                if isinstance(char, LTChar)
+            )
     assert "Путь заявки от регистрации до закрытия" in text
     assert "Результаты на синтетических данных" in text
     assert "Выводы" in text
