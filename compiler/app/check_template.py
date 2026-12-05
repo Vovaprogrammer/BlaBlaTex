@@ -4,7 +4,8 @@
 можно сразу несколько папок. Берёт копию папки шаблона, кладёт meta.sample.tex как meta.tex
 и собирает главный файл тем движком, что в template.yaml (`main` и `engine`; без
 template.yaml — main.tex и XeLaTeX). Печатает ошибки из лога с путём от корня репозитория.
-С ключом --github ошибки ещё и становятся пометками GitHub Actions на строках файлов.
+С --main можно проверить другой вход одного шаблона тем же движком. С --github ошибки
+ещё и становятся пометками GitHub Actions на строках файлов.
 Код выхода: 0 — все шаблоны собрались, 1 — нет.
 
 template.yaml целиком проверяет бэкенд (docs/templates.md, «Проверка шаблона»): здесь из него
@@ -212,10 +213,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--github", action="store_true", help="ошибки ещё и пометками GitHub Actions"
     )
+    parser.add_argument("--main", help="другой главный .tex-файл для одного шаблона")
     args = parser.parse_args(argv)
     templates: list[Path] = args.templates
+    if args.main is not None:
+        if len(templates) != 1:
+            parser.error("--main ожидает одну папку шаблона")
+        if not is_valid_main(args.main):
+            parser.error("--main ожидает относительный путь к .tex-файлу")
 
-    failed = [template for template in templates if not _check(template, args.github)]
+    failed = [template for template in templates if not _check(template, args.github, args.main)]
     if len(templates) > 1:
         summary = f"Собрано {len(templates) - len(failed)} из {len(templates)}."
         if failed:
@@ -224,10 +231,10 @@ def main(argv: list[str] | None = None) -> int:
     return 1 if failed else 0
 
 
-def _check(template: Path, github: bool) -> bool:
+def _check(template: Path, github: bool, main_file: str | None) -> bool:
     """Собирает один шаблон и печатает итог; True — собрался."""
     try:
-        target = _prepare(template)
+        target = _prepare(template, main_file)
         built, run_info, log = _build(template, target)
     except TemplateProblem as problem:
         _say(f"ОШИБКА: {problem}")
@@ -254,7 +261,7 @@ def _check(template: Path, github: bool) -> bool:
     return False
 
 
-def _prepare(template: Path) -> Target:
+def _prepare(template: Path, main_file: str | None) -> Target:
     """Что собирать в папке шаблона; папка не годится — TemplateProblem."""
     if not template.is_dir():
         raise TemplateProblem(f"нет папки шаблона {template}")
@@ -262,6 +269,8 @@ def _prepare(template: Path) -> Target:
         target = read_target(template)
     except OSError as error:
         raise TemplateProblem(f"{template / MANIFEST}: {error}") from error
+    if main_file is not None:
+        target = replace(target, main=main_file)
     for name in (target.main, SAMPLE_META):
         if not (template / name).is_file():
             raise TemplateProblem(f"в {template} нет файла {name}")

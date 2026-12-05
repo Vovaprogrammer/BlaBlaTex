@@ -2,13 +2,17 @@
 
 import asyncio
 import io
+import re
 from urllib.parse import quote
 
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from pdfminer.high_level import extract_text
+from pdfminer.high_level import extract_pages, extract_text
+from pdfminer.layout import LTChar, LTTextBox
 from pdfminer.pdfpage import PDFPage
+from pdfminer.pdftypes import resolve1
+from pdfminer.psparser import LIT
 
 from app.core.config import TEMPLATES_DIR
 from app.modules.builds.compiler import CompilerClient
@@ -103,6 +107,8 @@ async def test_defense_is_explicit_and_uses_existing_chapters_and_figure(
     }
     slides = await user_client.get(f"{thesis}/files/{SLIDES_PATH}")
     assert r"\usetheme{MTUCI}" in slides.text
+    handout = await user_client.get(f"{thesis}/files/{HANDOUT_PATH}")
+    assert r"\bbtHandoutTitle" in handout.text
     content = (await user_client.get(f"{thesis}/files/{SLIDE_CONTENT_PATH}")).text
     assert content.index("Вторая глава") < content.index("Первая глава")
     assert r"\bbtVkrTopic" in content
@@ -209,16 +215,35 @@ async def test_foreign_project_is_not_found(
 
 
 @pytest.mark.compiler
+@pytest.mark.parametrize("slide_count", [6, 7])
 async def test_initialized_slides_and_handout_compile(
     user_client: AsyncClient,
     thesis: str,
     build_worker: BuildWorker,
     compiler: CompilerClient,
+    slide_count: int,
 ) -> None:
     build_worker.compiler = compiler
+    profile = (await user_client.get("/api/v1/profile")).json()
+    profile |= {"last_name": "Примеров", "first_name": "Алексей", "group_name": "БВТ0000"}
+    assert (await user_client.put("/api/v1/profile", json=profile)).status_code == 200
+    details = await user_client.patch(
+        f"{thesis}/vkr",
+        json={"title": {"supervisor": "Анна Примерова", "department_head": "Ольга Образцова"}},
+    )
+    assert details.status_code == 200, details.text
     await figure(user_client, thesis)
-    created = await user_client.post(f"{thesis}/vkr/defense", json={"figure_paths": [FIGURE]})
+    defense = f"{thesis}/vkr/defense"
+    created = await user_client.post(defense, json={"figure_paths": [FIGURE]})
     assert created.status_code == 200, created.text
+    source = f"{thesis}/files/{SLIDE_CONTENT_PATH}"
+    original = (await user_client.get(source)).text
+    edited = original.replace("Запишите выводы по задачам работы.", "Ручная правка выводов.")
+    if slide_count == 7:
+        edited += "\n\\begin{frame}{Дополнительный слайд}Последний кадр.\\end{frame}\n"
+    assert (await user_client.put(source, content=edited.encode())).status_code == 200
+    assert (await user_client.post(defense)).status_code == 200
+    assert (await user_client.get(source)).text == edited
 
     slides = await _document_pdf(user_client, build_worker, thesis, "slides")
     handout = await _document_pdf(user_client, build_worker, thesis, "handout")
@@ -226,10 +251,45 @@ async def test_initialized_slides_and_handout_compile(
         rendered = " ".join(extract_text(io.BytesIO(pdf)).split())
         assert "Тема защиты & иллюстрации" in rendered
         assert "Проверка расчётов" in rendered
-        assert "Иллюстрация 1" in rendered
+        assert rendered.count("Иллюстрация 1") == 1
+        assert rendered.count("Ручная правка выводов.") == 1
         assert rendered.index("Первая глава") < rendered.index("Вторая глава")
+        pages = PDFPage.get_pages(io.BytesIO(pdf))
+        assert any(
+            resolve1(resource).get("Subtype") == LIT("Image")
+            for page in pages
+            for resource in resolve1(page.resources.get("XObject", {})).values()
+        )
     slide_pages = list(PDFPage.get_pages(io.BytesIO(slides)))
     handout_pages = list(PDFPage.get_pages(io.BytesIO(handout)))
+    assert len(slide_pages) == slide_count
+    assert len(handout_pages) == (4 if slide_count == 6 else 5)
     for page in slide_pages:
         assert page.mediabox == pytest.approx((0, 0, 960, 540), abs=0.1)
-    assert 1 < len(handout_pages) < len(slide_pages)
+    for page in handout_pages:
+        assert page.mediabox == pytest.approx((0, 0, 595.28, 841.89), abs=0.1)
+    title = " ".join(extract_text(io.BytesIO(handout), page_numbers=[0]).split())
+    assert "Раздаточный материал к выпускной квалификационной работе" in title
+    assert "Тема защиты & иллюстрации" in title
+    assert "Примеров Алексей" in title and "БВТ0000" in title
+    assert "Анна Примерова" in title and "Ольга Образцова" in title
+    cover = next(extract_pages(io.BytesIO(handout), page_numbers=[0]))
+    characters = [
+        character
+        for box in cover
+        if isinstance(box, LTTextBox)
+        for line in box
+        for character in line
+        if isinstance(character, LTChar)
+    ]
+    assert characters and all(
+        character.size == pytest.approx(12, abs=0.1) for character in characters
+    )
+    volume = re.search(r"объём\s+(\d+)\s+страниц", title)
+    assert volume and int(volume[1]) == len(handout_pages)
+    last = extract_text(io.BytesIO(handout), page_numbers=[len(handout_pages) - 1])
+    if slide_count == 7:
+        assert "Последний кадр." in last
+        assert "Ручная правка выводов." not in last
+    else:
+        assert "Ручная правка выводов." in last

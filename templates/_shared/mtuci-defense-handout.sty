@@ -1,0 +1,72 @@
+\ProvidesPackage{mtuci-defense-handout}
+
+\RequirePackage{pgfpages}
+\RequirePackage{refcount}
+\newfontfamily\bbtHandoutFont{Liberation Serif}
+\selectcolormodel{gray}
+\hypersetup{pageanchor=false}
+\pgfpagesuselayout{resize to}[a4paper]
+\pgfpageslogicalpageoptions{1}{%
+  original width=\pgfphysicalwidth,original height=\pgfphysicalheight,scale=1%
+}
+
+% Счётчик срабатывает на листе PDF после раскладки PGF, в том числе на титуле.
+\newcounter{bbtHandoutPages}
+\AddToHook{cmd/pgfshipoutphysicalpage/before}{%
+  \ifpgfphysicalpageempty\else\stepcounter{bbtHandoutPages}\fi
+}
+\AddToHook{enddocument/afterlastpage}{%
+  \immediate\write\@auxout{%
+    \string\newlabel{bbt-handout-pages}{{\arabic{bbtHandoutPages}}{}}}%
+}
+
+\providecommand\bbtTopic{}
+\providecommand\bbtVkrTopic{}
+\providecommand\bbtVkrDepartmentHead{}
+\providecommand\bbtVkrSupervisor{}
+
+\newcommand\bbtHandoutName[1]{\ifx#1\empty\rule{32mm}{.35pt}\else#1\fi}
+
+\newcommand\bbtHandoutTitle{%
+  % PGF прибавляет начало координат TeX в один дюйм и для готового бокса.
+  \pgfpagesshipoutlogicalpage{1}\vbox to \dimexpr\pgfphysicalheight-1in\relax{%
+    \vskip\dimexpr32mm-1in\relax
+    \hbox to \dimexpr\pgfphysicalwidth-1in\relax{%
+      \hskip\dimexpr25mm-1in\relax
+      \begin{minipage}{170mm}
+        \bbtHandoutFont\fontsize{12bp}{14bp}\selectfont\color{black}
+        \centering
+        Министерство цифрового развития, связи и массовых коммуникаций Российской Федерации\\
+        Ордена Трудового Красного Знамени федеральное государственное бюджетное\\
+        образовательное учреждение высшего образования\\
+        «Московский технический университет связи и информатики»\par
+        \vspace{14mm}
+        {\raggedright
+          Утверждаю\\
+          Зав. кафедрой\\[3mm]
+          \rule{25mm}{.35pt}\quad\bbtHandoutName{\bbtVkrDepartmentHead}\\[4mm]
+          \rule{28mm}{.35pt}\ 20\rule{7mm}{.35pt}\ г.\par}
+        \vspace{18mm}
+        Раздаточный материал к выпускной квалификационной работе\\
+        студента \bbtHandoutName{\bbtFullName}\enspace гр.~\bbtHandoutName{\bbtGroup}\enspace на тему\par
+        \vspace{2mm}
+        \begin{minipage}{142mm}
+          \centering
+          \ifx\bbtVkrTopic\empty\bbtHandoutName{\bbtTopic}\else\bbtVkrTopic\fi\par
+        \end{minipage}\par
+        \vspace{5mm}
+        объём \getrefnumber{bbt-handout-pages} страниц\par
+        \vspace{17mm}
+        \begin{tabular}{@{}l@{\quad}l@{\quad}p{59mm}@{}}
+          Студент & \rule{20mm}{.35pt} & \bbtHandoutName{\bbtFullName}\\[5mm]
+          Руководитель & \rule{20mm}{.35pt} & \bbtHandoutName{\bbtVkrSupervisor}
+        \end{tabular}
+      \end{minipage}%
+      \hfil
+    }%
+    \vfil
+  }%
+  \pgfshipoutphysicalpage
+  \pgfpagesuselayout{2 on 1}[a4paper,border shrink=8mm]%
+  \pgfpageslogicalpageoptions{1}{original width=\paperwidth,original height=\paperheight,scale=1}%
+}
