@@ -17,6 +17,17 @@ export function Document({
   }, [file]);
   return <div>{children}</div>;
 }
-export function Page({ pageNumber }: { pageNumber: number }) {
+export function Page({
+  pageNumber,
+  onLoadSuccess,
+}: {
+  pageNumber: number;
+  onLoadSuccess: (page: { originalWidth: number; originalHeight: number }) => void;
+}) {
+  useEffect(() => {
+    onLoadSuccess({ originalWidth: 600, originalHeight: 800 });
+    // Как в PDF.js, размеры доступны после загрузки страницы.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageNumber]);
   return <p>Содержимое PDF: страница {pageNumber}</p>;
 }
