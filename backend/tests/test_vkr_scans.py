@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+from collections.abc import AsyncIterator
 from typing import BinaryIO
 from uuid import UUID
 
@@ -148,6 +149,56 @@ async def test_parallel_scans_cannot_exceed_one_project_limit(
 
     assert sorted(response.status_code for response in responses) == [200, 413]
     assert len((await live_client.get(scans)).json()["items"]) == 1
+
+
+async def test_download_opens_blob_before_parallel_replacement_removes_it(
+    live_app: FastAPI, live_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = {"title": "ВКР", "template_slug": "test-vkr", "fields": TEST_TEMPLATES["test-vkr"]}
+    created = await live_client.post(PROJECTS, json=body)
+    assert created.status_code == 201
+    url = f"{PROJECTS}/{created.json()['id']}/vkr/scans/title"
+    assert (await put_scan(live_client, url, "title.pdf", PDF)).status_code == 200
+
+    opening = asyncio.Event()
+    can_open = asyncio.Event()
+    replacement_staged = asyncio.Event()
+    storage: Storage = live_app.state.storage
+    open_stream = storage.open_stream
+    put_held = blob_locks.put_held
+
+    async def delayed_open(sha256: str) -> AsyncIterator[bytes]:
+        opening.set()
+        await can_open.wait()
+        return await open_stream(sha256)
+
+    async def stage_replacement(
+        session: AsyncSession, storage: Storage, data: bytes | BinaryIO
+    ) -> str:
+        sha256 = await put_held(session, storage, data)
+        replacement_staged.set()
+        return sha256
+
+    monkeypatch.setattr(storage, "open_stream", delayed_open)
+    monkeypatch.setattr(blob_locks, "put_held", stage_replacement)
+    download = asyncio.create_task(live_client.get(url))
+    tasks = [download]
+    try:
+        await asyncio.wait_for(opening.wait(), 5)
+        replacement = asyncio.create_task(put_scan(live_client, url, "новый.pdf", PDF + b"x"))
+        tasks.append(replacement)
+        await asyncio.wait_for(replacement_staged.wait(), 5)
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(asyncio.shield(replacement), 0.25)
+    finally:
+        can_open.set()
+        await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 5)
+
+    downloaded, replaced = download.result(), replacement.result()
+    assert downloaded.status_code == 200
+    assert downloaded.content == PDF
+    assert replaced.status_code == 200
+    assert (await live_client.get(url)).content == PDF + b"x"
 
 
 async def test_failed_storage_write_releases_orphan_and_keeps_old_scan(

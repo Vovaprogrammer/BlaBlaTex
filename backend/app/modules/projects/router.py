@@ -424,8 +424,7 @@ async def download_vkr_scan(
     project: BrowserOwnedProject, slot: ScanSlot, session: DbSession, storage: StorageDep
 ) -> Response:
     """Отдаёт подписанный скан файлом. Только с сайта."""
-    scan = await scans.get_scan(session, project, slot)
-    stream = await scans.open_scan(storage, scan)
+    scan, stream = await scans.open_scan(session, storage, project, slot)
     headers = {
         "Content-Disposition": content_disposition(scan.filename, attachment=True),
         "Content-Length": str(scan.size),
