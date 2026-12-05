@@ -328,8 +328,6 @@ async def create_project(
     значение — 422 с ключом поля в loc; непереданное поле с default получает default.
     Нет такого шаблона — 422 у template_slug.
     """
-    if body.vkr is not None:
-        raise not_implemented()
     project = await templates_service.create_project(session, user.id, body, templates)
     return _project_out(project)
 
@@ -342,13 +340,19 @@ async def get_project(project: OwnedProject) -> ProjectOut:
 @router.get("/{pid}/vkr")
 async def get_vkr(project: OwnedProject) -> VkrData:
     """Титул и черновик задания ВКР."""
-    raise not_implemented()
+    return service.get_vkr_data(project)
 
 
 @router.patch("/{pid}/vkr", responses=LOCKED_RESPONSES)
-async def update_vkr(body: VkrDataPatch, project: OwnedProject) -> VkrData:
+async def update_vkr(
+    body: VkrDataPatch,
+    project: OwnedProject,
+    session: DbSession,
+    templates: Templates,
+    events: EventsDep,
+) -> VkrData:
     """Сохраняет переданные поля титула и задания ВКР."""
-    raise not_implemented()
+    return await templates_service.update_vkr(session, events, project, body, templates)
 
 
 @router.get("/{pid}/vkr/scans")

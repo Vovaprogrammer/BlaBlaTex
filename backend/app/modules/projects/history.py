@@ -487,20 +487,23 @@ async def run_lock_holders(
 
 async def ensure_unlocked(
     session: AsyncSession, project_id: uuid.UUID, *, key_share: bool = False
-) -> None:
+) -> bool:
     """Блокирует строку проекта до commit и проверяет, что его не держит прогон: для
     правок проекта, которые идут не через файлы, — полей и удаления. Занят — 423.
+    Если проекта уже нет, возвращает False.
 
     key_share — блокировка FOR NO KEY UPDATE: она не мешает вставкам, которые ссылаются на
     проект (прогон, сообщение). Нужна тому, кто под ней сам создаёт прогон: с FOR UPDATE
     его вставка и чужая вставка прогона ждали бы друг друга (уникальный индекс против
     внешнего ключа), и база прервала бы одну из них.
     """
-    holder = await session.scalar(
+    statement = (
         select(_lock_holder()).where(Project.id == project_id).with_for_update(key_share=key_share)
     )
-    if holder is not None:
-        raise project_locked(holder)
+    row = (await session.execute(statement)).one_or_none()
+    if row is not None and row[0] is not None:
+        raise project_locked(row[0])
+    return row is not None
 
 
 @dataclass(frozen=True)

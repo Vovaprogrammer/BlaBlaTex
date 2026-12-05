@@ -6,8 +6,12 @@
 """
 
 import unicodedata
+from collections.abc import Iterable
+from datetime import date
+from decimal import Decimal
 
 from app.modules.profiles.models import Profile
+from app.modules.projects.vkr_schemas import VkrData
 from app.modules.templates.manifest import DISCIPLINE_KEY, TemplateManifest, macro_suffix
 
 # Город на титульном листе (9.6); в профиле его нет.
@@ -86,7 +90,64 @@ def _short_name(profile: Profile) -> str:
     return "~".join(parts + initials)
 
 
-def render_meta(profile: Profile, manifest: TemplateManifest, fields: dict[str, str | int]) -> str:
+def _vkr_text(value: str | date | None, *, multiline: bool = False) -> str:
+    if isinstance(value, date):
+        return f"{value.day:02}.{value.month:02}.{value.year:04}"
+    if multiline:
+        return escape_latex((value or "").strip())
+    return _line(value or "")
+
+
+def _vkr_percent(value: float | None) -> str:
+    if value is None:
+        return ""
+    return format(Decimal(str(value or 0)).normalize(), "f")
+
+
+def _vkr_rows(name: str, rows: Iterable[tuple[str, ...]]) -> str:
+    # Комментарии убирают пробелы между вызовами и позволяют держать каждую строку отдельно.
+    calls = ("#1" + "".join(f"{{{cell}}}" for cell in row) + "%" for row in rows)
+    return "\n".join([f"\\def\\bbt{name}#1{{%", *calls, "}"])
+
+
+def _vkr_meta(profile: Profile, vkr: VkrData) -> list[str]:
+    title = vkr.title.model_dump(exclude={"consultants"})
+    title["department"] = one_line(vkr.title.department or "") or profile.department
+    assignment = vkr.assignment.model_dump(exclude={"rows", "supervisor_workload"})
+    workload = {"staff": "штатная", "hourly": "почасовая"}
+    assignment["supervisor_workload"] = workload.get(vkr.assignment.supervisor_workload or "")
+    return [
+        *(
+            f"\\def\\bbtVkr{macro_suffix(key)}{{{_vkr_text(value)}}}"
+            for key, value in title.items()
+        ),
+        *(
+            f"\\def\\bbtVkrAssignment{macro_suffix(key)}{{{_vkr_text(value, multiline=True)}}}"
+            for key, value in assignment.items()
+        ),
+        _vkr_rows(
+            "VkrAssignmentRows",
+            (
+                (_vkr_text(row.question), _vkr_percent(row.volume_percent), _vkr_text(row.due_date))
+                for row in vkr.assignment.rows
+            ),
+        ),
+        _vkr_rows(
+            "VkrConsultantRows",
+            (
+                (_vkr_text(person.full_name), _vkr_text(person.section))
+                for person in vkr.title.consultants
+            ),
+        ),
+    ]
+
+
+def render_meta(
+    profile: Profile,
+    manifest: TemplateManifest,
+    fields: dict[str, str | int],
+    vkr: VkrData | None = None,
+) -> str:
     """Текст meta.tex: макросы профиля, шаблона и каждого поля шаблона.
 
     Поле без значения даёт пустой макрос: \\input{meta} не падает на неопределённом.
@@ -119,4 +180,6 @@ def render_meta(profile: Profile, manifest: TemplateManifest, fields: dict[str, 
             text = _line(str(value))
         macros[macro_suffix(field.key)] = text
     lines = [HEADER, *(f"\\def\\bbt{name}{{{value}}}" for name, value in macros.items())]
+    if vkr is not None or manifest.kind == "vkr":
+        lines.extend(_vkr_meta(profile, vkr or VkrData()))
     return "\n".join(lines) + "\n"
