@@ -1,0 +1,87 @@
+\ProvidesPackage{mtuci-screen}
+
+\RequirePackage{colortbl}
+
+\definecolor{mtuciDark}{HTML}{24184E}
+\definecolor{mtuciHeader}{HTML}{2A006D}
+\definecolor{mtuciRule}{HTML}{C7ADEB}
+\setbeamersize{text margin left=38bp,text margin right=38bp}
+\setbeamercolor{headline}{bg=mtuciHeader}
+\setbeamercolor{block title}{fg=mtuciPurple,bg=white}
+\setbeamercolor{block body}{fg=mtuciInk,bg=white}
+\setbeamerfont{frametitle}{size=\fontsize{32bp}{38bp}\selectfont,series=\bfseries}
+\setbeamerfont{caption}{size=\fontsize{14bp}{18bp}\selectfont}
+\renewcommand\normalsize{\fontsize{20bp}{25bp}\selectfont}
+
+\setbeamertemplate{headline}{%
+  \begin{beamercolorbox}[wd=\paperwidth,ht=46bp,dp=0bp]{headline}\end{beamercolorbox}%
+}
+\setbeamertemplate{footline}{}
+\setbeamertemplate{frametitle}{%
+  \vskip9bp
+  \noindent\insertframetitle\par
+  \vskip18bp
+}
+\setbeamertemplate{block begin}{%
+  \par\vspace{5bp}%
+  \begingroup\color{mtuciPurple}\hrule height 1bp\endgroup
+  \vspace{10bp}%
+  \begin{beamercolorbox}[wd=\linewidth]{block title}
+    \usebeamerfont{block title}\insertblocktitle
+  \end{beamercolorbox}%
+  \vspace{5bp}%
+  \begin{beamercolorbox}[wd=\linewidth]{block body}\usebeamerfont{block body}\ignorespaces
+}
+\setbeamertemplate{block end}{\end{beamercolorbox}\par\vspace{6bp}}
+
+\setbeamertemplate{title page}{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[mtuciHeader] (current page.north west)
+      rectangle ([xshift=285bp]current page.south west);
+    \node[anchor=north west,inner sep=0pt] at
+      ([xshift=310bp,yshift=-125bp]current page.north west) {%
+        \adjustbox{max totalheight=230bp}{%
+          \begin{minipage}{612bp}
+            \raggedright
+            {\color{mtuciDark}\bfseries\fontsize{40bp}{50bp}\selectfont
+              \bbtFitTitleWords{\inserttitle}\par}
+            \vspace{22bp}
+            {\color{mtuciPurple}\bfseries\fontsize{24bp}{30bp}\selectfont
+              \bbtFitTitleWords{\insertsubtitle}\par}
+          \end{minipage}%
+        }%
+      };
+    \node[anchor=north west,inner sep=0pt] at
+      ([xshift=310bp,yshift=-396bp]current page.north west) {%
+        \adjustbox{max totalheight=105bp}{%
+          \begin{minipage}{612bp}
+            \raggedright\fontsize{16bp}{21bp}\selectfont
+            \insertauthor\par
+            \insertinstitute\par
+            \ifx\bbtVkrSupervisor\empty\else Руководитель: \bbtVkrSupervisor\par\fi
+          \end{minipage}%
+        }%
+      };
+    \node[anchor=base west,inner sep=0pt,text=white,font=\bfseries\fontsize{16bp}{20bp}\selectfont]
+      at ([xshift=56bp,yshift=54bp]current page.south west) {\insertdate};
+  \end{tikzpicture}%
+}
+
+\renewcommand\bbtSlideMetric[2]{%
+  {\color{mtuciPurple}\bbtSlideHeavy\fontsize{42bp}{47bp}\selectfont #1\par}%
+  \vspace{14bp}%
+  {\fontsize{20bp}{25bp}\selectfont #2\par}%
+}
+
+\newcommand\bbtSlideBand[2]{%
+  \par\noindent\begingroup\setlength{\fboxsep}{14bp}%
+  \colorbox{mtuciPale}{%
+    \begin{minipage}{\dimexpr\linewidth-2\fboxsep\relax}
+      \raggedright
+      {\color{mtuciPurple}\bfseries\fontsize{21bp}{25bp}\selectfont #1\par}%
+      \vspace{5bp}%
+      {\color{mtuciDark}\fontsize{17bp}{22bp}\selectfont #2\par}%
+    \end{minipage}%
+  }%
+  \endgroup\par
+}
