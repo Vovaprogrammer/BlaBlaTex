@@ -10,6 +10,7 @@ from httpx import AsyncClient
 from pdfminer.high_level import extract_text
 from pdfminer.pdfpage import PDFPage
 
+from app.core.config import TEMPLATES_DIR
 from app.modules.builds.compiler import CompilerClient
 from app.modules.projects import service
 from app.modules.projects.paths import (
@@ -30,7 +31,10 @@ FIGURE = "materials/рисунок 1.png"
 
 
 async def make_thesis(app: FastAPI, client: AsyncClient) -> str:
-    app.state.templates = load_templates(TEMPLATE_FIXTURES / "_b52")
+    app.state.templates = {
+        **load_templates(TEMPLATES_DIR),
+        **load_templates(TEMPLATE_FIXTURES / "_b52"),
+    }
     response = await client.post(
         PROJECTS,
         json={
@@ -97,6 +101,8 @@ async def test_defense_is_explicit_and_uses_existing_chapters_and_figure(
         "materials",
         FIGURE,
     }
+    slides = await user_client.get(f"{thesis}/files/{SLIDES_PATH}")
+    assert r"\usetheme{MTUCI}" in slides.text
     content = (await user_client.get(f"{thesis}/files/{SLIDE_CONTENT_PATH}")).text
     assert content.index("Вторая глава") < content.index("Первая глава")
     assert r"\bbtVkrTopic" in content
@@ -224,4 +230,6 @@ async def test_initialized_slides_and_handout_compile(
         assert rendered.index("Первая глава") < rendered.index("Вторая глава")
     slide_pages = list(PDFPage.get_pages(io.BytesIO(slides)))
     handout_pages = list(PDFPage.get_pages(io.BytesIO(handout)))
+    for page in slide_pages:
+        assert page.mediabox == pytest.approx((0, 0, 960, 540), abs=0.1)
     assert 1 < len(handout_pages) < len(slide_pages)

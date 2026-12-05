@@ -1,0 +1,12 @@
+% Вымышленная схема из демонстрационного проекта.
+\begin{tikzpicture}[
+  stage/.style={draw=mtuciPurple,fill=mtuciPale,minimum width=61mm,
+    minimum height=23mm,line width=1pt,font=\fontsize{22bp}{27bp}\selectfont},
+  flow/.style={->,draw=mtuciPurple,line width=1.4pt,>=latex}
+]
+  \node[stage] (start) at (0,0) {Регистрация};
+  \node[stage] (assign) at (8,0) {Назначение};
+  \node[stage] (done) at (16,0) {Закрытие};
+  \draw[flow] (start) -- (assign);
+  \draw[flow] (assign) -- (done);
+\end{tikzpicture}

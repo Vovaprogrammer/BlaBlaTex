@@ -27,8 +27,15 @@ import { chatKey, getMessages, postChatMessage } from '@/features/chat/chat-data
 
 const steps = ['Тип работы', 'Шаблон', 'Данные', 'Материалы'] as const;
 const firstMessage = 'Сделай отчёт по загруженным материалам';
+const workKinds = [
+  ['lab', 'Лабораторная'],
+  ['vkr', 'ВКР'],
+  ['article', 'Статья'],
+  ['slides', 'Презентация'],
+] as const;
 
 export function CreateProject({ onClose }: { onClose: () => void }) {
+  const [kind, setKind] = useState<'lab' | 'slides'>('lab');
   const [slug, setSlug] = useState('');
   const [step, setStep] = useState(0);
   const [files, setFiles] = useState<File[]>([]);
@@ -44,7 +51,8 @@ export function CreateProject({ onClose }: { onClose: () => void }) {
       return data;
     },
   });
-  const available = templates.data?.items.filter((template) => template.kind === 'lab') ?? [];
+  const canCreateSlides = templates.data?.items.some((template) => template.kind === 'slides');
+  const available = templates.data?.items.filter((template) => template.kind === kind) ?? [];
   const selected =
     available.find((template) => template.slug === slug)?.slug ?? available[0]?.slug ?? '';
   const detail = useTemplateDetail(selected);
@@ -97,26 +105,34 @@ export function CreateProject({ onClose }: { onClose: () => void }) {
                 ? 'Выберите шаблон документа.'
                 : step === 2
                   ? 'Заполните данные работы. Данные об обучении берутся из профиля.'
-                  : 'Добавьте материалы, на которые будет опираться помощник.'}
+                  : kind === 'slides'
+                    ? 'Добавьте материалы для слайдов.'
+                    : 'Добавьте материалы, на которые будет опираться помощник.'}
           </Dialog.Description>
           {step === 0 && (
             <div className="space-y-3">
               <fieldset className="grid gap-2 sm:grid-cols-2">
                 <legend className="sr-only">Тип работы</legend>
-                {['Лабораторная', 'ВКР', 'Статья', 'Презентация'].map((kind, index) => (
-                  <label
-                    key={kind}
-                    className={`flex items-center gap-2 rounded-xl border p-3 ${index === 0 ? 'border-ring bg-primary/20' : 'text-muted-foreground'}`}
-                  >
-                    <input
-                      type="radio"
-                      name="wizard-kind"
-                      defaultChecked={index === 0}
-                      disabled={index !== 0}
-                    />
-                    {kind} {index !== 0 && <span className="ml-auto text-xs">Скоро</span>}
-                  </label>
-                ))}
+                {workKinds.map(([value, label]) => {
+                  const enabled = value === 'lab' || (value === 'slides' && canCreateSlides);
+                  return (
+                    <label
+                      key={value}
+                      className={`flex items-center gap-2 rounded-xl border p-3 ${kind === value ? 'border-ring bg-primary/20' : 'text-muted-foreground'}`}
+                    >
+                      <input
+                        type="radio"
+                        name="wizard-kind"
+                        checked={kind === value}
+                        disabled={!enabled}
+                        onChange={() => {
+                          if (value === 'lab' || value === 'slides') setKind(value);
+                        }}
+                      />
+                      {label} {!enabled && <span className="ml-auto text-xs">Скоро</span>}
+                    </label>
+                  );
+                })}
               </fieldset>
               <WizardButtons onBack={onClose} backLabel="Отмена" onNext={() => setStep(1)} />
             </div>
@@ -239,6 +255,7 @@ function CreateForm({
 }) {
   const client = useQueryClient();
   const navigate = useNavigate();
+  const isPresentation = template.kind === 'slides';
   const { data: session } = useSession();
   const owner = session?.user.id;
   const current = () =>
@@ -298,7 +315,10 @@ function CreateForm({
     },
   });
   function openProject(id: string) {
-    navigate(`/projects/${encodeURIComponent(id)}`);
+    const firstSection = template.sections[0]?.file;
+    const search =
+      isPresentation && firstSection ? `?${new URLSearchParams({ file: firstSection })}` : '';
+    navigate(`/projects/${encodeURIComponent(id)}${search}`);
     onClose();
   }
   async function submit(values: ProjectForm) {
@@ -331,9 +351,11 @@ function CreateForm({
         await upload.mutateAsync({ projectId, files, dir: 'materials' });
       }
       if (!current()) return;
-      action = 'send';
-      setPhase(action);
-      await send.mutateAsync({ id: projectId, retry: failed === 'send' });
+      if (!isPresentation) {
+        action = 'send';
+        setPhase(action);
+        await send.mutateAsync({ id: projectId, retry: failed === 'send' });
+      }
       if (current()) openProject(projectId);
     } catch (error) {
       if (!current()) return;
@@ -369,7 +391,11 @@ function CreateForm({
         <FormField
           label="Название проекта"
           required
-          hint={projectNameHint}
+          hint={
+            isPresentation
+              ? 'Название для списка проектов. Тема на титуле задаётся ниже.'
+              : projectNameHint
+          }
           maxLength={200}
           autoComplete="off"
           disabled={mutation.isPending}
@@ -390,6 +416,7 @@ function CreateForm({
           files={files}
           onFiles={onFiles}
           disabled={Boolean(phase) || failed === 'send'}
+          isPresentation={isPresentation}
         />
       )}
       {phase && (

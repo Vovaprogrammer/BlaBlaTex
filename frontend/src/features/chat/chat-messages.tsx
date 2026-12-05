@@ -22,7 +22,7 @@ export function ChatMessages({
   project: string;
   messages: Message[];
   olderCount: number;
-  onOpenPlan: () => void;
+  onOpenPlan?: () => void;
   header?: ReactNode;
   footer?: ReactNode;
 }) {
@@ -70,7 +70,7 @@ const MessageCard = memo(function MessageCard({
 }: {
   project: string;
   message: Message;
-  onOpenPlan: () => void;
+  onOpenPlan?: () => void;
 }) {
   const own = message.role === 'user';
   const date = new Date(message.created_at);
@@ -140,11 +140,11 @@ const MessageCard = memo(function MessageCard({
             />
           ) : part.type === 'changeset' ? (
             <ChangesetCard key={part.changeset_id} project={project} id={part.changeset_id} />
-          ) : (
+          ) : onOpenPlan ? (
             <Button key={index} className="mt-2" size="sm" variant="outline" onClick={onOpenPlan}>
               Открыть план отчёта
             </Button>
-          ),
+          ) : null,
         )}
         {message.status === 'failed' && !failure && (
           <p role="alert" className="text-destructive">

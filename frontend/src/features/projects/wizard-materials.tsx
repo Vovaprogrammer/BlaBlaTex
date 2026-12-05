@@ -7,10 +7,12 @@ export function WizardMaterials({
   files,
   onFiles,
   disabled,
+  isPresentation,
 }: {
   files: File[];
   onFiles: (files: File[]) => void;
   disabled: boolean;
+  isPresentation: boolean;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   function add(incoming: File[]) {
@@ -21,7 +23,10 @@ export function WizardMaterials({
   }
 
   return (
-    <section aria-label="Материалы для отчёта" className="space-y-3">
+    <section
+      aria-label={isPresentation ? 'Материалы для презентации' : 'Материалы для отчёта'}
+      className="space-y-3"
+    >
       <div
         className="space-y-3 rounded-xl border border-dashed bg-secondary p-4"
         onDragOver={(event) => {
@@ -34,8 +39,10 @@ export function WizardMaterials({
         }}
       >
         <p className="text-sm text-muted-foreground">
-          Добавьте методичку, данные, код или скриншоты. До 20 МБ на файл. Этот шаг можно
-          пропустить.
+          {isPresentation
+            ? 'Добавьте рисунки, данные или текст для слайдов.'
+            : 'Добавьте методичку, данные, код или скриншоты.'}{' '}
+          До 20 МБ на файл. Этот шаг можно пропустить.
         </p>
         <input
           type="file"
