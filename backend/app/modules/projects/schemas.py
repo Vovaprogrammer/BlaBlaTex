@@ -71,6 +71,18 @@ ProjectPath = Annotated[
 FilePath = Annotated[str, AfterValidator(_valid_path)]
 
 
+class DefenseInit(BaseModel, extra="forbid"):
+    chapter_paths: list[FilePath] | None = Field(default=None, max_length=50)
+    figure_paths: list[FilePath] = Field(default_factory=list, max_length=50)
+
+
+class DefenseMaterials(BaseModel):
+    slides: FilePath
+    handout: FilePath
+    slide_content: FilePath
+    speech: FilePath
+
+
 class ProjectCreate(BaseModel):
     title: ProjectTitle
     template_slug: Annotated[str, Field(min_length=1, max_length=TEMPLATE_SLUG_MAX_LENGTH), NoNul]

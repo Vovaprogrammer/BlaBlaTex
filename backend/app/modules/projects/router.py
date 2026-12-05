@@ -20,7 +20,7 @@ from app.core.http import content_disposition
 from app.core.pagination import PAGE_DEFAULT_LIMIT, PageLimit
 from app.core.storage import StorageDep, read_chunks
 from app.modules.auth.dependencies import CurrentUser, has_credentials, unauthorized
-from app.modules.projects import export, history, scans, service
+from app.modules.projects import defense, export, history, scans, service
 from app.modules.projects.dependencies import (
     BrowserOwnedProject,
     OwnedChangeset,
@@ -35,6 +35,8 @@ from app.modules.projects.schemas import (
     ChangesetDiff,
     ChangesetList,
     ChangesetOut,
+    DefenseInit,
+    DefenseMaterials,
     FileInfo,
     FilePath,
     FileTree,
@@ -392,6 +394,18 @@ async def update_vkr(
 ) -> VkrData:
     """Сохраняет переданные поля титула и задания ВКР."""
     return await templates_service.update_vkr(session, events, project, body, templates)
+
+
+@router.post("/{pid}/vkr/defense", responses=LOCKED_RESPONSES)
+async def initialize_defense(
+    project: OwnedProject,
+    session: DbSession,
+    events: EventsDep,
+    templates: Templates,
+    body: DefenseInit | None = None,
+) -> DefenseMaterials:
+    """Создаёт недостающие исходники презентации, раздатки и доклада."""
+    return await defense.initialize(session, project, events, templates, body or DefenseInit())
 
 
 @router.get(
