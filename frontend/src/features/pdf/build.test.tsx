@@ -1,8 +1,8 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EditorView } from '@codemirror/view';
 import { http, HttpResponse } from 'msw';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { renderApp } from '@/test/render-app';
 import { server } from '@/test/server';
 import { demoId, mockState, type Schemas } from '@/mocks/data';
@@ -62,6 +62,46 @@ test('при повторном открытии после ошибки вос�
       '3',
     ),
   );
+});
+
+test('Ctrl+клик переводит координаты показанного PDF в пункты и открывает строку исходника', async () => {
+  const { old } = history();
+  mockState.current.projects.get(demoId)!.files.get('main.tex')!.text = 'Первая\nВторая\nТретья';
+  const lookup = vi.fn(({ request, params }) => {
+    const query = new URL(request.url).searchParams;
+    expect(params.bid).toBe(old.id);
+    expect(Object.fromEntries(query)).toEqual({ page: '1', x: '120', y: '240' });
+    return HttpResponse.json({ source: { path: 'main.tex', line: 2 } });
+  });
+  server.use(http.get('/api/v1/builds/:bid/synctex/edit', lookup));
+  renderApp(`/projects/${demoId}`);
+  await screen.findByText('Содержимое PDF: страница 1');
+  const page = await screen.findByLabelText('Страница 1');
+  await waitFor(() => expect(page).toHaveAttribute('title', 'Ctrl+клик — перейти к исходнику'));
+  vi.spyOn(page, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 300, 400));
+  fireEvent.click(page, { clientX: 160, clientY: 170 });
+  expect(lookup).not.toHaveBeenCalled();
+  fireEvent.click(page, { ctrlKey: true, clientX: 160, clientY: 170 });
+
+  const editor = await screen.findByRole('textbox', { name: 'Редактор main.tex' });
+  const view = EditorView.findFromDOM(editor)!;
+  expect(view.state.doc.lineAt(view.state.selection.main.head).number).toBe(2);
+  expect(editor).toHaveFocus();
+  expect(lookup).toHaveBeenCalledTimes(1);
+});
+
+test('Ctrl+клик без исходника оставляет пользователя в PDF', async () => {
+  history();
+  const lookup = vi.fn(() => HttpResponse.json({ source: null }));
+  server.use(http.get('/api/v1/builds/:bid/synctex/edit', lookup));
+  renderApp(`/projects/${demoId}`);
+  await screen.findByText('Содержимое PDF: страница 1');
+  const page = await screen.findByLabelText('Страница 1');
+  await waitFor(() => expect(page).toHaveAttribute('title', 'Ctrl+клик — перейти к исходнику'));
+  vi.spyOn(page, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 400));
+  fireEvent.click(page, { ctrlKey: true, clientX: 10, clientY: 20 });
+  await waitFor(() => expect(lookup).toHaveBeenCalledOnce());
+  expect(screen.getByRole('tab', { name: 'PDF' })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('404 последней успешной сборки оставляет ошибки и пустой просмотрщик', async () => {

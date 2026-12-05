@@ -284,7 +284,19 @@ function WorkspaceProject({ id }: { id: string }) {
                     <Suspense
                       fallback={<LoadingState className="p-4">Открываем просмотрщик…</LoadingState>}
                     >
-                      <PdfPanel bid={build.shownPdf?.id} position={pdfPosition} />
+                      <PdfPanel
+                        bid={build.shownPdf?.id}
+                        position={pdfPosition}
+                        openSource={(path, line) => {
+                          if (
+                            tree.data?.items.some(
+                              (file) => file.path === path && file.kind !== 'folder',
+                            )
+                          )
+                            openFileAtLine(path, line);
+                          else toast.error('Исходный файл из этой сборки не найден в проекте.');
+                        }}
+                      />
                     </Suspense>
                   </section>
                 }

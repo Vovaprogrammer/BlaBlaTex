@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { Button } from '@/components/ui/button';
 import { clampPage, type PdfPosition } from './pdf-position';
+import type { PdfPoint } from './synctex-queries';
 import 'react-pdf/dist/Page/TextLayer.css';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 
@@ -17,7 +18,15 @@ const options = {
   wasmUrl: `${import.meta.env.BASE_URL}wasm/`,
 };
 
-export function PdfViewer({ blob, position }: { blob: Blob; position: PdfPosition }) {
+export function PdfViewer({
+  blob,
+  position,
+  onSourcePoint,
+}: {
+  blob: Blob;
+  position: PdfPosition;
+  onSourcePoint?: (point: PdfPoint) => void;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const restoring = useRef(true);
   const [count, setCount] = useState(0);
@@ -184,7 +193,13 @@ export function PdfViewer({ blob, position }: { blob: Blob; position: PdfPositio
           }
         >
           {Array.from({ length: count }, (_, index) => (
-            <LazyPage key={index} number={index + 1} width={pageWidth} root={container} />
+            <LazyPage
+              key={index}
+              number={index + 1}
+              width={pageWidth}
+              root={container}
+              onSourcePoint={ready === blob ? onSourcePoint : undefined}
+            />
           ))}
         </Document>
         {error && (
@@ -209,14 +224,17 @@ function LazyPage({
   number,
   width,
   root,
+  onSourcePoint,
 }: {
   number: number;
   width: number;
   root: React.RefObject<HTMLDivElement | null>;
+  onSourcePoint?: (point: PdfPoint) => void;
 }) {
   const node = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(number === 1);
-  const [ratio, setRatio] = useState(842 / 595);
+  const [size, setSize] = useState<{ width: number; height: number }>();
+  const ratio = size ? size.height / size.width : 842 / 595;
   useEffect(() => {
     if (!node.current) return;
     const observer = new IntersectionObserver(
@@ -231,15 +249,31 @@ function LazyPage({
       ref={node}
       data-pdf-page={number}
       aria-label={`Страница ${number}`}
+      title={onSourcePoint ? 'Ctrl+клик — перейти к исходнику' : undefined}
       className="mx-auto mb-4 overflow-hidden bg-white shadow"
       style={{ width, height: width * ratio }}
+      onClickCapture={(event) => {
+        if (!event.ctrlKey || !onSourcePoint || !size || !visible) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (!bounds.width) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const pointsPerPixel = size.width / bounds.width;
+        onSourcePoint({
+          page: number,
+          x: Math.max(0, event.clientX - bounds.left) * pointsPerPixel,
+          y: Math.max(0, event.clientY - bounds.top) * pointsPerPixel,
+        });
+      }}
     >
       {visible && (
         <Page
           pageNumber={number}
           width={width}
           suspense={false}
-          onLoadSuccess={(page) => setRatio(page.originalHeight / page.originalWidth)}
+          onLoadSuccess={(page) =>
+            setSize({ width: page.originalWidth, height: page.originalHeight })
+          }
           loading={<p className="p-4 text-black">Страница {number}…</p>}
           error={
             <p role="alert" className="p-4 text-black">
