@@ -3,18 +3,34 @@
 \RequirePackage{colortbl}
 
 \definecolor{mtuciDark}{HTML}{24184E}
-\definecolor{mtuciHeader}{HTML}{2A006D}
 \definecolor{mtuciRule}{HTML}{C7ADEB}
 \setbeamersize{text margin left=38bp,text margin right=38bp}
-\setbeamercolor{headline}{bg=mtuciHeader}
-\setbeamercolor{block title}{fg=mtuciPurple,bg=white}
-\setbeamercolor{block body}{fg=mtuciInk,bg=white}
+\setbeamercolor{block title}{fg=mtuciPurple,bg=}
+\setbeamercolor{block body}{fg=mtuciInk,bg=}
 \setbeamerfont{frametitle}{size=\fontsize{32bp}{38bp}\selectfont,series=\bfseries}
 \setbeamerfont{caption}{size=\fontsize{14bp}{18bp}\selectfont}
 \renewcommand\normalsize{\fontsize{20bp}{25bp}\selectfont}
 
-\setbeamertemplate{headline}{%
-  \begin{beamercolorbox}[wd=\paperwidth,ht=46bp,dp=0bp]{headline}\end{beamercolorbox}%
+\setbeamertemplate{headline}{\vskip46bp}
+\setbeamertemplate{background}{%
+  \ifbeamer@plainframe\else
+    \begin{tikzpicture}[remember picture,overlay,inner sep=0pt]
+      \node[anchor=north west] at ([xshift=38bp,yshift=-30bp]current page.north west)
+        {\includegraphics[width=320bp]{mtuci-pattern-light.pdf}};
+      \node[anchor=north west] at ([xshift=606bp,yshift=-184bp]current page.north west)
+        {\includegraphics[width=320bp]{mtuci-pattern-light.pdf}};
+      \begin{scope}
+        \fill[mtuciPurple] (current page.north west) rectangle ([yshift=-46bp]current page.north east);
+        \clip (current page.north west) rectangle ([yshift=-46bp]current page.north east);
+        \foreach \xshift in {0,192,384,576,768}{%
+          \node[anchor=north west] at ([xshift=\xshift bp]current page.north west)
+            {\includegraphics[width=192bp]{mtuci-pattern-dark.pdf}};
+        }
+      \end{scope}
+      \node[anchor=north west] at ([xshift=847bp,yshift=-12bp]current page.north west)
+        {\includegraphics[width=75bp]{mtuci-logo-white.pdf}};
+    \end{tikzpicture}%
+  \fi
 }
 \setbeamertemplate{footline}{}
 \setbeamertemplate{frametitle}{%
@@ -35,10 +51,18 @@
 \setbeamertemplate{block end}{\end{beamercolorbox}\par\vspace{6bp}}
 
 \setbeamertemplate{title page}{%
-  \begin{tikzpicture}[remember picture,overlay]
-    \fill[mtuciHeader] (current page.north west)
-      rectangle ([xshift=285bp]current page.south west);
-    \node[anchor=north west,inner sep=0pt] at
+  \begin{tikzpicture}[remember picture,overlay,inner sep=0pt]
+    \begin{scope}
+      \fill[mtuciPurple] (current page.north west) rectangle ([xshift=285bp]current page.south west);
+      \clip (current page.north west) rectangle ([xshift=285bp]current page.south west);
+      \foreach \yshift in {0,285}{%
+        \node[anchor=north west] at ([yshift=-\yshift bp]current page.north west)
+          {\includegraphics[width=285bp]{mtuci-pattern-dark.pdf}};
+      }
+    \end{scope}
+    \node[anchor=north west] at ([xshift=56bp,yshift=-33bp]current page.north west)
+      {\includegraphics[width=172bp]{mtuci-logo-white.pdf}};
+    \node[anchor=north west] at
       ([xshift=310bp,yshift=-125bp]current page.north west) {%
         \adjustbox{max totalheight=230bp}{%
           \begin{minipage}{612bp}
@@ -51,7 +75,7 @@
           \end{minipage}%
         }%
       };
-    \node[anchor=north west,inner sep=0pt] at
+    \node[anchor=north west] at
       ([xshift=310bp,yshift=-396bp]current page.north west) {%
         \adjustbox{max totalheight=105bp}{%
           \begin{minipage}{612bp}
