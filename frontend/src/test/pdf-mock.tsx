@@ -8,10 +8,13 @@ export function Document({
 }: {
   file: Blob;
   children: ReactNode;
-  onLoadSuccess: (data: { numPages: number }) => void;
+  onLoadSuccess: (data: {
+    numPages: number;
+    getPage: () => Promise<{ getViewport: () => { width: number } }>;
+  }) => void;
 }) {
   useEffect(() => {
-    onLoadSuccess({ numPages: 3 });
+    onLoadSuccess({ numPages: 3, getPage: async () => ({ getViewport: () => ({ width: 600 }) }) });
     // Модель сообщает о загрузке один раз для каждого файла.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file]);

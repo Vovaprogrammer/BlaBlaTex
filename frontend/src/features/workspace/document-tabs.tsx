@@ -1,11 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { FileText, X } from 'lucide-react';
 import { useIsMutating } from '@tanstack/react-query';
 import { fileName, type ProjectFile } from './file-tree-data';
 import { useProjectTree } from './workspace-queries';
 import type { TabAction, WorkspaceTabs } from './workspace-tabs';
 import { useDraftRevision, useDraftStore } from '@/features/editor/draft-context';
-import type { EditorTarget } from '@/features/editor/editor-navigation';
+import type { EditorCursor, EditorTarget } from '@/features/editor/editor-navigation';
 const FileEditor = lazy(() =>
   import('@/features/editor/file-editor').then((module) => ({ default: module.FileEditor })),
 );
@@ -41,6 +41,10 @@ export function DocumentTabs({
   const draftRevision = useDraftRevision();
   const changing = useIsMutating({ mutationKey: ['projects', id, 'files'] });
   const tabs = useRef<HTMLDivElement>(null);
+  const reportCursor = useCallback(
+    (cursor: EditorCursor) => dispatch({ kind: 'cursor', cursor }),
+    [dispatch],
+  );
   useEffect(() => {
     if (tree.data && !changing && !tree.isFetching && !tree.isStale)
       dispatch({
@@ -133,7 +137,13 @@ export function DocumentTabs({
         {state.active === null ? (
           pdf
         ) : selected ? (
-          <FilePreview key={selected.path} id={id} file={selected} target={state.target} />
+          <FilePreview
+            key={selected.path}
+            id={id}
+            file={selected}
+            target={state.target}
+            onCursor={reportCursor}
+          />
         ) : drafts.get(id, state.active) ? (
           <Suspense
             fallback={
@@ -142,7 +152,7 @@ export function DocumentTabs({
               </p>
             }
           >
-            <FileEditor id={id} path={state.active} target={state.target} />
+            <FileEditor id={id} path={state.active} target={state.target} onCursor={reportCursor} />
           </Suspense>
         ) : (
           <p role="status" className="p-4">
@@ -158,10 +168,12 @@ function FilePreview({
   id,
   file,
   target,
+  onCursor,
 }: {
   id: string;
   file: ProjectFile;
   target?: EditorTarget;
+  onCursor: (cursor: EditorCursor) => void;
 }) {
   if (file.role === 'material')
     return (
@@ -172,7 +184,7 @@ function FilePreview({
           </p>
         }
       >
-        <MaterialPreview id={id} file={file} target={target} />
+        <MaterialPreview id={id} file={file} target={target} onCursor={onCursor} />
       </Suspense>
     );
   return file.kind === 'text' ? (
@@ -189,6 +201,7 @@ function FilePreview({
         readOnly={file.role === 'generated'}
         version={file.version}
         target={target}
+        onCursor={file.role === 'generated' ? undefined : onCursor}
       />
     </Suspense>
   ) : (

@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { Button } from '@/components/ui/button';
 import { clampPage, type PdfPosition } from './pdf-position';
-import type { PdfPoint } from './synctex-queries';
+import type { PdfPoint, SyncTexBox } from './synctex-queries';
 import 'react-pdf/dist/Page/TextLayer.css';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 
@@ -22,10 +22,12 @@ export function PdfViewer({
   blob,
   position,
   onSourcePoint,
+  highlights,
 }: {
   blob: Blob;
   position: PdfPosition;
   onSourcePoint?: (point: PdfPoint) => void;
+  highlights?: SyncTexBox[];
 }) {
   const container = useRef<HTMLDivElement>(null);
   const restoring = useRef(true);
@@ -33,7 +35,8 @@ export function PdfViewer({
   const [page, setPage] = useState(() => position.get().page);
   const [zoom, setZoom] = useState(() => position.get().zoom);
   const [width, setWidth] = useState(400);
-  const [ready, setReady] = useState<Blob | null>(null);
+  const [ready, setReady] = useState<{ blob: Blob; document: PDFDocumentProxy }>();
+  const revealed = useRef<SyncTexBox>(undefined);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const pageWidth = zoom === 'fit' ? Math.max(100, width - 32) : 595 * zoom;
@@ -47,7 +50,7 @@ export function PdfViewer({
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    if (ready !== blob || !container.current) return;
+    if (ready?.blob !== blob || !container.current) return;
     restoring.current = true;
     const frame = requestAnimationFrame(() => {
       const node = container.current;
@@ -60,6 +63,35 @@ export function PdfViewer({
     });
     return () => cancelAnimationFrame(frame);
   }, [ready, blob, count, width, zoom, position]);
+  const firstHighlight = highlights?.[0];
+  useEffect(() => {
+    if (!firstHighlight || firstHighlight === revealed.current || ready?.blob !== blob) return;
+    let active = true;
+    void ready.document.getPage(firstHighlight.page).then(
+      (pdfPage) => {
+        const node = container.current;
+        const target = node?.querySelector<HTMLElement>(`[data-pdf-page="${firstHighlight.page}"]`);
+        if (!active || !node || !target) return;
+        const bounds = target.getBoundingClientRect();
+        if (!bounds.width || !bounds.height) return;
+        const scale = bounds.width / pdfPage.getViewport({ scale: 1 }).width;
+        const offset = Math.max(0, firstHighlight.y * scale - node.clientHeight / 2);
+        const viewport = node.getBoundingClientRect();
+        const left = bounds.left + firstHighlight.x * scale;
+        const right = left + firstHighlight.width * scale;
+        if (left < viewport.left || right > viewport.right)
+          node.scrollLeft += left - viewport.left - 16;
+        node.scrollTop = target.offsetTop + offset;
+        position.set({ page: firstHighlight.page, offset: offset / bounds.height });
+        setPage(firstHighlight.page);
+        revealed.current = firstHighlight;
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, [blob, firstHighlight, position, ready, width]);
   function jump(value: number) {
     const next = clampPage(value, count);
     const node = container.current;
@@ -76,7 +108,7 @@ export function PdfViewer({
     setCount(document.numPages);
     position.set({ page: clampPage(position.get().page, document.numPages) });
     setPage(position.get().page);
-    setReady(blob);
+    setReady({ blob, document });
     setError(false);
   }
   return (
@@ -164,7 +196,7 @@ export function PdfViewer({
         className="relative min-h-0 flex-1 overflow-auto bg-background p-4"
         onScroll={() => {
           const node = container.current;
-          if (!node || restoring.current || ready !== blob) return;
+          if (!node || restoring.current || ready?.blob !== blob) return;
           const pages = [...node.querySelectorAll<HTMLElement>('[data-pdf-page]')];
           const current =
             pages.reverse().find((entry) => entry.offsetTop <= node.scrollTop + 20) ?? pages.at(-1);
@@ -198,7 +230,8 @@ export function PdfViewer({
               number={index + 1}
               width={pageWidth}
               root={container}
-              onSourcePoint={ready === blob ? onSourcePoint : undefined}
+              onSourcePoint={ready?.blob === blob ? onSourcePoint : undefined}
+              highlights={highlights?.filter(({ page }) => page === index + 1)}
             />
           ))}
         </Document>
@@ -207,7 +240,7 @@ export function PdfViewer({
             variant="outline"
             onClick={() => {
               setError(false);
-              setReady(null);
+              setReady(undefined);
               setCount(0);
               setAttempt((value) => value + 1);
             }}
@@ -225,16 +258,19 @@ function LazyPage({
   width,
   root,
   onSourcePoint,
+  highlights,
 }: {
   number: number;
   width: number;
   root: React.RefObject<HTMLDivElement | null>;
   onSourcePoint?: (point: PdfPoint) => void;
+  highlights?: SyncTexBox[];
 }) {
   const node = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(number === 1);
   const [size, setSize] = useState<{ width: number; height: number }>();
   const ratio = size ? size.height / size.width : 842 / 595;
+  const scale = size ? width / size.width : undefined;
   useEffect(() => {
     if (!node.current) return;
     const observer = new IntersectionObserver(
@@ -250,7 +286,7 @@ function LazyPage({
       data-pdf-page={number}
       aria-label={`Страница ${number}`}
       title={onSourcePoint ? 'Ctrl+клик — перейти к исходнику' : undefined}
-      className="mx-auto mb-4 overflow-hidden bg-white shadow"
+      className="relative mx-auto mb-4 overflow-hidden bg-white shadow"
       style={{ width, height: width * ratio }}
       onClickCapture={(event) => {
         if (!event.ctrlKey || !onSourcePoint || !size || !visible) return;
@@ -282,6 +318,22 @@ function LazyPage({
           }
         />
       )}
+      {visible &&
+        scale !== undefined &&
+        highlights?.map((box, index) => (
+          <div
+            key={index}
+            aria-hidden="true"
+            data-synctex-highlight=""
+            className="pointer-events-none absolute z-10 rounded-sm border border-amber-500 bg-amber-300/50 mix-blend-multiply"
+            style={{
+              left: box.x * scale,
+              top: box.y * scale,
+              width: box.width * scale,
+              height: box.height * scale,
+            }}
+          />
+        ))}
     </div>
   );
 }

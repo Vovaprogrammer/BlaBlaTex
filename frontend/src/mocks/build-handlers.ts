@@ -9,6 +9,14 @@ function ownedBuild(id: string) {
   return build && ownedProject(build.project_id) ? build : undefined;
 }
 export const buildHandlers = [
+  http.get(
+    '/api/v1/builds/:bid/synctex/view',
+    ({ request, params }) =>
+      guard(request) ??
+      (ownedBuild(String(params.bid))?.has_pdf
+        ? HttpResponse.json<Schemas['SyncTexViewOut']>({ boxes: [] })
+        : failure(404, 'not_found', 'Сборка не найдена')),
+  ),
   http.post('/api/v1/projects/:pid/builds', ({ request, params }) => {
     const denied = guard(request);
     if (denied) return denied;

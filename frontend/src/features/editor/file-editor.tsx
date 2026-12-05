@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { useDraftStore, useProjectLock } from './draft-context';
 import { SourceEditor } from './source-editor';
 import { ConflictDialog } from './conflict-dialog';
-import type { EditorTarget } from './editor-navigation';
+import type { EditorCursor, EditorTarget } from './editor-navigation';
 
 const statuses = {
   loading: 'Загружаем файл…',
@@ -22,12 +22,14 @@ export function FileEditor({
   readOnly = false,
   version,
   target,
+  onCursor,
 }: {
   id: string;
   path: string;
   readOnly?: boolean;
   version?: number;
   target?: EditorTarget;
+  onCursor?: (cursor: EditorCursor) => void;
 }) {
   const store = useDraftStore();
   const draft = useSyncExternalStore(store.subscribe, () => store.get(id, path));
@@ -107,6 +109,7 @@ export function FileEditor({
         ) : (
           <SourceEditor
             target={target}
+            onCursor={onCursor}
             path={path}
             value={draft.text}
             readOnly={
