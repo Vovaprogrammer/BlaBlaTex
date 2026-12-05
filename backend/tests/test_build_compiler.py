@@ -303,7 +303,7 @@ async def test_standalone_mtuci_presentation_builds_with_embedded_montserrat(
         user_client, build_worker, f"/api/v1/projects/{project['id']}", "main"
     )
     pages = list(PDFPage.get_pages(io.BytesIO(pdf)))
-    assert len(pages) == 7
+    assert len(pages) == 8
     text = " ".join(extract_text(io.BytesIO(pdf)).split())
     title = extract_text(io.BytesIO(pdf), page_numbers=[0])
     assert "".join(topic.split()) in "".join(title.split())
@@ -319,6 +319,7 @@ async def test_standalone_mtuci_presentation_builds_with_embedded_montserrat(
     assert "Путь заявки от регистрации до закрытия" in text
     assert "Результаты на синтетических данных" in text
     assert "Выводы" in text
+    assert "Сколько проверок прошло по каждой операции" in text
     faces = set()
     for page in pages:
         assert page.mediabox == pytest.approx((0, 0, 960, 540), abs=0.1)

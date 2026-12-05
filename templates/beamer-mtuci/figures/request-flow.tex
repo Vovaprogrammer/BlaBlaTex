@@ -1,5 +1,8 @@
 % Вымышленная схема из демонстрационного проекта.
+\tikzset{bbtDemoFlow/.style={}}
+\mode<beamer>{\tikzset{bbtDemoFlow/.style={scale=1.21,transform shape}}}%
 \begin{tikzpicture}[
+  bbtDemoFlow,
   stage/.style={draw=mtuciPurple,fill=mtuciPale,minimum width=61mm,
     minimum height=23mm,line width=1pt,font=\fontsize{22bp}{27bp}\selectfont},
   flow/.style={->,draw=mtuciPurple,line width=1.4pt,>=latex}

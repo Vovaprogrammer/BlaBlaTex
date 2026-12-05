@@ -4,54 +4,135 @@
 \author{\bbtFullName\ifx\bbtGroup\empty\else\ifx\bbtFullName\empty\else\\\fi Группа \bbtGroup\fi}
 \institute{\bbtDepartment}
 \date{\bbtCity, \bbtYear}
+\newcommand\bbtDemoRegistered{8}
+\newcommand\bbtDemoAssigned{9}
+\newcommand\bbtDemoClosed{5}
+\newcommand\bbtDemoIntake{Собрать заявки в одном журнале.}
+\newcommand\bbtDemoAssignment{Назначить ответственного за каждую заявку.}
+\newcommand\bbtDemoHistory{Сохранять время передачи и закрытия заявки.}
+\newcommand\bbtDemoConclusion{Прототип сохраняет историю заявок и показывает, кому они назначены.}
+\newcommand\bbtDemoTableRows[1]{%
+  Регистрация & 8 & \bbtDemoRegistered \\#1%
+  Назначение & 10 & \bbtDemoAssigned \\#1%
+  Закрытие & 6 & \bbtDemoClosed \\#1%
+}
+\newcommand\bbtDemoMetricWidth{.46\linewidth}
+\mode<beamer>{\renewcommand\bbtDemoMetricWidth{.48\linewidth}}
 \begin{frame}[plain]
   \titlepage
 \end{frame}
 
 \begin{frame}[t]{Что нужно изменить}
-  \begin{minipage}{.67\linewidth}
-    \begin{itemize}
-      \item Собрать заявки в одном журнале.
-      \item Назначить ответственного за каждую заявку.
-      \item Сохранять время передачи и закрытия заявки.
-    \end{itemize}
-  \end{minipage}
+  \mode<beamer>{%
+    \begin{columns}[T,onlytextwidth]
+      \begin{column}{.48\linewidth}
+        \begin{block}{Регистрация}
+          \bbtDemoIntake
+        \end{block}
+        \vspace{18bp}
+        \begin{block}{История}
+          \bbtDemoHistory
+        \end{block}
+      \end{column}
+      \begin{column}{.48\linewidth}
+        \begin{block}{Назначение}
+          \bbtDemoAssignment
+        \end{block}
+      \end{column}
+    \end{columns}
+    \vfill
+    \bbtSlideBand{Цель прототипа}{Видеть состояние заявки на всех этапах работы в одном журнале.}
+    \vspace*{41bp}
+  }%
+  \mode<handout>{%
+    \begin{minipage}{.67\linewidth}
+      \begin{itemize}
+        \item \bbtDemoIntake
+        \item \bbtDemoAssignment
+        \item \bbtDemoHistory
+      \end{itemize}
+    \end{minipage}
+  }%
 \end{frame}
 
 \begin{frame}[t]{Как проходит заявка}
   \begin{figure}
+    \mode<beamer>{\vspace{32bp}}%
     \centering
     \input{figures/request-flow.tex}
     \caption{Путь заявки от регистрации до закрытия}
   \end{figure}
+  \mode<beamer>{%
+    \vfill
+    \bbtSlideBand{Что видно в журнале}{Номер заявки, назначенный ответственный и время смены состояния.}
+    \vspace*{41bp}
+  }%
 \end{frame}
 
 \begin{frame}[t]{Проверка прототипа}
-  \begin{table}
-    \fontsize{22bp}{29bp}\selectfont
-    \renewcommand{\arraystretch}{1.3}
-    \begin{tabular}{@{}lrr@{}}
-      \toprule
-      \textbf{Операция} & \textbf{Проверок} & \textbf{Пройдено} \\
-      \midrule
-      Регистрация & 8 & 8 \\
-      Назначение & 10 & 9 \\
-      Закрытие & 6 & 5 \\
-      \bottomrule
-    \end{tabular}
-    \caption{Результаты на синтетических данных}
-  \end{table}
+  \mode<beamer>{%
+    На синтетических данных проверили регистрацию, назначение и закрытие заявок.\par
+    \vspace{15bp}
+    \begin{columns}[T,onlytextwidth]
+      \begin{column}{.64\linewidth}
+        \fontsize{18bp}{23bp}\selectfont
+        \renewcommand{\arraystretch}{1.6}
+        \setlength{\tabcolsep}{10bp}
+        \setlength{\arrayrulewidth}{.35bp}
+        \arrayrulecolor{mtuciRule}
+        \begin{tabular}{p{\dimexpr.46\linewidth-2\tabcolsep\relax}
+          >{\centering\arraybackslash}p{\dimexpr.27\linewidth-2\tabcolsep\relax}
+          >{\centering\arraybackslash}p{\dimexpr.27\linewidth-2\tabcolsep\relax}}
+          \rowcolor{mtuciPurple}
+          \textcolor{white}{\textbf{Операция}} & \textcolor{white}{\textbf{Проверок}} &
+            \textcolor{white}{\textbf{Пройдено}} \\
+          \bbtDemoTableRows{\hline}
+          \rowcolor{mtuciPale}\textbf{Итого} & \textbf{24} & \textbf{22} \\
+        \end{tabular}\par
+      \end{column}
+      \begin{column}{.32\linewidth}
+        \begin{block}{Повторная проверка}
+          Один сценарий назначения и один сценарий закрытия.
+        \end{block}
+      \end{column}
+    \end{columns}
+    \vspace{15bp}
+    {\color{mtuciDark}\fontsize{15bp}{20bp}\selectfont Результаты на синтетических данных.\par}
+  }%
+  \mode<handout>{%
+    \begin{table}
+      \fontsize{22bp}{29bp}\selectfont
+      \renewcommand{\arraystretch}{1.3}
+      \begin{tabular}{@{}lrr@{}}
+        \toprule
+        \textbf{Операция} & \textbf{Проверок} & \textbf{Пройдено} \\
+        \midrule
+        \bbtDemoTableRows{}
+        \bottomrule
+      \end{tabular}
+      \caption{Результаты на синтетических данных}
+    \end{table}
+  }%
 \end{frame}
 
 \begin{frame}[t]{Результаты пробного запуска}
   \begin{columns}[T,onlytextwidth]
-    \begin{column}{.46\linewidth}
+    \begin{column}{\bbtDemoMetricWidth}
       \bbtSlideMetric{24}{синтетические проверки трёх операций}
     \end{column}
-    \begin{column}{.46\linewidth}
+    \begin{column}{\bbtDemoMetricWidth}
       \bbtSlideMetric{22}{проверки прошли с первого запуска}
     \end{column}
   \end{columns}
+  \mode<beamer>{%
+    \begin{tikzpicture}[remember picture,overlay]
+      \draw[mtuciRule,line width=.7bp] ([xshift=469bp,yshift=-130bp]current page.north west)
+        -- ([xshift=469bp,yshift=-319bp]current page.north west);
+    \end{tikzpicture}%
+    \vskip0pt plus1filll
+    \bbtSlideBand{Что проверить перед пилотом}{Как прототип обрабатывает одновременное назначение и повторное закрытие заявки.}
+    \vspace*{76bp}
+  }%
 \end{frame}
 
 \begin{frame}[t]{Что меняется для диспетчера}
@@ -67,12 +148,54 @@
       \end{block}
     \end{column}
   \end{columns}
+  \mode<beamer>{%
+    \vfill
+    \bbtSlideBand{Общий журнал}{Диспетчер видит, где находится заявка и кто отвечает за следующий шаг.}
+    \vspace*{41bp}
+  }%
 \end{frame}
 
+\mode<beamer>{%
+  \begin{frame}[t]{Сколько проверок прошло по каждой операции}
+    {\color{mtuciDark}\fontsize{17bp}{22bp}\selectfont Число пройденных проверок\par}
+    \vspace{9bp}
+    \noindent\resizebox{\linewidth}{!}{\input{figures/request-results.tex}}\par
+    \vspace{12bp}
+    {\color{mtuciPurple}\bfseries На регистрации прошли все запланированные проверки.\par}
+  \end{frame}%
+}
+
 \begin{frame}[t]{Выводы}
-  \begin{block}{Что получилось}
-    Прототип сохраняет историю заявок и показывает, кому они назначены.
-  \end{block}
-  \medskip
-  Следующий шаг — проверить одновременное назначение и повторное закрытие заявки.
+  \mode<beamer>{%
+    \begin{columns}[T,onlytextwidth]
+      \begin{column}{.56\linewidth}
+        \begin{block}{Что получилось}
+          \bbtDemoConclusion
+        \end{block}
+        \vspace{12bp}
+        \begin{block}{Что проверить дальше}
+          Одновременное назначение и повторное закрытие заявки.
+        \end{block}
+      \end{column}
+      \begin{column}{.40\linewidth}
+        {\setlength{\fboxsep}{18bp}%
+          \colorbox{mtuciPale}{\begin{minipage}{\dimexpr\linewidth-2\fboxsep\relax}
+            \raggedright
+            {\color{mtuciPurple}\bbtSlideHeavy\fontsize{58bp}{66bp}\selectfont 22 из 24\par}
+            \vspace{8bp}
+            проверки прошли с первого запуска\par
+          \end{minipage}}}%
+      \end{column}
+    \end{columns}
+    \vfill
+    \bbtSlideBand{Вывод}{Перед пилотом нужно подтвердить работу сценариев назначения и закрытия.}
+    \vspace*{34bp}
+  }%
+  \mode<handout>{%
+    \begin{block}{Что получилось}
+      \bbtDemoConclusion
+    \end{block}
+    \medskip
+    Следующий шаг — проверить одновременное назначение и повторное закрытие заявки.
+  }%
 \end{frame}

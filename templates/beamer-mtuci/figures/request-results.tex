@@ -1,0 +1,19 @@
+% Сравнение числа пройденных проверок по данным демонстрационной таблицы.
+\begin{tikzpicture}[x=1bp,y=20bp,font=\fontsize{15bp}{19bp}\selectfont]
+  \foreach \tick in {2,4,6,8,10} {
+    \draw[mtuciRule,line width=.55bp] (34,\tick) -- (882,\tick);
+    \node[anchor=east,text=mtuciDark] at (26,\tick) {\tick};
+  }
+  \draw[mtuciPurple,line width=.7bp] (34,0) -- (882,0);
+  \node[anchor=east,text=mtuciDark] at (26,0) {0};
+  \foreach \position/\operation/\passed in {
+    167/Регистрация/\bbtDemoRegistered,
+    455/Назначение/\bbtDemoAssigned,
+    743/Закрытие/\bbtDemoClosed
+  } {
+    \fill[mtuciPurple] ({\position-55},0) rectangle ({\position+55},\passed);
+    \node[anchor=south,text=mtuciDark,font=\bfseries\fontsize{20bp}{24bp}\selectfont]
+      at (\position,\passed) {\passed};
+    \node[anchor=north,text=mtuciDark] at (\position,-.26) {\operation};
+  }
+\end{tikzpicture}
