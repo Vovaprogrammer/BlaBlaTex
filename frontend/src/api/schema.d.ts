@@ -287,6 +287,78 @@ export interface paths {
         patch: operations["update_project_api_v1_projects__pid__patch"];
         trace?: never;
     };
+    "/api/v1/projects/{pid}/vkr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr
+         * @description Титул и черновик задания ВКР.
+         */
+        get: operations["get_vkr_api_v1_projects__pid__vkr_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Vkr
+         * @description Сохраняет переданные поля титула и задания ВКР.
+         */
+        patch: operations["update_vkr_api_v1_projects__pid__vkr_patch"];
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/scans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Vkr Scans
+         * @description Загруженные подписанные сканы ВКР. Только с сайта.
+         */
+        get: operations["list_vkr_scans_api_v1_projects__pid__vkr_scans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/scans/{slot}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Vkr Scan
+         * @description Отдаёт подписанный скан файлом. Только с сайта.
+         */
+        get: operations["download_vkr_scan_api_v1_projects__pid__vkr_scans__slot__get"];
+        /**
+         * Put Vkr Scan
+         * @description Загружает или заменяет скан на выбранной позиции. Только с сайта.
+         */
+        put: operations["put_vkr_scan_api_v1_projects__pid__vkr_scans__slot__put"];
+        post?: never;
+        /**
+         * Delete Vkr Scan
+         * @description Удаляет скан с выбранной позиции. Только с сайта.
+         */
+        delete: operations["delete_vkr_scan_api_v1_projects__pid__vkr_scans__slot__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{pid}/template-guide": {
         parameters: {
             query?: never;
@@ -1863,6 +1935,8 @@ export interface components {
             fields: {
                 [key: string]: string | number;
             };
+            /** @description Данные титула и задания для шаблона ВКР */
+            vkr?: components["schemas"]["VkrData"] | null;
         };
         /**
          * ProjectEvent
@@ -2570,6 +2644,115 @@ export interface components {
         ValidationErrorResponse: {
             error: components["schemas"]["ValidationErrorBody"];
         };
+        /** VkrAssignment */
+        VkrAssignment: {
+            /** Approved On */
+            approved_on?: string | null;
+            /** Order Number */
+            order_number?: string | null;
+            /** Order Date */
+            order_date?: string | null;
+            /** Initial Data */
+            initial_data?: string | null;
+            /** Rows */
+            rows?: components["schemas"]["VkrAssignmentRow"][];
+            /** Construction */
+            construction?: string | null;
+            /** Safety And Environment */
+            safety_and_environment?: string | null;
+            /** Economic Justification */
+            economic_justification?: string | null;
+            /** Graphic Materials */
+            graphic_materials?: string | null;
+            /** Issued On */
+            issued_on?: string | null;
+            /** Due On */
+            due_on?: string | null;
+            /** Supervisor Workload */
+            supervisor_workload?: ("staff" | "hourly") | null;
+        };
+        /** VkrAssignmentRow */
+        VkrAssignmentRow: {
+            /** Question */
+            question?: string | null;
+            /** Volume Percent */
+            volume_percent?: number | null;
+            /** Due Date */
+            due_date?: string | null;
+        };
+        /** VkrConsultant */
+        VkrConsultant: {
+            /** Full Name */
+            full_name?: string | null;
+            /** Section */
+            section?: string | null;
+        };
+        /** VkrData */
+        VkrData: {
+            title?: components["schemas"]["VkrTitle"];
+            assignment?: components["schemas"]["VkrAssignment"];
+        };
+        /**
+         * VkrDataPatch
+         * @description В переданном разделе меняются только переданные поля; null очищает раздел.
+         */
+        VkrDataPatch: {
+            title?: components["schemas"]["VkrTitle"] | null;
+            assignment?: components["schemas"]["VkrAssignment"] | null;
+        };
+        /** VkrScanList */
+        VkrScanList: {
+            /** Items */
+            items: components["schemas"]["VkrScanOut"][];
+        };
+        /** VkrScanOut */
+        VkrScanOut: {
+            /**
+             * Slot
+             * @enum {string}
+             */
+            slot: "title" | "assignment" | "supervisor_review" | "review";
+            /** Filename */
+            filename: string;
+            /**
+             * Mime
+             * @enum {string}
+             */
+            mime: "application/pdf" | "image/png" | "image/jpeg";
+            /**
+             * Size
+             * @description Размер скана в байтах
+             */
+            size: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** VkrTitle */
+        VkrTitle: {
+            /** Topic */
+            topic?: string | null;
+            /** Direction */
+            direction?: string | null;
+            /** Profile */
+            profile?: string | null;
+            /** Department */
+            department?: string | null;
+            /** Work Form */
+            work_form?: string | null;
+            /** Supervisor */
+            supervisor?: string | null;
+            /** Reviewer */
+            reviewer?: string | null;
+            /** Department Head */
+            department_head?: string | null;
+            /** Admitted On */
+            admitted_on?: string | null;
+            /** Consultants */
+            consultants?: components["schemas"]["VkrConsultant"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -3272,6 +3455,288 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ProjectOut"];
                 };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Проект занят: работает ИИ */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectLockedResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_api_v1_projects__pid__vkr_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrData"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_vkr_api_v1_projects__pid__vkr_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrDataPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrData"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Проект занят: работает ИИ */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectLockedResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_vkr_scans_api_v1_projects__pid__vkr_scans_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrScanList"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    download_vkr_scan_api_v1_projects__pid__vkr_scans__slot__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: "title" | "assignment" | "supervisor_review" | "review";
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Подписанный скан */
+            200: {
+                headers: {
+                    /** @description attachment с именем файла */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                    "image/png": string;
+                    "image/jpeg": string;
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    put_vkr_scan_api_v1_projects__pid__vkr_scans__slot__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: "title" | "assignment" | "supervisor_review" | "review";
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrScanOut"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Проект занят: работает ИИ */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectLockedResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_vkr_scan_api_v1_projects__pid__vkr_scans__slot__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: "title" | "assignment" | "supervisor_review" | "review";
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Неверные данные запроса */
             422: {

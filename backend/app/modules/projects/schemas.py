@@ -11,6 +11,7 @@ from app.core.errors import ErrorCode
 from app.core.events import Author
 from app.core.text import NoNul, reject_nul
 from app.modules.projects.paths import MAX_PATH_LENGTH, InvalidPathError, validate_path
+from app.modules.projects.vkr_schemas import VkrData
 
 ProjectKind = Literal["lab", "vkr", "article", "slides"]
 # LuaLaTeX компилятор пока не собирает — причина в architecture.md, раздел 6.
@@ -74,6 +75,7 @@ class ProjectCreate(BaseModel):
     title: ProjectTitle
     template_slug: Annotated[str, Field(min_length=1, max_length=TEMPLATE_SLUG_MAX_LENGTH), NoNul]
     fields: FieldValues
+    vkr: VkrData | None = Field(default=None, description="Данные титула и задания для шаблона ВКР")
 
 
 class ProjectUpdate(BaseModel):
