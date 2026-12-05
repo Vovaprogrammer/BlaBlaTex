@@ -16,6 +16,7 @@ from app.modules.templates.naming import safe_filename
 
 FRONT_MATTER = "vkr/frontmatter.tex"
 OPTIONS = "_bbt/vkr/options.tex"
+OPTIONS_MARKER = "BBT-VKR-ELECTRONIC"
 _SCAN_DIR = "_bbt/vkr"
 _DEFENSE_MAIN = {"slides": SLIDES_PATH, "handout": HANDOUT_PATH}
 _PDF_PREFIX = {"electronic": "Электронная копия", "slides": "Презентация", "handout": "Раздатка"}
@@ -61,7 +62,7 @@ def pdf_name(name: str, document: BuildDocument) -> str:
 
 async def electronic_files(
     session: AsyncSession, storage: Storage, project: Project, files: list[File]
-) -> list[tuple[str, bytes]]:
+) -> tuple[list[tuple[str, bytes]], list[bytes]]:
     if not any(file.path == FRONT_MATTER and file.kind == "text" for file in files):
         raise ElectronicBuildError("Шаблон записки не поддерживает электронную копию со сканами.")
     if any(
@@ -74,13 +75,19 @@ async def electronic_files(
         raise ElectronicBuildError("Подписанный скан не найден. Загрузите его ещё раз.") from error
 
     extra: list[tuple[str, bytes]] = []
-    options = []
+    options = [rf"\typeout{{{OPTIONS_MARKER}}}" + "\n"]
+    markers = [OPTIONS_MARKER.encode()]
     for scan in sources:
         path = f"{_SCAN_DIR}/{scan.slot}.{_EXTENSIONS[scan.mime]}"
         extra.append((path, scan.content))
         include = (
             "bbtVkrIncludePdfScan" if scan.mime == "application/pdf" else "bbtVkrIncludeImageScan"
         )
-        options.append(rf"\def\{_MACROS[scan.slot]}{{\{include}{{{path}}}}}" + "\n")
+        marker = f"BBT-VKR-SCAN-{scan.slot}"
+        # Отметка подтверждает в логе, что шаблон раскрыл макрос этой позиции.
+        markers.append(marker.encode())
+        options.append(
+            rf"\def\{_MACROS[scan.slot]}{{\typeout{{{marker}}}\{include}{{{path}}}}}" + "\n"
+        )
     extra.append((OPTIONS, "".join(options).encode()))
-    return extra
+    return extra, markers
