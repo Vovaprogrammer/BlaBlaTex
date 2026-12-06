@@ -2622,6 +2622,287 @@
         }
       }
     },
+    "/api/v1/projects/{pid}/vkr/outline": {
+      "get": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Get Vkr Outline",
+        "description": "Оглавление и контекст текущих сохранённых исходников, в том числе до первой сборки.",
+        "operationId": "get_vkr_outline_api_v1_projects__pid__vkr_outline_get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrOutline"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/outline/{section_id}/page": {
+      "get": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Get Vkr Page",
+        "description": "Первая физическая страница раздела в выбранном PDF пояснительной записки.",
+        "operationId": "get_vkr_page_api_v1_projects__pid__vkr_outline__section_id__page_get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "section_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "title": "Section Id"
+            }
+          },
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "build_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Build Id"
+            }
+          },
+          {
+            "name": "source_revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "title": "Source Revision"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/search": {
+      "get": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Search Vkr Sources",
+        "description": "Подстрока в исходниках карты с диапазонами глав и подразделов.",
+        "operationId": "search_vkr_sources_api_v1_projects__pid__vkr_search_get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Q"
+            }
+          },
+          {
+            "name": "max_results",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Max Results"
+            }
+          },
+          {
+            "name": "section_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Section Id"
+            }
+          },
+          {
+            "name": "source_revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Revision"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrSearchOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/changesets/{cid}/diff": {
       "get": {
         "tags": [
@@ -4795,6 +5076,32 @@
         ],
         "title": "BuildStartedEvent"
       },
+      "Caption": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "figure",
+              "table"
+            ],
+            "title": "Kind"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceRange"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "text",
+          "source"
+        ],
+        "title": "Caption"
+      },
       "ChangesetDiff": {
         "properties": {
           "changeset": {
@@ -5784,6 +6091,30 @@
         ],
         "title": "HealthResponse"
       },
+      "Introduction": {
+        "properties": {
+          "goal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal"
+          },
+          "tasks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tasks"
+          }
+        },
+        "type": "object",
+        "title": "Introduction"
+      },
       "JsonValue": {},
       "LlmKeyOut": {
         "properties": {
@@ -6139,6 +6470,68 @@
           "to"
         ],
         "title": "MoveRequest"
+      },
+      "OutlineSection": {
+        "properties": {
+          "section_id": {
+            "type": "string",
+            "title": "Section Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "chapter",
+              "section",
+              "subsection",
+              "subsubsection"
+            ],
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "heading": {
+            "$ref": "#/components/schemas/SourceRange"
+          },
+          "ranges": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRange"
+            },
+            "type": "array",
+            "title": "Ranges"
+          },
+          "captions": {
+            "items": {
+              "$ref": "#/components/schemas/Caption"
+            },
+            "type": "array",
+            "title": "Captions"
+          },
+          "opening_sentences": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Opening Sentences"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/OutlineSection"
+            },
+            "type": "array",
+            "title": "Children"
+          }
+        },
+        "type": "object",
+        "required": [
+          "section_id",
+          "kind",
+          "title",
+          "heading",
+          "ranges"
+        ],
+        "title": "OutlineSection"
       },
       "PlanOut": {
         "properties": {
@@ -7292,6 +7685,56 @@
         ],
         "title": "RunUsage"
       },
+      "SearchLocation": {
+        "properties": {
+          "chapter_id": {
+            "type": "string",
+            "title": "Chapter Id"
+          },
+          "section_id": {
+            "type": "string",
+            "title": "Section Id"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceRange"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chapter_id",
+          "section_id",
+          "source"
+        ],
+        "title": "SearchLocation"
+      },
+      "SourceRange": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "start_line": {
+            "type": "integer",
+            "title": "Start Line"
+          },
+          "end_line": {
+            "type": "integer",
+            "title": "End Line"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "start_line",
+          "end_line",
+          "version"
+        ],
+        "title": "SourceRange"
+      },
       "SyncTexBox": {
         "properties": {
           "page": {
@@ -8176,6 +8619,80 @@
         "title": "VkrDataPatch",
         "description": "В переданном разделе меняются только переданные поля; null очищает раздел."
       },
+      "VkrOutline": {
+        "properties": {
+          "source_revision": {
+            "type": "string",
+            "title": "Source Revision"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/OutlineSection"
+            },
+            "type": "array",
+            "title": "Sections"
+          },
+          "introduction": {
+            "$ref": "#/components/schemas/Introduction"
+          },
+          "incomplete": {
+            "type": "boolean",
+            "title": "Incomplete",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_revision",
+          "sections",
+          "introduction"
+        ],
+        "title": "VkrOutline"
+      },
+      "VkrPage": {
+        "properties": {
+          "build_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Build Id"
+          },
+          "document": {
+            "type": "string",
+            "enum": [
+              "main",
+              "electronic"
+            ],
+            "title": "Document"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "mapped",
+              "stale",
+              "unavailable"
+            ],
+            "title": "Status"
+          },
+          "first_page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Page"
+          }
+        },
+        "type": "object",
+        "required": [
+          "build_id",
+          "document",
+          "status"
+        ],
+        "title": "VkrPage"
+      },
       "VkrScanList": {
         "properties": {
           "items": {
@@ -8237,6 +8754,58 @@
           "updated_at"
         ],
         "title": "VkrScanOut"
+      },
+      "VkrSearchHit": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "line": {
+            "type": "integer",
+            "title": "Line"
+          },
+          "snippet": {
+            "type": "string",
+            "title": "Snippet"
+          },
+          "locations": {
+            "items": {
+              "$ref": "#/components/schemas/SearchLocation"
+            },
+            "type": "array",
+            "title": "Locations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "line",
+          "snippet",
+          "locations"
+        ],
+        "title": "VkrSearchHit"
+      },
+      "VkrSearchOut": {
+        "properties": {
+          "source_revision": {
+            "type": "string",
+            "title": "Source Revision"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VkrSearchHit"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_revision",
+          "items"
+        ],
+        "title": "VkrSearchOut"
       },
       "VkrTitle": {
         "properties": {

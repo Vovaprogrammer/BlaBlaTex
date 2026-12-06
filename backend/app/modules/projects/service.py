@@ -61,6 +61,7 @@ from app.modules.projects.history import segments as changeset_segments
 from app.modules.projects.models import Changeset, File, FileRevision, Project, VkrScan
 from app.modules.projects.paths import (
     BINARY_FILE_TYPES,
+    DEFENSE_PATHS,
     MATERIALS_DIR,
     MAX_PATH_LENGTH,
     TEXT_FILE_EXTENSIONS,
@@ -619,6 +620,44 @@ async def list_build_files(session: AsyncSession, project_id: uuid.UUID) -> list
         .order_by(File.path)
     )
     return list(result)
+
+
+@dataclass(frozen=True)
+class OutlineSourceRef:
+    version: int
+    size: int
+    sha256: str
+
+
+async def list_outline_source_refs(
+    session: AsyncSession, project: Project
+) -> dict[str, OutlineSourceRef]:
+    """Отпечатки исходников записки без передачи текстов из базы."""
+    digest = func.encode(func.sha256(func.convert_to(File.content, "UTF8")), "hex")
+    rows = await session.execute(
+        select(File.path, File.version, File.size, digest).where(
+            File.project_id == project.id,
+            File.kind == "text",
+            File.role == "source",
+            File.content.is_not(None),
+            File.path.not_in(DEFENSE_PATHS),
+            or_(File.path == project.main_file, func.lower(File.path).endswith(".tex")),
+        )
+    )
+    return {path: OutlineSourceRef(version, size, sha) for path, version, size, sha in rows}
+
+
+async def read_outline_sources(
+    session: AsyncSession, project_id: uuid.UUID, versions: Mapping[str, int]
+) -> list[tuple[str, str, int]]:
+    """Тексты найденных подключений только в версиях снимка отпечатков."""
+    rows = await session.execute(
+        select(File.path, File.content, File.version).where(
+            File.project_id == project_id,
+            tuple_(File.path, File.version).in_(list(versions.items())),
+        )
+    )
+    return [(path, content, version) for path, content, version in rows if content is not None]
 
 
 async def list_snapshot_files(

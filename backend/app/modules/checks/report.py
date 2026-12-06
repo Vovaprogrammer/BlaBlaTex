@@ -17,7 +17,7 @@ lstlisting и verbatim код остаётся как есть. Report.plain —
 import re
 import unicodedata
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -35,6 +35,8 @@ type LineRange = tuple[int, int]
 _CODE_ENVS = ("bbtcode", "lstlisting", "verbatim", "verbatim*")
 _BEGIN_CODE = re.compile(r"\\begin\s*\{(bbtcode|lstlisting|verbatim\*?)\}")
 _INCLUDE = re.compile(r"\\(?:input|include)\s*\{([^{}]*)\}")
+_BARE_INPUT = re.compile(r'\s*(?:"([^"\r\n]+)"|([^\\{}"%\s]+))')
+_LINE_COMMAND = re.compile(r"\\(?:[A-Za-z@]+\*?|.)|%")
 # Команда (\имя и звёздочка), командный символ (\%, \\), $ или $$, а ещё { } ~ & —
 # всё это не текст.
 _TOKEN = re.compile(r"\\(?:([A-Za-z@]+)(\*?)|(.))|(\$\$?)|([{}~&])", re.S)
@@ -46,6 +48,10 @@ _WHITESPACE = re.compile(r"\s+")
 # Дальше этого аргумент не ищется: незакрытая скобка не должна заставлять читать весь отчёт
 # на каждой команде.
 _MAX_ARGUMENT = 20_000
+# Повторные подключения могут развернуть небольшой черновик в очень большой текст.
+_MAX_OUTLINE_CHARS = 4_000_000
+MAX_OUTLINE_DEPTH = 64
+_MAX_OUTLINE_SEGMENTS = 16_000
 
 _FLOATS = {"figure", "figure*", "table", "table*", "longtable"}
 _FIGURES = {"figure", "figure*"}
@@ -257,6 +263,7 @@ class Report:
     plain: str
     files: list[str]
     body: Span
+    incomplete: bool
     appendix: int | None
     code: list[Span]
     elements: list[Element]
@@ -270,6 +277,7 @@ class Report:
     envs: list[Env]
     math: list[Span]
     bibliography: list[Span]
+    outline_inputs: list[Span]
     commands: list[Command]
     # Позиции сразу после \end{equation}, \end{equation*} и \]: там ищется «где».
     formula_ends: list[int]
@@ -285,6 +293,32 @@ class Report:
         segment = self._segments[max(0, bisect_right(self._starts, position) - 1)]
         offset = segment.offset + position - segment.start
         return segment.file, bisect_right(self._files[segment.file].line_starts, offset)
+
+    def source_ranges(self, span: Span) -> list[tuple[str, int, int]]:
+        """Участки исходников в порядке документа, со строками от 1 включительно."""
+        ranges: list[tuple[str, int, int]] = []
+        first_segment = max(0, bisect_right(self._starts, span.start) - 1)
+        for index in range(first_segment, len(self._segments)):
+            segment = self._segments[index]
+            if segment.start >= span.end:
+                break
+            end = self._starts[index + 1] if index + 1 < len(self._starts) else len(self.source)
+            start, end = max(segment.start, span.start), min(end, span.end)
+            if start >= end:
+                continue
+            lines = self._files[segment.file].line_starts
+            first = bisect_right(lines, segment.offset + start - segment.start)
+            last = bisect_right(lines, segment.offset + end - 1 - segment.start)
+            if (
+                ranges
+                and ranges[-1][0] == segment.file
+                and first in (ranges[-1][2], ranges[-1][2] + 1)
+            ):
+                old_path, old_first, old_last = ranges[-1]
+                ranges[-1] = (old_path, old_first, max(last, old_last))
+            else:
+                ranges.append((segment.file, first, last))
+        return ranges
 
     def earlier_file(self, file: str, end_line: int, line: int) -> str | None:
         """Другой файл со строкой line, который читается ближе всего перед строкой end_line
@@ -336,9 +370,9 @@ class Report:
         return prepared.code if prepared is not None else None
 
 
-def read_report(main: str, texts: Mapping[str, str]) -> Report:
-    """Отчёт с главным файлом main; texts — текстовые файлы проекта, путь → содержимое."""
-    return _Reader(texts).read(main)
+def read_report(main: str, texts: Mapping[str, str], *, outline: bool = False) -> Report:
+    """Отчёт с главным файлом main; outline включает главы ВКР и предел разворачивания."""
+    return _Reader(texts, outline=outline).read(main)
 
 
 def strip_comments(text: str) -> str:
@@ -346,10 +380,11 @@ def strip_comments(text: str) -> str:
     return _prepare(text).code
 
 
-def include_target(argument: str) -> str | None:
+def include_target(argument: str, *, casefold_extension: bool = False) -> str | None:
     """Путь файла из \\input{…}: от корня проекта, .tex дописывается; путь не по 9.8 — None."""
     name = unicodedata.normalize("NFC", argument.strip()).removeprefix("./")
-    if not name.endswith(".tex"):
+    extension = name.lower() if casefold_extension else name
+    if not extension.endswith(".tex"):
         name += ".tex"
     try:
         return validate_path(name)
@@ -468,7 +503,7 @@ def key_values(text: str) -> dict[str, tuple[int, int]]:
     return result
 
 
-def _prepare(text: str) -> _Prepared:
+def _prepare(text: str, *, outline: bool = False) -> _Prepared:
     """Файл без комментариев, с кусками кода окружений; строк столько же, сколько в text."""
     pieces: list[str] = []
     spans: list[tuple[int, int]] = []
@@ -489,8 +524,11 @@ def _prepare(text: str) -> _Prepared:
             offset += close
             line = line[close:]
             env = None
-        clean = uncomment(line)
-        match = _BEGIN_CODE.search(clean)
+        if outline:
+            clean, match = _outline_line(line)
+        else:
+            clean = uncomment(line)
+            match = _BEGIN_CODE.search(clean)
         if match is not None:
             close = clean.find(f"\\end{{{match[1]}}}", match.end())
             if close != -1:
@@ -506,6 +544,85 @@ def _prepare(text: str) -> _Prepared:
     code = "".join(pieces)
     line_starts = [0, *(match.end() for match in re.finditer("\n", code))]
     return _Prepared(code, spans, line_starts)
+
+
+def _inline_code_end(source: str, name: str, end: int) -> int:
+    """Конец однострочного литерала verb или lstinline, либо конец команды."""
+    position = end
+    if name == "lstinline":
+        options = optional(source, position)
+        if options is not None:
+            position = options.end + 1
+    if position >= len(source):
+        return end
+    delimiter = source[position]
+    closing = "}" if name == "lstinline" and delimiter == "{" else delimiter
+    close = source.find(closing, position + 1)
+    newline = source.find("\n", position + 1)
+    if close == -1 or (newline != -1 and newline < close):
+        return end
+    return close + 1
+
+
+def _outline_line(line: str) -> tuple[str, re.Match[str] | None]:
+    """Отмечает комментарий и начало листинга с учётом литералов в той же строке."""
+    skip_until = 0
+    code = None
+    for token in _LINE_COMMAND.finditer(line):
+        start = token.start()
+        if start < skip_until:
+            continue
+        command = token[0]
+        if command == "%":
+            return line[:start], code
+        if command in (r"\verb", r"\verb*", r"\lstinline"):
+            skip_until = _inline_code_end(line, command[1:].rstrip("*"), token.end())
+        elif code is None and (opening := _BEGIN_CODE.match(line, start)) is not None:
+            code = opening
+            close = rf"\end{{{opening[1]}}}"
+            end = line.find(close, opening.end())
+            if end == -1:
+                return line, code
+            skip_until = end + len(close)
+    return line, code
+
+
+def _outline_includes(prepared: _Prepared) -> Iterator[tuple[str, Span]]:
+    """Подключения вне литералов и листингов, с учётом экранированных команд."""
+    literal_end = 0
+    code_index = 0
+    for token in _TOKEN.finditer(prepared.code):
+        start = token.start()
+        if start < literal_end:
+            continue
+        while code_index < len(prepared.spans) and prepared.spans[code_index][1] <= start:
+            code_index += 1
+        if code_index < len(prepared.spans) and prepared.spans[code_index][0] <= start:
+            continue
+        name = token[1]
+        if name in ("verb", "lstinline"):
+            literal_end = _inline_code_end(prepared.code, name, token.end())
+        elif name in ("input", "include"):
+            match = _INCLUDE.match(prepared.code, start)
+            if match is not None:
+                literal_end = match.end()
+                yield match[1], Span(start, literal_end)
+            elif name == "input" and not token[2]:
+                bare = _BARE_INPUT.match(prepared.code, token.end())
+                if bare is not None:
+                    literal_end = bare.end()
+                    yield bare[1] or bare[2], Span(start, literal_end)
+
+
+def outline_include_targets(text: str) -> list[str]:
+    """Доступные пути прямых подключений для загрузки исходников карты."""
+    prepared = _prepare(text, outline=True)
+    return [
+        target
+        for argument, _ in _outline_includes(prepared)
+        if (target := include_target(argument, casefold_extension=True)) is not None
+        and target != META_FILE
+    ]
 
 
 @dataclass
@@ -527,47 +644,77 @@ class _Open:
 
 
 class _Reader:
-    def __init__(self, texts: Mapping[str, str]) -> None:
+    def __init__(self, texts: Mapping[str, str], *, outline: bool) -> None:
         self.texts = texts
+        self.outline = outline
+        self.incomplete = False
+        self.truncated = False
         self.files: dict[str, _Prepared] = {}
         self.order: list[str] = []
         self.pieces: list[str] = []
         self.segments: list[_Segment] = []
         self.code: list[Span] = []
+        self.outline_inputs: list[Span] = []
         self.length = 0
 
     def read(self, main: str) -> Report:
         if main in self.texts:
             self._visit(main, (main,))
+        elif self.outline:
+            self.incomplete = True
         source = "".join(self.pieces)
         if not self.segments:
             self.segments.append(_Segment(0, main, 0))
             self.files.setdefault(main, _prepare(""))
-        return _Scanner(source, self.code).scan(self, main)
+        return _Scanner(source, self.code, outline=self.outline).scan(self, main)
 
     def _visit(self, path: str, stack: tuple[str, ...]) -> None:
+        if self.outline and len(stack) > MAX_OUTLINE_DEPTH:
+            self.incomplete = True
+            return
         prepared = self.files.get(path)
         if prepared is None:
-            prepared = self.files[path] = _prepare(self.texts[path])
+            prepared = self.files[path] = _prepare(self.texts[path], outline=self.outline)
         if path not in self.order:
             self.order.append(path)
         cursor = 0
-        for match in _INCLUDE.finditer(prepared.code):
-            if _inside(prepared.spans, match.start()):
-                continue
-            target = include_target(match[1])
+        includes = (
+            _outline_includes(prepared)
+            if self.outline
+            else (
+                (match[1], Span(*match.span()))
+                for match in _INCLUDE.finditer(prepared.code)
+                if not _inside(prepared.spans, match.start())
+            )
+        )
+        for argument, include in includes:
+            target = include_target(argument, casefold_extension=self.outline)
             # meta.tex как текст не проверяется: по нему смотрит только title-empty.
-            if target is None or target == META_FILE or target not in self.texts:
+            if target == META_FILE:
                 continue
-            if target in stack:
+            if target is None or target not in self.texts or target in stack:
+                self.incomplete |= self.outline
                 continue
-            self._emit(path, prepared, cursor, match.end())
+            piece_start = self.length
+            self._emit(path, prepared, cursor, include.end)
+            if self.truncated:
+                return
+            if self.outline:
+                self.outline_inputs.append(Span(piece_start + include.start - cursor, self.length))
             self._visit(target, (*stack, target))
-            cursor = match.end()
+            if self.truncated:
+                return
+            cursor = include.end
         self._emit(path, prepared, cursor, len(prepared.code))
 
     def _emit(self, path: str, prepared: _Prepared, start: int, end: int) -> None:
         if start >= end:
+            return
+        if self.outline and (
+            self.length + end - start > _MAX_OUTLINE_CHARS
+            or len(self.segments) == _MAX_OUTLINE_SEGMENTS
+        ):
+            self.incomplete = self.truncated = True
             return
         self.segments.append(_Segment(self.length, path, start))
         for first, last in prepared.spans:
@@ -589,8 +736,9 @@ def _inside(spans: list[tuple[int, int]], position: int) -> bool:
 class _Scanner:
     """Один проход по source: команды, окружения, аргументы и то, что не текст."""
 
-    def __init__(self, source: str, code: list[Span]) -> None:
+    def __init__(self, source: str, code: list[Span], *, outline: bool) -> None:
         self.source = source
+        self.outline = outline
         self.code_spans = sorted(code, key=lambda span: span.start)
         self.code_starts = [span.start for span in self.code_spans]
         self.hidden: list[tuple[int, int]] = [(span.start, span.end) for span in self.code_spans]
@@ -631,11 +779,14 @@ class _Scanner:
         body = Span(self.body_start, self.body_end if self.body_end is not None else len(source))
         self.hide(0, body.start)
         self.hide(body.end, len(source))
+        for span in reader.outline_inputs:
+            self.hide(span.start, span.end)
         return Report(
             source=source,
             plain=self._plain(),
             files=reader.order or [main],
             body=body,
+            incomplete=reader.incomplete,
             appendix=self.appendix,
             code=self.code_spans,
             elements=sorted(self.elements, key=lambda element: element.start),
@@ -649,6 +800,7 @@ class _Scanner:
             envs=self.envs,
             math=self.math,
             bibliography=self.bibliography,
+            outline_inputs=reader.outline_inputs,
             commands=self.commands,
             formula_ends=self.formula_ends,
             escapes=self.escapes,
@@ -731,7 +883,7 @@ class _Scanner:
         argument = group(source, after)
         self.commands.append(Command(name, start, end, argument))
         masked = _NOT_TEXT_ARGS.get(name, ())
-        handler = _HANDLED.get(name)
+        handler = (1, _heading) if self.outline and name == "chapter" else _HANDLED.get(name)
         count = max(1 + max(masked, default=-1), handler[0] if handler else 0)
         arguments = self._arguments(after, count) if count else []
         for index in masked:
@@ -752,22 +904,10 @@ class _Scanner:
         return arguments
 
     def _inline_code(self, name: str, start: int, end: int) -> int:
-        """\\verb|код|, \\lstinline|код|, \\lstinline[ключи]{код}: код в строке — не текст."""
-        position = end
-        if name == "lstinline":
-            options = optional(self.source, position)
-            if options is not None:
-                position = options.end + 1
-        if position >= len(self.source):
-            return end
-        delimiter = self.source[position]
-        closing = "}" if name == "lstinline" and delimiter == "{" else delimiter
-        close = self.source.find(closing, position + 1)
-        newline = self.source.find("\n", position + 1)
-        if close == -1 or (newline != -1 and newline < close):
-            return end
-        self.hide(start, close + 1)
-        return close + 1
+        close = _inline_code_end(self.source, name, end)
+        if close > end:
+            self.hide(start, close)
+        return close
 
     def _begin(self, start: int, position: int) -> int:
         name_span = group(self.source, position)

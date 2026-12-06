@@ -11,6 +11,32 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && fc-cache -f
 
+# Biber из TeX Live распаковывает исполняемые файлы в /tmp, где в сервисе действует noexec.
+# Устанавливаем Perl-версию 2.21, совместимую с biblatex 3.21 из TeX Live 2025.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       libautovivification-perl libbusiness-isbn-perl libbusiness-ismn-perl libbusiness-issn-perl \
+       libclass-accessor-perl libconfig-autoconf-perl libdata-compare-perl libdata-dump-perl \
+       libdata-uniqid-perl libdatetime-calendar-julian-perl libdatetime-format-builder-perl \
+       libencode-eucjpascii-perl libencode-hanextra-perl libencode-jis2k-perl \
+       libextutils-libbuilder-perl libfile-slurper-perl libio-string-perl libipc-run3-perl \
+       liblingua-translit-perl liblist-allutils-perl liblist-moreutils-perl liblog-log4perl-perl \
+       liblwp-protocol-https-perl libmodule-build-perl libmozilla-ca-perl libparse-recdescent-perl \
+       libperlio-utf8-strict-perl libregexp-common-perl libsort-key-perl libtext-bibtex-perl \
+       libtext-csv-perl libtext-csv-xs-perl libtext-roman-perl libunicode-linebreak-perl \
+       libxml-libxml-simple-perl libxml-libxslt-perl libxml-writer-perl \
+    && texlive_biber="$(command -v biber)" \
+    && curl -fsSL https://codeload.github.com/plk/biber/tar.gz/e643b3c -o /tmp/biber.tar.gz \
+    && echo '2d9e006b6a720bd016c4c6cff9794ca6f1291006c9a49ff5eacd865fb9855c41  /tmp/biber.tar.gz' | sha256sum -c - \
+    && tar -xzf /tmp/biber.tar.gz -C /tmp \
+    && cd /tmp/biber-e643b3c \
+    && perl Build.PL \
+    && ./Build \
+    && ./Build install \
+    && ln -sf /usr/local/bin/biber "$texlive_biber" \
+    && biber --version \
+    && rm -rf /tmp/biber.tar.gz /tmp/biber-e643b3c /var/lib/apt/lists/*
+
 # В базовом образе не собран xelatex.fmt (форматы pdflatex и lualatex есть).
 # Без него XeLaTeX пытается собрать формат при каждом запуске и не может: корень только для чтения.
 RUN fmtutil-sys --byengine xetex > /dev/null
@@ -61,7 +87,7 @@ ENV TEXINPUTS=.:/opt/blablatex/tex//: \
 # (architecture.md 6). Поднимайте при любом изменении, от которого может поменяться PDF:
 # базовый образ, шрифты, команда latexmk в app/runner.py. Иначе бэкенд выдаст из кэша PDF,
 # собранный старым окружением. Задана в самом конце — смена не пересобирает слои выше.
-ENV COMPILER_VERSION=2025.1
+ENV COMPILER_VERSION=2025.2
 
 USER compiler
 # Отсюда check-template видит шаблоны по путям templates/<slug>: compose монтирует их в /srv/templates.

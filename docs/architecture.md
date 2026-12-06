@@ -148,7 +148,7 @@ material_text  file_id (pk), status (pending|ready|failed), text, method, pages,
 builds         id, project_id, document (main|electronic|slides|handout),
                status (queued|running|ok|error|timeout),
                engine (xelatex|pdflatex), inputs_hash, pdf_sha256, log_sha256, synctex_sha256,
-               errors jsonb, pages, duration_ms, pdf_name, started_at, created_at
+               vkr_source_revision, errors jsonb, pages, duration_ms, pdf_name, started_at, created_at
 chat_messages  id, project_id, run_id, role (user|assistant|system), parts jsonb, seq, created_at
 agent_runs     id, project_id, user_id, kind (chat|plan|report),
                status (queued|running|done|failed|cancelled), model, tokens_in, tokens_out,
@@ -160,6 +160,8 @@ report_plans   project_id (pk), plan jsonb, status (draft|confirmed), created_at
 Хранилище спрятано за интерфейсом `Storage` (`put/get/exists/delete` по sha256). Сначала это `LocalStorage` на volume Docker, потом при необходимости S3-совместимое.
 
 **Данные ВКР** (B5.1). `vkr_data` хранит типизированные данные титула и задания (9.1) и допускает `null` для старых проектов. Подписанные сканы живут в `Storage`, в базе хранится ссылка по SHA-256. Ссылка удаляется вместе с проектом по внешнему ключу.
+
+**Карта ВКР** (B5.3) вычисляется из сохранённых исходников, в том числе до первой сборки. У сборок записки есть vkr_source_revision, рассчитанный по тому же снимку исходников, из которого сделан PDF. Старые сборки допускают null. Для страницы главы сервер сверяет редакции и использует SyncTeX именно запрошенной сборки.
 
 **Уборка хранилища** (B3.3). Одинаковые файлы лежат в `Storage` один раз, даже у разных студентов. Поэтому blob удаляется, только если на него больше не ссылаются файлы, ревизии, сканы ВКР или сборки (PDF, лог, SyncTeX) ни в одном проекте.
 - Удаление и запись ссылки разводит замок Postgres на sha256 (advisory lock). Удаление берёт его эксклюзивно, проверяет ссылки и удаляет blob — каждый blob в своей короткой транзакции. Загрузка и сборка кладут blob, берут замок на чтение в транзакции, которая запишет ссылку, и проверяют, что blob на месте; если его удалили между этими шагами — кладут снова. Студент, который в эту минуту загружает такой же файл, не останется со ссылкой на удалённый blob.
@@ -335,6 +337,9 @@ report_plans   project_id (pk), plan jsonb, status (draft|confirmed), created_at
 | `PUT/GET/DELETE /projects/{pid}/vkr/scans/{slot}` | загрузить или заменить, скачать либо удалить подписанный скан | 5 |
 | `POST /projects/{pid}/vkr/defense` | создать исходники презентации, раздатки и доклада → `DefenseMaterials` | 5 |
 | `GET /projects/{pid}/vkr/defense/speech` | скачать сохранённый текст доклада | 5 |
+| `GET /projects/{pid}/vkr/outline` | оглавление и контекст текущих исходников → `VkrOutline` | 5 |
+| `GET /projects/{pid}/vkr/outline/{section_id}/page?build_id&source_revision` | первая страница раздела в выбранном PDF → `VkrPage` | 5 |
+| `GET /projects/{pid}/vkr/search?q&max_results&section_id&source_revision` | поиск по исходникам карты → `VkrSearchOut` | 5 |
 | `GET /projects/{pid}/tree` | список файлов и папок | 1 |
 | `GET /projects/{pid}/template-guide` | справка шаблона для агента → `TemplateGuide` (9.4) | 4 |
 | `GET /projects/{pid}/files/{path}` | содержимое; заголовок `ETag: "<version>"` | 1 |
@@ -386,6 +391,13 @@ report_plans   project_id (pk), plan jsonb, status (draft|confirmed), created_at
 
 - Ответ `200 DefenseMaterials` содержит `slides: defense/slides.tex`, `handout: defense/handout.tex`, `slide_content: defense/slides-content.tex` и `speech: defense/speech.md`. Созданные файлы входят в один changeset с автором `template`. Повтор возвращает те же пути и сохраняет существующий текст. Конфликт с папкой или нетекстовым файлом даёт `409` и оставляет дерево целым. Чужой проект и проект другого вида дают `404`.
 - Доклад редактируется через обычный `PUT /projects/{pid}/files/defense/speech.md` с `If-Match`. `GET /projects/{pid}/vkr/defense/speech` отдаёт текст в UTF-8 с `ETag`, `X-Content-Type-Options: nosniff` и `Content-Disposition: attachment` с именем `speech.md`. До сохранения файла — `404`.
+
+**Карта ВКР.** `GET /projects/{pid}/vkr/outline` возвращает `VkrOutline` {source_revision, sections, introduction, incomplete}. Доступна владельцу с cookie и по токену. Чужой проект даёт `404`, проект другого вида даёт `422`.
+- `sections` — дерево в порядке подключения из основного файла. Узел содержит {section_id, kind, title, heading, ranges, captions, opening_sentences, children}. `kind` принимает `chapter|section|subsection|subsubsection`. `heading` и элементы `ranges` имеют форму {path, start_line, end_line, version}. `ranges` включает текст дочерних разделов. Строки с 1, обе границы включительны. `version` совпадает с версией файла в `ETag` и `read_file`.
+- `captions` содержит подписанные рисунки и таблицы текущего узла с {kind, text, source}, где `source` — диапазон подписи. `opening_sentences` содержит до двух начальных предложений текста подраздела. `introduction` содержит {goal, tasks} из явно сформулированных цели и задач. Пока формулировок нет, `goal` — null, `tasks` — пустой список.
+- `source_revision` — SHA-256 по пути главного файла, путям и содержимому редактируемых исходников LaTeX записки. Идентификаторы разделов действуют в пределах этой редакции. Новая запись файла с прежним содержимым может сохранить редакцию карты и обновить `version` файла. `incomplete` указывает, что главный файл или одно из подключений недоступны, образуют цикл или превышен предел разворачивания. Карта содержит результаты доступной части разбора.
+- `GET /projects/{pid}/vkr/outline/{section_id}/page?build_id&source_revision` возвращает `VkrPage` {build_id, document, status, first_page}. `document` — `main` или `electronic`. При `mapped` номер физической страницы с 1 относится к конкретному PDF, включая все страницы сканов. Если запрошенная редакция карты или исходники сборки расходятся с текущей картой, `status=stale`. Без пригодного PDF, отпечатка исходников или подтверждённого SyncTeX-сопоставления `status=unavailable`. В двух последних случаях `first_page=null`. Для существующей редакции неизвестный раздел даёт `404`. Сборка вне проекта даёт `404`, другой вид PDF даёт `422`. Электронная копия доступна владельцу с cookie, запрос с токеном даёт `403`.
+- `GET /projects/{pid}/vkr/search?q&max_results&section_id&source_revision` ищет буквальную подстроку без учёта регистра в исходниках карты. `max_results` от 1 до 200, по умолчанию 50. `section_id` и `source_revision` передаются вместе для ограничения разделом и его потомками. Неизвестный раздел или старая редакция дают `404`. Ответ `VkrSearchOut` {source_revision, items}. Совпадение {path, line, snippet, locations} содержит диапазоны `locations` {chapter_id, section_id, source} по вхождениям исходника в записку. В обычном случае `section_id` указывает на самый внутренний раздел со строкой. Порядок совпадений по пути и строке, как в `search` (9.4). Для чтения сайт берёт файл через обычный файловый REST и сверяет `ETag` с версией карты. Агент берёт строки через `read_file`.
 
 **Содержимое файлов:** `GET /projects/{pid}/files/{path}` отдаёт файл как есть, с заголовками `ETag`, `X-Content-Type-Options: nosniff` и `Content-Disposition: inline` с именем файла (`filename*` в UTF-8 — для русских имён). Текстовый — `text/plain; charset=utf-8`, бинарный — потоком, с типом, определённым при загрузке; у SVG ещё `Content-Security-Policy: sandbox`: скрипт внутри картинки не выполнится. `PUT` принимает текст в теле (`text/plain; charset=utf-8`) и отвечает JSON с описанием файла и новой `version`; путь бинарного типа (картинки, документы) — `415`.
 
@@ -578,7 +590,7 @@ report_plans   project_id (pk), plan jsonb, status (draft|confirmed), created_at
 | `POST /auth/register` | IP | все запросы | 30 за час |
 | `POST /projects/{pid}/messages`, `POST /projects/{pid}/plan`, `POST /projects/{pid}/plan/confirm` | студент, все проекты вместе | все запросы, три адреса вместе | 20 за 10 мин |
 | `POST /projects/{pid}/builds` | студент, с сайта и по токену вместе | все запросы и сборки, которые ставит `POST /projects/{pid}/checks` | 60 за 10 мин |
-| `GET /builds/{bid}/synctex/edit`, `GET /builds/{bid}/synctex/view` | студент, с сайта и по токену вместе | все запросы, `edit` и `view` вместе | 120 в минуту |
+| `GET /builds/{bid}/synctex/edit`, `GET /builds/{bid}/synctex/view`, `GET /projects/{pid}/vkr/outline/{section_id}/page` | студент, с сайта и по токену вместе | все три запроса вместе | 120 в минуту |
 
 - Окно фиксированное: счётчик обнуляется в начале следующего окна, `retry_after` — сколько секунд до него.
 - Вход проверяет лимиты до пароля: превышен любой — `429`, пароль не проверяется. Неудачная попытка — неизвестная почта или неверный пароль — увеличивает все три счётчика, успешная их не трогает. Есть такой аккаунт или нет, счёт одинаковый: по ответу не понять, зарегистрирована ли почта. Почта в счётчике — sha256 от почты в нижнем регистре.
@@ -719,6 +731,10 @@ class ProjectTools(Protocol):
     async def read_file(self, path: str, start_line: int | None = None,
                         end_line: int | None = None) -> FileText
     async def search(self, query: str, max_results: int = 50) -> list[SearchHit]
+    async def get_vkr_outline(self) -> VkrOutline
+    async def search_vkr_sources(self, query: str, max_results: int = 50, *,
+                                 section_id: str | None = None,
+                                 source_revision: str | None = None) -> VkrSearchOut
     async def write_file(self, path: str, content: str) -> FileInfo
     async def edit_file(self, path: str, old: str, new: str) -> EditResult
     async def delete_file(self, path: str) -> None
@@ -736,6 +752,8 @@ class ProjectTools(Protocol):
 - `list_files` — все файлы и папки проекта: `FileInfo` из `projects/schemas.py`, как в дереве REST (path, kind, role, mime, size, version, updated_at).
 - `read_file` — текстовый файл: `FileText` {path, version, text, start_line, end_line, total_lines}. Строки нумеруются с 1 и делятся только по `\n`; `start_line` и `end_line` включительно, по умолчанию — весь файл, диапазон за концом файла обрезается. В `text` каждая строка — номер, табуляция и сама строка.
 - `search` — подстрока без учёта регистра в строках всех текстовых файлов: `SearchHit` {path, line, snippet}, snippet — строка, обрезанная до 200 символов. По пути и номеру строки, не больше `max_results`.
+- `get_vkr_outline` — сохранённая карта и компактный контекст ВКР с теми же полями, что `GET /projects/{pid}/vkr/outline` (9.1).
+- `search_vkr_sources` — поиск в исходниках карты с диапазонами глав. Результат и ограничения как у `GET /projects/{pid}/vkr/search` (9.1). По диапазонам из ответа агент читает файл через `read_file`. Обе операции доступны для проекта ВКР из `ToolContext`, если пользователь владеет им.
 - `write_file` — создаёт или перезаписывает текстовый файл (новый — `role=source`, в `materials/` — `material`, 9.8); папки над ним создаются сами.
 - `edit_file` — заменяет `old` на `new`. `old` должен встречаться ровно 1 раз, вхождения считаются с перекрытиями. `EditResult` {file: FileInfo, line} — line: строка, с которой началась замена. Чтение и запись — одна транзакция: между ними файл никто не изменит.
 - `delete_file` — удаляет файл или папку со всем содержимым, как `DELETE` в REST.

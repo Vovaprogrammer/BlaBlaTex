@@ -61,6 +61,9 @@ from app.modules.projects.tools import (
 )
 from app.modules.templates import service as templates_service
 from app.modules.templates.registry import Registry
+from app.modules.vkr_outline.schemas import VkrOutline, VkrSearchOut
+from app.modules.vkr_outline.search import search_outline
+from app.modules.vkr_outline.service import OutlineSources, load_sources
 
 # Сколько compile ждёт итог. Больше одной сборки (60 с) с очередью за идущей сборкой
 # проекта, но меньше срока, после которого сборку считают зависшей (3 минуты).
@@ -127,6 +130,41 @@ class ServiceProjectTools:
                     session, self.context.project_id, query
                 )
         return search_texts(texts, query, max_results)
+
+    async def _outline_sources(self) -> OutlineSources:
+        async with self._sessions() as session:
+            project = await projects_service.get_owned_project(
+                session, self.context.project_id, self.context.user_id
+            )
+            if project is None:
+                raise ToolError(ToolErrorCode.NOT_FOUND, projects_service.PROJECT_NOT_FOUND_MESSAGE)
+            return await load_sources(session, project)
+
+    async def get_vkr_outline(self) -> VkrOutline:
+        with _tool_errors():
+            sources = await self._outline_sources()
+            return await asyncio.to_thread(sources.index)
+
+    async def search_vkr_sources(
+        self,
+        query: str,
+        max_results: int = DEFAULT_MAX_RESULTS,
+        *,
+        section_id: str | None = None,
+        source_revision: str | None = None,
+    ) -> VkrSearchOut:
+        with _tool_errors():
+            sources = await self._outline_sources()
+            return await asyncio.to_thread(
+                search_outline,
+                sources.main,
+                sources.files,
+                query,
+                max_results,
+                section_id=section_id,
+                source_revision=source_revision,
+                snapshot_revision=sources.revision,
+            )
 
     async def write_file(self, path: str, content: str) -> FileInfo:
         writer = await self._writer()

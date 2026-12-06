@@ -5,9 +5,11 @@
 материалы из materials/. Сборка — с пометкой compiler: uv run pytest -m compiler.
 """
 
+import io
 import re
 
 import pytest
+from pdfminer.high_level import extract_text
 
 from app.core.config import TEMPLATES_DIR
 from app.modules.builds.compiler import CompilerClient
@@ -22,7 +24,10 @@ from tests.template_sources import sample_meta_problems
 
 EXAMPLES_DIR = TEMPLATES_DIR / "_examples"
 EXAMPLES = sorted(path.name for path in EXAMPLES_DIR.iterdir() if path.is_dir())
-MANIFEST = load_templates(TEMPLATES_DIR)["mtuci-lab"].manifest
+TEMPLATES = load_templates(TEMPLATES_DIR)
+MANIFEST = TEMPLATES["mtuci-lab"].manifest
+THESIS_MANIFEST = TEMPLATES["mtuci-vkr"].manifest
+THESIS_EXAMPLE = "vkr-thesis"
 PDF_CHECKS: frozenset[CheckId] = frozenset({"build-failed", "text-overflow", "missing-glyph"})
 SOURCE_CHECKS = frozenset(MANIFEST.checks) - PDF_CHECKS
 
@@ -89,10 +94,10 @@ def derived_numbers(findings: list[CheckFinding]) -> set[str]:
 
 
 def test_examples_exist() -> None:
-    assert EXAMPLES == sorted(DERIVED_NUMBERS)
+    assert EXAMPLES == sorted([*DERIVED_NUMBERS, THESIS_EXAMPLE])
 
 
-@pytest.mark.parametrize("name", EXAMPLES)
+@pytest.mark.parametrize("name", sorted(DERIVED_NUMBERS))
 def test_example_follows_template(name: str) -> None:
     # Эталон — проект из mtuci-lab: тот же main.tex, файлы всех разделов, в том числе
     # необязательных, и макросы meta.tex. Правка шаблона без правки эталонов — падение,
@@ -104,7 +109,7 @@ def test_example_follows_template(name: str) -> None:
     assert sample_meta_problems(f"_examples/{name}/meta.sample.tex", MANIFEST, sample) == []
 
 
-@pytest.mark.parametrize("name", EXAMPLES)
+@pytest.mark.parametrize("name", sorted(DERIVED_NUMBERS))
 def test_example_passes_source_checks(name: str) -> None:
     found = check_project(example_snapshot(name), set(SOURCE_CHECKS), None)
 
@@ -115,7 +120,7 @@ def test_example_passes_source_checks(name: str) -> None:
 
 
 @pytest.mark.compiler
-@pytest.mark.parametrize("name", EXAMPLES)
+@pytest.mark.parametrize("name", sorted(DERIVED_NUMBERS))
 async def test_example_builds_without_overflow(compiler: CompilerClient, name: str) -> None:
     files = example_files(name)
     archive = pack_project(sorted(files.items()))
@@ -135,3 +140,58 @@ def test_examples_are_not_templates() -> None:
     # Папки на _ реестр пропускает: эталоны с картинками не копируются в проекты студентов.
     assert EXAMPLES_DIR.name.startswith("_")
     assert not set(EXAMPLES) & set(load_templates(TEMPLATES_DIR))
+
+
+def test_thesis_example_follows_template() -> None:
+    files = example_files(THESIS_EXAMPLE)
+    assert {section.file for section in THESIS_MANIFEST.sections} <= set(files)
+    root = TEMPLATES_DIR / THESIS_MANIFEST.slug
+    frontmatter = (root / "vkr").glob("*.tex")
+    for path in [root / THESIS_MANIFEST.main, root / "vkr-layout.sty", *frontmatter]:
+        name = path.relative_to(root).as_posix()
+        assert files[name].decode().splitlines() == path.read_text(encoding="utf-8").splitlines()
+    sample = files["meta.tex"].decode("utf-8")
+    assert (
+        sample_meta_problems(f"_examples/{THESIS_EXAMPLE}/meta.sample.tex", THESIS_MANIFEST, sample)
+        == []
+    )
+
+
+@pytest.mark.compiler
+async def test_thesis_example_builds_gost_bibliography(compiler: CompilerClient) -> None:
+    files = example_files(THESIS_EXAMPLE)
+    archive = pack_project(sorted(files.items()))
+    result = await compiler.compile(
+        archive, main=THESIS_MANIFEST.main, engine=THESIS_MANIFEST.engine
+    )
+    assert result.status == "ok" and result.pdf is not None, result.log[-8000:]
+
+    texts = {path: data.decode("utf-8") for path, data in files.items() if is_text_file_type(path)}
+    log = parse_log(result.log, texts, THESIS_MANIFEST.engine)
+    assert not [error for error in log.errors if error.severity == "error"]
+    warnings = re.findall(
+        rb"Overfull \\[hv]box[^\n]*|Missing character[^\n]*|undefined references", result.log
+    )
+    assert warnings == []
+
+    pages = [" ".join(page.split()) for page in extract_text(io.BytesIO(result.pdf)).split("\f")]
+    assert "Рисунок 2.1" in " ".join(pages)
+    assert "Таблица 2.1" in " ".join(pages)
+    assert "(2.1)" in " ".join(pages)
+    assert any(page.startswith("Приложение А Пример входного сообщения") for page in pages)
+    assert any("[1," in page and "[2]" in page and "[5]" in page for page in pages)
+    start = next(i for i, page in enumerate(pages) if page.startswith("СПИСОК ИСПОЛЬЗОВАННЫХ"))
+    end = next(i for i, page in enumerate(pages) if page.startswith("Приложение А"))
+    sources = " ".join(pages[start:end])
+    assert re.findall(r"RFC\s+(\d+)", sources) == [
+        "9110",
+        "3986",
+        "8259",
+        "3339",
+        "9562",
+        "9457",
+        "9111",
+        "8785",
+        "8446",
+        "9112",
+    ]

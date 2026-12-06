@@ -7,7 +7,7 @@
 """
 
 import re
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import PurePosixPath
@@ -21,6 +21,7 @@ from app.modules.checks.schemas import CheckResult
 from app.modules.profiles.schemas import ProfileOut
 from app.modules.projects.schemas import FileInfo
 from app.modules.templates.schemas import TemplateSection
+from app.modules.vkr_outline.schemas import VkrOutline, VkrSearchOut
 
 DEFAULT_MAX_RESULTS = 50
 DEFAULT_MATERIAL_LIMIT = 20_000
@@ -190,6 +191,17 @@ class ProjectTools(Protocol):
         """Строки текстовых файлов с query без учёта регистра, по пути и номеру строки."""
         ...
 
+    async def get_vkr_outline(self) -> VkrOutline: ...
+
+    async def search_vkr_sources(
+        self,
+        query: str,
+        max_results: int = DEFAULT_MAX_RESULTS,
+        *,
+        section_id: str | None = None,
+        source_revision: str | None = None,
+    ) -> VkrSearchOut: ...
+
     async def write_file(self, path: str, content: str) -> FileInfo:
         """Создаёт или перезаписывает текстовый файл; папки над ним создаются сами."""
         ...
@@ -320,7 +332,13 @@ def replace_once(content: str, old: str, new: str) -> tuple[str, int]:
     return content[:position] + new + content[position + len(old) :], line
 
 
-def search_texts(texts: Iterable[tuple[str, str]], query: str, max_results: int) -> list[SearchHit]:
+def search_texts(
+    texts: Iterable[tuple[str, str]],
+    query: str,
+    max_results: int,
+    *,
+    include: Callable[[SearchHit], bool] | None = None,
+) -> list[SearchHit]:
     """search для любой реализации: пары (путь, текст) текстовых файлов → находки (9.4).
 
     Проверяет аргументы, идёт по файлам в порядке пути, а в файле — по строкам,
@@ -332,6 +350,8 @@ def search_texts(texts: Iterable[tuple[str, str]], query: str, max_results: int)
     hits: list[SearchHit] = []
     for path, content in sorted(texts, key=lambda item: item[0]):
         for hit in _find_lines(path, content, pattern):
+            if include is not None and not include(hit):
+                continue
             hits.append(hit)
             if len(hits) == max_results:
                 return hits

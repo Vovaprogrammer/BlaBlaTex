@@ -226,7 +226,7 @@
 ## Этап 4 — русло 2 (MCP)
 
 ### A4.1 Пакет blablatex-mcp
-**Статус:** не начата — [#136](https://github.com/Vovaprogrammer/BlaBlaTex/issues/136)
+**Статус:** сделана — [PR #157](https://github.com/Vovaprogrammer/BlaBlaTex/pull/157). [#136](https://github.com/Vovaprogrammer/BlaBlaTex/issues/136)
 
 **Ветка:** `feat/a4.1-mcp-skeleton` · **Зависит от:** B4.1 · **Контекст:** 9.1, 11
 
