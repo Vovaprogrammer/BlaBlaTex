@@ -141,6 +141,7 @@ def index_outline(main: str, files: Mapping[str, SourceFile]) -> VkrOutline:
             title=title,
             heading=ranges(Span(heading.start, heading.title.end + 1))[0],
             ranges=ranges(Span(heading.start, section.end)),
+            own_ranges=ranges(Span(heading.start, section.own_end)),
             captions=captions,
             opening_sentences=sentences,
             children=[
