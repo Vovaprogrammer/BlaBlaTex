@@ -6,6 +6,13 @@ import pytest
 from blablatex_mcp.client import APIError, BlaBlaTexClient
 
 
+async def test_streamed_response_limit() -> None:
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=b"12345"))
+    async with BlaBlaTexClient(transport=transport) as client:
+        with pytest.raises(APIError, match="превышает"):
+            await client.request("GET", "profile", max_bytes=4)
+
+
 async def test_default_url_and_token_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("BLABLATEX_URL", raising=False)
     monkeypatch.setenv("BLABLATEX_TOKEN", "test-token")
