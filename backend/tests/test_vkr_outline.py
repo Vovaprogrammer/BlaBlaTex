@@ -1,0 +1,132 @@
+"""Карта ВКР и диапазоны из сохранённых исходников."""
+
+from uuid import UUID
+
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.projects.service import get_project
+from app.modules.projects.tools import read_lines
+from app.modules.vkr_outline.index import SourceFile, index_outline
+from app.modules.vkr_outline.service import get_outline
+from tests.helpers import CreateProject
+
+
+def test_multifile_outline_follows_includes_with_context_and_ranges() -> None:
+    texts = {
+        "main.tex": r"""% \chapter{Комментарий}
+\begin{document}
+\input{chapters/z-intro}
+\include{chapters/a-method}
+\chapter{Заключение}
+\end{document}
+""",
+        "chapters/z-intro.tex": r"""\chapter*{Введение}
+Цель работы — проверить алгоритм. Для этого поставлены следующие задачи:
+\begin{enumerate}
+\item Измерить время.
+\item Сравнить результаты.
+\end{enumerate}
+""",
+        "chapters/a-method.tex": r"""\chapter{Метод}
+\section[Коротко]{Данные и \texttt{код}}
+\input{details/steps}
+Текст после подключения.
+""",
+        "details/steps.tex": r"""\subsection{Подготовка}
+Исходные данные обезличены. Их размер фиксирован. Это третье предложение.
+\begin{figure}
+\caption{Схема обработки}
+\end{figure}
+\begin{tabular}{c}
+Ячейка
+\end{tabular}
+\subsubsection{Проверка}
+\begin{lstlisting}
+\section{Листинг}
+\end{lstlisting}
+\bbtScreenshot{pictures/graph.png}{График измерений}{fig:graph}
+\begin{bbttable}{Сводка с \emph{результатами}}{tab:summary}
+Ячейка
+\end{bbttable}
+Проверка завершена.
+""",
+        "detached.tex": r"\chapter{Не подключено}",
+    }
+    files = {path: SourceFile(text, i) for i, (path, text) in enumerate(texts.items(), start=1)}
+    outline = index_outline("main.tex", files)
+    assert not outline.incomplete
+    assert [node.title for node in outline.sections] == ["Введение", "Метод", "Заключение"]
+    assert outline.introduction.goal == "проверить алгоритм."
+    assert outline.introduction.tasks == ["Измерить время.", "Сравнить результаты."]
+    chapter = outline.sections[1]
+    section = chapter.children[0]
+    assert section.title == "Данные и код"
+    node = section.children[0]
+    assert node.title == "Подготовка"
+    assert node.opening_sentences == [
+        "Исходные данные обезличены.",
+        "Их размер фиксирован.",
+    ]
+    assert [caption.text for caption in node.captions] == ["Схема обработки"]
+    deepest = node.children[0]
+    assert deepest.title == "Проверка"
+    assert deepest.opening_sentences == ["Проверка завершена.", "Текст после подключения."]
+    assert [(caption.kind, caption.text) for caption in deepest.captions] == [
+        ("figure", "График измерений"),
+        ("table", "Сводка с результатами"),
+    ]
+    assert [source.path for source in chapter.ranges] == [
+        "chapters/a-method.tex",
+        "details/steps.tex",
+        "chapters/a-method.tex",
+        "main.tex",
+    ]
+    source = node.heading
+    assert (
+        read_lines(
+            source.path, source.version, texts[source.path], source.start_line, source.end_line
+        ).text
+        == "1\t\\subsection{Подготовка}"
+    )
+    assert source.version == files[source.path].version
+    assert [node.section_id for node in outline.sections] == [
+        node.section_id for node in index_outline("main.tex", files).sections
+    ]
+
+
+def test_incomplete_includes_keep_readable_sections() -> None:
+    files = {
+        "main.tex": SourceFile(r"\section{Раздел}\input{missing}\input{part}", 1),
+        "part.tex": SourceFile(r"\subsection{Часть}\input{main}\subsection{Незакрытый", 2),
+    }
+    outline = index_outline("main.tex", files)
+    assert outline.incomplete
+    assert outline.sections[0].children[0].title == "Часть"
+    assert len(outline.sections[0].children) == 1
+    assert index_outline("deleted.tex", {}).sections == []
+
+
+async def test_outline_for_saved_draft_updates_after_write(
+    create_project: CreateProject, user_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    pid = (await create_project("test-vkr"))["id"]
+    project = await get_project(db_session, UUID(pid))
+    assert project is not None
+    original = await get_outline(db_session, project)
+    assert original.sections[0].title == "Введение"
+    assert (await user_client.get(f"/api/v1/projects/{pid}/builds/latest")).status_code == 404
+
+    path = f"/api/v1/projects/{pid}/files/chapters/intro.tex"
+    response = await user_client.get(path)
+    updated = await user_client.put(
+        path,
+        headers={"If-Match": response.headers["etag"], "Content-Type": "text/plain"},
+        content="Первая строка.\n\\chapter{Обновлённое введение}\nТекст.\n".encode(),
+    )
+    assert updated.status_code == 200, updated.text
+    outline = await get_outline(db_session, project)
+    assert outline.source_revision != original.source_revision
+    assert outline.sections[0].title == "Обновлённое введение"
+    assert outline.sections[0].heading.start_line == 2
+    assert outline.sections[0].heading.version == updated.json()["version"]

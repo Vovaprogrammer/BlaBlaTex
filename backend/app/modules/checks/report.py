@@ -46,6 +46,10 @@ _WHITESPACE = re.compile(r"\s+")
 # Дальше этого аргумент не ищется: незакрытая скобка не должна заставлять читать весь отчёт
 # на каждой команде.
 _MAX_ARGUMENT = 20_000
+# Повторные подключения могут развернуть небольшой черновик в очень большой текст.
+_MAX_OUTLINE_CHARS = 4_000_000
+_MAX_OUTLINE_DEPTH = 64
+_MAX_OUTLINE_SEGMENTS = 16_000
 
 _FLOATS = {"figure", "figure*", "table", "table*", "longtable"}
 _FIGURES = {"figure", "figure*"}
@@ -257,6 +261,7 @@ class Report:
     plain: str
     files: list[str]
     body: Span
+    incomplete: bool
     appendix: int | None
     code: list[Span]
     elements: list[Element]
@@ -285,6 +290,32 @@ class Report:
         segment = self._segments[max(0, bisect_right(self._starts, position) - 1)]
         offset = segment.offset + position - segment.start
         return segment.file, bisect_right(self._files[segment.file].line_starts, offset)
+
+    def source_ranges(self, span: Span) -> list[tuple[str, int, int]]:
+        """Участки исходников в порядке документа, со строками от 1 включительно."""
+        ranges: list[tuple[str, int, int]] = []
+        first_segment = max(0, bisect_right(self._starts, span.start) - 1)
+        for index in range(first_segment, len(self._segments)):
+            segment = self._segments[index]
+            if segment.start >= span.end:
+                break
+            end = self._starts[index + 1] if index + 1 < len(self._starts) else len(self.source)
+            start, end = max(segment.start, span.start), min(end, span.end)
+            if start >= end:
+                continue
+            lines = self._files[segment.file].line_starts
+            first = bisect_right(lines, segment.offset + start - segment.start)
+            last = bisect_right(lines, segment.offset + end - 1 - segment.start)
+            if (
+                ranges
+                and ranges[-1][0] == segment.file
+                and first in (ranges[-1][2], ranges[-1][2] + 1)
+            ):
+                old_path, old_first, old_last = ranges[-1]
+                ranges[-1] = (old_path, old_first, max(last, old_last))
+            else:
+                ranges.append((segment.file, first, last))
+        return ranges
 
     def earlier_file(self, file: str, end_line: int, line: int) -> str | None:
         """Другой файл со строкой line, который читается ближе всего перед строкой end_line
@@ -336,9 +367,9 @@ class Report:
         return prepared.code if prepared is not None else None
 
 
-def read_report(main: str, texts: Mapping[str, str]) -> Report:
-    """Отчёт с главным файлом main; texts — текстовые файлы проекта, путь → содержимое."""
-    return _Reader(texts).read(main)
+def read_report(main: str, texts: Mapping[str, str], *, outline: bool = False) -> Report:
+    """Отчёт с главным файлом main; outline включает главы ВКР и предел разворачивания."""
+    return _Reader(texts, outline=outline).read(main)
 
 
 def strip_comments(text: str) -> str:
@@ -527,8 +558,11 @@ class _Open:
 
 
 class _Reader:
-    def __init__(self, texts: Mapping[str, str]) -> None:
+    def __init__(self, texts: Mapping[str, str], *, outline: bool) -> None:
         self.texts = texts
+        self.outline = outline
+        self.incomplete = False
+        self.truncated = False
         self.files: dict[str, _Prepared] = {}
         self.order: list[str] = []
         self.pieces: list[str] = []
@@ -539,13 +573,18 @@ class _Reader:
     def read(self, main: str) -> Report:
         if main in self.texts:
             self._visit(main, (main,))
+        elif self.outline:
+            self.incomplete = True
         source = "".join(self.pieces)
         if not self.segments:
             self.segments.append(_Segment(0, main, 0))
             self.files.setdefault(main, _prepare(""))
-        return _Scanner(source, self.code).scan(self, main)
+        return _Scanner(source, self.code, outline=self.outline).scan(self, main)
 
     def _visit(self, path: str, stack: tuple[str, ...]) -> None:
+        if self.outline and len(stack) > _MAX_OUTLINE_DEPTH:
+            self.incomplete = True
+            return
         prepared = self.files.get(path)
         if prepared is None:
             prepared = self.files[path] = _prepare(self.texts[path])
@@ -557,17 +596,28 @@ class _Reader:
                 continue
             target = include_target(match[1])
             # meta.tex как текст не проверяется: по нему смотрит только title-empty.
-            if target is None or target == META_FILE or target not in self.texts:
+            if target == META_FILE:
                 continue
-            if target in stack:
+            if target is None or target not in self.texts or target in stack:
+                self.incomplete |= self.outline
                 continue
             self._emit(path, prepared, cursor, match.end())
+            if self.truncated:
+                return
             self._visit(target, (*stack, target))
+            if self.truncated:
+                return
             cursor = match.end()
         self._emit(path, prepared, cursor, len(prepared.code))
 
     def _emit(self, path: str, prepared: _Prepared, start: int, end: int) -> None:
         if start >= end:
+            return
+        if self.outline and (
+            self.length + end - start > _MAX_OUTLINE_CHARS
+            or len(self.segments) == _MAX_OUTLINE_SEGMENTS
+        ):
+            self.incomplete = self.truncated = True
             return
         self.segments.append(_Segment(self.length, path, start))
         for first, last in prepared.spans:
@@ -589,8 +639,9 @@ def _inside(spans: list[tuple[int, int]], position: int) -> bool:
 class _Scanner:
     """Один проход по source: команды, окружения, аргументы и то, что не текст."""
 
-    def __init__(self, source: str, code: list[Span]) -> None:
+    def __init__(self, source: str, code: list[Span], *, outline: bool) -> None:
         self.source = source
+        self.outline = outline
         self.code_spans = sorted(code, key=lambda span: span.start)
         self.code_starts = [span.start for span in self.code_spans]
         self.hidden: list[tuple[int, int]] = [(span.start, span.end) for span in self.code_spans]
@@ -636,6 +687,7 @@ class _Scanner:
             plain=self._plain(),
             files=reader.order or [main],
             body=body,
+            incomplete=reader.incomplete,
             appendix=self.appendix,
             code=self.code_spans,
             elements=sorted(self.elements, key=lambda element: element.start),
@@ -731,7 +783,7 @@ class _Scanner:
         argument = group(source, after)
         self.commands.append(Command(name, start, end, argument))
         masked = _NOT_TEXT_ARGS.get(name, ())
-        handler = _HANDLED.get(name)
+        handler = (1, _heading) if self.outline and name == "chapter" else _HANDLED.get(name)
         count = max(1 + max(masked, default=-1), handler[0] if handler else 0)
         arguments = self._arguments(after, count) if count else []
         for index in masked:
