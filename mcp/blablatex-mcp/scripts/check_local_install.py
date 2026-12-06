@@ -108,9 +108,8 @@ async def check(workdir: Path, url: str, token: str, command: str) -> None:
             checks = json.loads(await call(session, "run_checks", project_id=project_id))
             if not checks["pdf_checked"] or checks["errors_count"]:
                 raise RuntimeError(f"Проверки PDF: {checks}")
-            saved = json.loads(
-                await call(session, "download_pdf", project_id=project_id, path="reports/smoke.pdf")
-            )
+            saved = json.loads(await call(session, "download_pdf", project_id=project_id))
+            assert saved["path"] == "reports/проверка-mcp.pdf"
             pdf = workdir / saved["path"]
             assert saved["build_id"] == result["id"] == checks["build_id"]
             assert pdf.read_bytes().startswith(b"%PDF-")
