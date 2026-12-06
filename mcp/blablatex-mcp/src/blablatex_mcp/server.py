@@ -3,6 +3,8 @@
 import asyncio
 import json
 import logging
+import re
+import unicodedata
 from collections.abc import Awaitable, Callable
 from functools import wraps
 from importlib.resources import files
@@ -289,9 +291,15 @@ async def download_pdf(project_id: str, path: str | None = None, overwrite: bool
     """Сохранить PDF последней успешной сборки внутри рабочей папки."""
     require_secure_files(write=True)
     project = project_url(project_id)
-    destination = path if path is not None else f"reports/{UUID(project_id)}.pdf"
-    validate_project_path(destination)
+    destination = path
+    if destination is not None:
+        validate_project_path(destination)
     async with BlaBlaTexClient() as client:
+        if destination is None:
+            data = (await client.request("GET", project)).json()
+            title = unicodedata.normalize("NFC", data["title"].casefold())
+            slug = re.sub(r"[\W_]+", "-", title)[:60].strip("-")
+            destination = f"reports/{slug or UUID(project_id)}.pdf"
         latest = (
             await client.request("GET", f"{project}/builds/latest", params={"status": "ok"})
         ).json()
