@@ -30,6 +30,33 @@ async def test_invalid_url_is_sanitized_in_stdio_and_logs(tmp_path: Path) -> Non
     assert "DEMO_SECRET" not in output and "Traceback" not in output
 
 
+async def test_httpx_does_not_log_paths_or_query_in_stdio(tmp_path: Path) -> None:
+    script = """
+import httpx
+import blablatex_mcp.server as server
+from blablatex_mcp.client import BlaBlaTexClient
+class MockClient(BlaBlaTexClient):
+    def __init__(self):
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, text="ok"))
+        super().__init__(transport=transport)
+    async def request(self, method, path, **kwargs):
+        kwargs["params"] = {"private": "SYNTHETIC_PRIVATE_QUERY"}
+        return await super().request(method, path, **kwargs)
+server.BlaBlaTexClient = MockClient
+server.main()
+"""
+    params = StdioServerParameters(command=sys.executable, args=["-c", script])
+    log_path = tmp_path / "stderr.txt"
+    with log_path.open("w+", encoding="utf-8") as log:
+        async with Client(stdio_client(params, errlog=log)) as client:
+            result = await client.call_tool(
+                "read_file", {"project_id": PROJECT, "path": "SYNTHETIC_PRIVATE.tex"}
+            )
+    assert not result.is_error
+    output = log_path.read_text(encoding="utf-8")
+    assert "SYNTHETIC_PRIVATE" not in output
+
+
 @pytest.mark.parametrize(
     "kind, expected",
     [
