@@ -1,0 +1,60 @@
+"""Безопасные ошибки доходят до модели через настоящий MCP SDK."""
+
+import httpx
+import pytest
+from mcp import Client
+
+import blablatex_mcp.server as module
+from blablatex_mcp.client import BlaBlaTexClient
+
+PROJECT = "f15a7e25-702b-449a-adb0-deba9d205223"
+
+
+@pytest.mark.parametrize(
+    "kind, expected",
+    [
+        ("auth", "Авторизуйтесь"),
+        ("vpn", "раздельное туннелирование"),
+        ("network", "Сервер BlaBlaTex недоступен"),
+    ],
+)
+async def test_safe_api_errors_reach_mcp(
+    monkeypatch: pytest.MonkeyPatch, kind: str, expected: str
+) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if kind == "auth":
+            return httpx.Response(
+                401, json={"error": {"code": "unauthorized", "message": expected}}
+            )
+        if kind == "vpn":
+            return httpx.Response(403, text="private page contents")
+        raise httpx.ConnectError("private transport detail", request=request)
+
+    monkeypatch.setattr(
+        module, "BlaBlaTexClient", lambda: BlaBlaTexClient(transport=httpx.MockTransport(handle))
+    )
+    async with Client(module.server) as client:
+        result = await client.call_tool("get_profile", {})
+    assert result.is_error
+    assert expected in result.content[0].text
+    assert "private" not in result.content[0].text
+
+
+async def test_conflict_and_path_errors_reach_mcp(monkeypatch: pytest.MonkeyPatch) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, text="old", headers={"etag": '"1"'})
+        return httpx.Response(
+            412, json={"error": {"code": "file_conflict", "message": "Файл изменился"}}
+        )
+
+    monkeypatch.setattr(
+        module, "BlaBlaTexClient", lambda: BlaBlaTexClient(transport=httpx.MockTransport(handle))
+    )
+    async with Client(module.server) as client:
+        conflict = await client.call_tool(
+            "edit_file", {"project_id": PROJECT, "path": "a.tex", "old": "old", "new": "new"}
+        )
+        bad_path = await client.call_tool("read_file", {"project_id": PROJECT, "path": "../secret"})
+    assert conflict.is_error and "Файл изменился" in conflict.content[0].text
+    assert bad_path.is_error and "Недопустимый путь файла" in bad_path.content[0].text
