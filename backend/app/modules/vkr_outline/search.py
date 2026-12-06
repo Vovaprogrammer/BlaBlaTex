@@ -38,13 +38,14 @@ def search_outline(
     *,
     section_id: str | None = None,
     source_revision: str | None = None,
+    snapshot_revision: str | None = None,
 ) -> VkrSearchOut:
     check_search(query, max_results)
     if max_results > MAX_VKR_SEARCH_RESULTS:
         raise AppError(ErrorCode.VALIDATION_ERROR, "Можно вернуть не больше 200 совпадений.", 422)
     if (section_id is None) != (source_revision is None):
         raise AppError(ErrorCode.VALIDATION_ERROR, "Укажите раздел и редакцию карты вместе.", 422)
-    outline = index_outline(main, files)
+    outline = index_outline(main, files, snapshot_revision=snapshot_revision)
     if source_revision is not None and source_revision != outline.source_revision:
         raise AppError(ErrorCode.NOT_FOUND, "Редакция карты изменилась. Обновите карту.", 404)
     section = find_section(outline, section_id) if section_id is not None else None

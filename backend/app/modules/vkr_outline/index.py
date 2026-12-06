@@ -54,7 +54,7 @@ class _Section:
 
 
 def is_outline_source(path: str, main: str) -> bool:
-    return path not in DEFENSE_PATHS and (path == main or path.endswith(".tex"))
+    return path not in DEFENSE_PATHS and (path == main or path.lower().endswith(".tex"))
 
 
 def outline_revision(main: str, hashes: Mapping[str, str]) -> str:
@@ -62,12 +62,16 @@ def outline_revision(main: str, hashes: Mapping[str, str]) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
-def index_outline(main: str, files: Mapping[str, SourceFile]) -> VkrOutline:
+def index_outline(
+    main: str, files: Mapping[str, SourceFile], *, snapshot_revision: str | None = None
+) -> VkrOutline:
     """Иерархия, фрагменты контекста и диапазоны из одного снимка файлов записки."""
-    hashes = {
-        path: hashlib.sha256(file.content.encode()).hexdigest() for path, file in files.items()
-    }
-    source_revision = outline_revision(main, hashes)
+    source_revision = snapshot_revision
+    if source_revision is None:
+        hashes = {
+            path: hashlib.sha256(file.content.encode()).hexdigest() for path, file in files.items()
+        }
+        source_revision = outline_revision(main, hashes)
     report = read_report(main, {path: file.content for path, file in files.items()}, outline=True)
     headings = [
         heading
@@ -110,6 +114,12 @@ def index_outline(main: str, files: Mapping[str, SourceFile]) -> VkrOutline:
             for path, first, last in report.source_ranges(span)
         ]
 
+    def section_ranges(start: int, end: int) -> list[SourceRange]:
+        # Отступ на строке следующего заголовка относится к следующему разделу.
+        while end > start and report.source[end - 1] in " \t\r":
+            end -= 1
+        return ranges(Span(start, end))
+
     def render(section: _Section, position: str, *, nested: bool = False) -> OutlineSection:
         nonlocal introduction
         heading = section.heading
@@ -140,8 +150,8 @@ def index_outline(main: str, files: Mapping[str, SourceFile]) -> VkrOutline:
             kind=section.kind,
             title=title,
             heading=ranges(Span(heading.start, heading.title.end + 1))[0],
-            ranges=ranges(Span(heading.start, section.end)),
-            own_ranges=ranges(Span(heading.start, section.own_end)),
+            ranges=section_ranges(heading.start, section.end),
+            own_ranges=section_ranges(heading.start, section.own_end),
             captions=captions,
             opening_sentences=sentences,
             children=[
@@ -194,7 +204,7 @@ def _introduction(report: Report, text: str, span: Span) -> Introduction:
     goal = None
     if goal_marker is not None:
         goal_end = end
-        if task_marker is not None and task_marker.start() > goal_marker.end():
+        if task_marker is not None and task_marker.start() >= goal_marker.end():
             goal_end = task_marker.start()
         sentences = _sentences(text[goal_marker.end() : goal_end], 1)
         goal = sentences[0] if sentences else None

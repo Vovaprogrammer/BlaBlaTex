@@ -622,17 +622,39 @@ async def list_build_files(session: AsyncSession, project_id: uuid.UUID) -> list
     return list(result)
 
 
-async def list_outline_sources(
+@dataclass(frozen=True)
+class OutlineSourceRef:
+    version: int
+    size: int
+    sha256: str
+
+
+async def list_outline_source_refs(
     session: AsyncSession, project: Project
-) -> list[tuple[str, str, int]]:
-    """Редактируемые исходники записки из одного снимка, с версиями файлов."""
+) -> dict[str, OutlineSourceRef]:
+    """Отпечатки исходников записки без передачи текстов из базы."""
+    digest = func.encode(func.sha256(func.convert_to(File.content, "UTF8")), "hex")
     rows = await session.execute(
-        select(File.path, File.content, File.version).where(
+        select(File.path, File.version, File.size, digest).where(
             File.project_id == project.id,
             File.kind == "text",
             File.role == "source",
+            File.content.is_not(None),
             File.path.not_in(DEFENSE_PATHS),
-            or_(File.path == project.main_file, File.path.endswith(".tex")),
+            or_(File.path == project.main_file, func.lower(File.path).endswith(".tex")),
+        )
+    )
+    return {path: OutlineSourceRef(version, size, sha) for path, version, size, sha in rows}
+
+
+async def read_outline_sources(
+    session: AsyncSession, project_id: uuid.UUID, versions: Mapping[str, int]
+) -> list[tuple[str, str, int]]:
+    """Тексты найденных подключений только в версиях снимка отпечатков."""
+    rows = await session.execute(
+        select(File.path, File.content, File.version).where(
+            File.project_id == project_id,
+            tuple_(File.path, File.version).in_(list(versions.items())),
         )
     )
     return [(path, content, version) for path, content, version in rows if content is not None]
