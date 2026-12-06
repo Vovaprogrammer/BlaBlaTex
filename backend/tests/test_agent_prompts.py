@@ -20,6 +20,8 @@ def test_renders_sections_rules_and_macros_from_guide() -> None:
     assert DEFAULT_GUIDE.macros[0].usage in instructions
     assert r"Номер работы — `\bbtLabNumber`" in instructions
     assert r"Группа — `\bbtGroup`" in instructions
+    assert "Не вызывай\n`get_template_guide` повторно" in instructions
+    assert "для запроса нужны другие данные руководства" in instructions
 
 
 def test_renders_rules_for_editing_and_reporting() -> None:
