@@ -268,7 +268,7 @@
 4. `feat(plugin): marketplace manifest` — чтобы ставилось командой `/plugin` из репозитория.
 
 ### A4.4 Проверка и документация
-**Статус:** сделана — [PR #162](https://github.com/Vovaprogrammer/BlaBlaTex/pull/162). [#139](https://github.com/Vovaprogrammer/BlaBlaTex/issues/139)
+**Статус:** сделана — [PR #165](https://github.com/Vovaprogrammer/BlaBlaTex/pull/165). [#139](https://github.com/Vovaprogrammer/BlaBlaTex/issues/139)
 
 **Ветка:** `docs/a4.4-mcp-docs` · **Зависит от:** A4.3
 
