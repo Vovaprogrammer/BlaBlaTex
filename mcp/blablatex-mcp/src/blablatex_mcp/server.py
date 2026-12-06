@@ -2,15 +2,37 @@
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
+from functools import wraps
 from urllib.parse import quote
 from uuid import UUID
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 from blablatex_mcp.client import APIError, BlaBlaTexClient
-from blablatex_mcp.local_files import load_materials, save_pdf, validate_project_path
+from blablatex_mcp.local_files import InputError, load_materials, save_pdf, validate_project_path
 
 server = MCPServer("BlaBlaTex", version="0.1.0")
+
+
+def safe_tool[**P, T](func: Callable[P, Awaitable[T]]) -> Callable[P, Awaitable[T]]:
+    """Вернуть модели только явно безопасные ошибки без traceback."""
+
+    @wraps(func)
+    async def wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
+        try:
+            return await func(*args, **kwargs)
+        except (APIError, InputError) as error:
+            raise ToolError(str(error)) from None
+        except FileExistsError:
+            raise ToolError("Файл уже существует; укажите overwrite=true для замены") from None
+        except FileNotFoundError:
+            raise ToolError("Локальный файл или папка не найдены") from None
+        except OSError:
+            raise ToolError("Нет доступа к локальному файлу или папке") from None
+
+    return wrapper
 
 
 def compact(value: object) -> str:
@@ -23,10 +45,14 @@ def compact(value: object) -> str:
 
 def project_url(project_id: str) -> str:
     """Не позволять подменять адрес REST произвольным путём."""
-    return f"projects/{UUID(project_id)}"
+    try:
+        return f"projects/{UUID(project_id)}"
+    except ValueError:
+        raise InputError("Некорректный идентификатор проекта") from None
 
 
 @server.tool()
+@safe_tool
 async def get_profile() -> str:
     """Получить профиль студента."""
     async with BlaBlaTexClient() as client:
@@ -34,6 +60,7 @@ async def get_profile() -> str:
 
 
 @server.tool()
+@safe_tool
 async def list_templates() -> str:
     """Получить список доступных шаблонов."""
     async with BlaBlaTexClient() as client:
@@ -41,6 +68,7 @@ async def list_templates() -> str:
 
 
 @server.tool()
+@safe_tool
 async def list_projects() -> str:
     """Получить проекты студента."""
     async with BlaBlaTexClient() as client:
@@ -48,6 +76,7 @@ async def list_projects() -> str:
 
 
 @server.tool()
+@safe_tool
 async def create_project(
     template: str, fields: dict[str, str | int | float | bool | None], title: str
 ) -> str:
@@ -60,6 +89,7 @@ async def create_project(
 
 
 @server.tool()
+@safe_tool
 async def get_template_guide(project_id: str) -> str:
     """Получить руководство шаблона для проекта."""
     async with BlaBlaTexClient() as client:
@@ -69,6 +99,7 @@ async def get_template_guide(project_id: str) -> str:
 
 
 @server.tool()
+@safe_tool
 async def upload_materials(project_id: str, paths: list[str]) -> str:
     """Загрузить материалы из рабочей папки, не открывая скрытые и секретные файлы."""
     url = f"{project_url(project_id)}/upload"
@@ -85,6 +116,7 @@ def file_url(project_id: str, path: str) -> str:
 
 
 @server.tool()
+@safe_tool
 async def list_files(project_id: str) -> str:
     """Получить дерево файлов проекта."""
     async with BlaBlaTexClient() as client:
@@ -92,20 +124,48 @@ async def list_files(project_id: str) -> str:
 
 
 @server.tool()
-async def read_file(project_id: str, path: str, start: int = 1, end: int | None = None) -> str:
-    """Прочитать диапазон строк текстового файла; строки нумеруются с единицы."""
-    if start < 1 or (end is not None and end < start):
-        raise ValueError("Неверный диапазон строк")
+@safe_tool
+async def read_file(
+    project_id: str, path: str, start: int = 1, end: int | None = None, offset: int = 0
+) -> str:
+    """Прочитать строки с 1; offset — смещение символов внутри выбранного диапазона."""
+    if start < 1 or (end is not None and end < start) or offset < 0:
+        raise InputError("Неверный диапазон строк или смещение")
     async with BlaBlaTexClient() as client:
         response = await client.request("GET", file_url(project_id, path))
     if not response.headers.get("content-type", "").startswith("text/plain"):
-        raise ValueError("Файл не является текстовым")
+        raise InputError("Файл не является текстовым")
     lines = response.text.splitlines(keepends=True)
     text = "".join(lines[start - 1 : end])
-    return compact({"path": path, "start": start, "total_lines": len(lines), "content": text})
+    if offset > len(text):
+        raise InputError("Смещение за пределами диапазона")
+    low, high = 0, min(len(text) - offset, 4800)
+    while low < high:
+        size = (low + high + 1) // 2
+        probe = json.dumps(text[offset : offset + size], ensure_ascii=False)
+        if len(probe) <= 4200:
+            low = size
+        else:
+            high = size - 1
+    next_offset = offset + low if offset + low < len(text) else None
+    return json.dumps(
+        {
+            "path": path,
+            "start": start,
+            "end": end,
+            "total_lines": len(lines),
+            "offset": offset,
+            "next_offset": next_offset,
+            "truncated": next_offset is not None,
+            "content": text[offset : offset + low],
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
 
 
 @server.tool()
+@safe_tool
 async def write_file(project_id: str, path: str, content: str) -> str:
     """Записать или создать текстовый файл проекта."""
     async with BlaBlaTexClient() as client:
@@ -119,23 +179,24 @@ async def write_file(project_id: str, path: str, content: str) -> str:
 
 
 @server.tool()
+@safe_tool
 async def edit_file(project_id: str, path: str, old: str, new: str) -> str:
     """Заменить одно уникальное вхождение, сохранив параллельные правки."""
     if not old:
-        raise ValueError("Заменяемый текст не должен быть пустым")
+        raise InputError("Заменяемый текст не должен быть пустым")
     url = file_url(project_id, path)
     async with BlaBlaTexClient() as client:
         for attempt in range(2):
             current = await client.request("GET", url)
             if not current.headers.get("content-type", "").startswith("text/plain"):
-                raise ValueError("Файл не является текстовым")
+                raise InputError("Файл не является текстовым")
             etag = current.headers.get("etag")
             if not etag:
-                raise ValueError("Сервер не сообщил версию файла")
+                raise InputError("Сервер не сообщил версию файла")
             text = current.text
             first = text.find(old)
             if first < 0 or text.find(old, first + 1) >= 0:
-                raise ValueError("Текст не найден или встречается больше одного раза")
+                raise InputError("Текст не найден или встречается больше одного раза")
             try:
                 response = await client.request(
                     "PUT",
@@ -151,6 +212,7 @@ async def edit_file(project_id: str, path: str, old: str, new: str) -> str:
 
 
 @server.tool(name="compile")
+@safe_tool
 async def compile_project(project_id: str) -> str:
     """Запустить сборку и дождаться результата до двух минут."""
     async with BlaBlaTexClient() as client:
@@ -172,6 +234,7 @@ async def compile_project(project_id: str) -> str:
 
 
 @server.tool()
+@safe_tool
 async def run_checks(project_id: str) -> str:
     """Запустить проверки отчёта, дождавшись до 60 секунд."""
     async with BlaBlaTexClient() as client:
@@ -182,6 +245,7 @@ async def run_checks(project_id: str) -> str:
 
 
 @server.tool()
+@safe_tool
 async def download_pdf(project_id: str, path: str | None = None, overwrite: bool = False) -> str:
     """Сохранить PDF последней успешной сборки внутри рабочей папки."""
     project = project_url(project_id)
@@ -194,7 +258,7 @@ async def download_pdf(project_id: str, path: str | None = None, overwrite: bool
         build_id = UUID(latest["id"])
         response = await client.request("GET", f"builds/{build_id}/pdf", max_bytes=50 * 1024 * 1024)
     if not response.headers.get("content-type", "").lower().startswith("application/pdf"):
-        raise ValueError("Сервер вернул не PDF")
+        raise InputError("Сервер вернул не PDF")
     saved = await asyncio.to_thread(save_pdf, destination, response.content, overwrite)
     return compact({"path": saved, "build_id": str(build_id)})
 

@@ -7,6 +7,11 @@ import stat
 import unicodedata
 from pathlib import Path
 
+
+class InputError(ValueError):
+    """Безопасное сообщение об ошибке аргументов инструмента."""
+
+
 TEXT_EXTENSIONS = frozenset(
     ".tex .bib .sty .cls .txt .md .csv .json .jsonl .log .yaml .yml .xml "
     ".py .java .c .cpp .h .js .ts .sql .go .rs .kt .cs .asm".split()
@@ -17,7 +22,7 @@ BINARY_EXTENSIONS = frozenset(".png .jpg .jpeg .svg .pdf .docx .pptx .xlsx .ipyn
 def validate_project_path(path: str) -> None:
     """Проверить правила имён проекта из архитектуры 9.8."""
     if len(path) > 255 or unicodedata.normalize("NFC", path) != path:
-        raise ValueError("Недопустимый путь файла")
+        raise InputError("Недопустимый путь файла")
     for part in path.split("/"):
         if (
             not part
@@ -30,14 +35,14 @@ def validate_project_path(path: str) -> None:
                 for c in part
             )
         ):
-            raise ValueError("Недопустимый путь файла")
+            raise InputError("Недопустимый путь файла")
 
 
 def save_pdf(path: str, content: bytes, overwrite: bool) -> str:
     """Атомарно сохранить PDF внутри рабочей папки без перехода по симлинкам."""
     validate_project_path(path)
     if not path.lower().endswith(".pdf"):
-        raise ValueError("Имя файла должно оканчиваться на .pdf")
+        raise InputError("Имя файла должно оканчиваться на .pdf")
     parts = path.split("/")
     fd = os.open(Path.cwd(), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     tmp = None
@@ -76,7 +81,7 @@ def save_pdf(path: str, content: bytes, overwrite: bool) -> str:
 def load_materials(paths: list[str]) -> list[tuple[str, tuple[str, bytes, str]]]:
     """Проверить все файлы до загрузки; чтение без перехода по новым симлинкам."""
     if not 1 <= len(paths) <= 100:
-        raise ValueError("Нужно от 1 до 100 файлов")
+        raise InputError("Нужно от 1 до 100 файлов")
     root = Path.cwd().resolve(strict=True)
     result: list[tuple[str, tuple[str, bytes, str]]] = []
     total = 0
@@ -86,21 +91,21 @@ def load_materials(paths: list[str]) -> list[tuple[str, tuple[str, bytes, str]]]
         if ".." in expanded.parts or any(
             p.startswith(".") and p not in (".", "..") for p in expanded.parts
         ):
-            raise ValueError("Скрытые файлы и переходы за пределы папки запрещены")
+            raise InputError("Скрытые файлы и переходы за пределы папки запрещены")
         resolved = expanded.resolve(strict=True)
         try:
             relative = resolved.relative_to(root)
         except ValueError:
-            raise ValueError("Разрешены только файлы внутри рабочей папки") from None
+            raise InputError("Разрешены только файлы внутри рабочей папки") from None
         if not relative.parts or any(p.startswith(".") for p in relative.parts):
-            raise ValueError("Скрытые файлы запрещены")
+            raise InputError("Скрытые файлы запрещены")
         name = resolved.name
         validate_project_path(f"materials/{name}")
         suffix = resolved.suffix.lower()
         if suffix not in TEXT_EXTENSIONS | BINARY_EXTENSIONS or suffix in {".key", ".pem"}:
-            raise ValueError("Тип файла не разрешён")
+            raise InputError("Тип файла не разрешён")
         if name in names:
-            raise ValueError("Имена загружаемых файлов должны различаться")
+            raise InputError("Имена загружаемых файлов должны различаться")
         names.add(name)
         fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
@@ -112,18 +117,18 @@ def load_materials(paths: list[str]) -> list[tuple[str, tuple[str, bytes, str]]]
             with os.fdopen(file_fd, "rb") as file:
                 info = os.fstat(file.fileno())
                 if not stat.S_ISREG(info.st_mode):
-                    raise ValueError("Можно загружать только обычные файлы")
+                    raise InputError("Можно загружать только обычные файлы")
                 limit = 2 * 1024 * 1024 if suffix in TEXT_EXTENSIONS else 20 * 1024 * 1024
                 if info.st_size > limit:
-                    raise ValueError("Превышен лимит размера файла")
+                    raise InputError("Превышен лимит размера файла")
                 content = file.read(limit + 1)
                 if len(content) > limit:
-                    raise ValueError("Превышен лимит размера файла")
+                    raise InputError("Превышен лимит размера файла")
         finally:
             os.close(fd)
         total += len(content)
         if total > 200 * 1024 * 1024:
-            raise ValueError("Превышен лимит размера запроса")
+            raise InputError("Превышен лимит размера запроса")
         result.append(
             ("files", (name, content, mimetypes.guess_type(name)[0] or "application/octet-stream"))
         )
