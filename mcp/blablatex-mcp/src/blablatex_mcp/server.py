@@ -5,6 +5,7 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 from functools import wraps
+from importlib.resources import files
 from urllib.parse import quote
 from uuid import UUID
 
@@ -22,7 +23,8 @@ from blablatex_mcp.local_files import (
 
 # SDK на INFO пишет аргументы и сообщения API; они могут содержать данные пользователя.
 logging.getLogger("mcp.server.mcpserver.server").setLevel(logging.WARNING)
-server = MCPServer("BlaBlaTex", version="0.1.0")
+instructions = files("blablatex_mcp").joinpath("lab-report.md").read_text(encoding="utf-8")
+server = MCPServer("BlaBlaTex", version="0.1.0", instructions=instructions)
 
 
 def safe_tool[**P, T](func: Callable[P, Awaitable[T]]) -> Callable[P, Awaitable[T]]:
