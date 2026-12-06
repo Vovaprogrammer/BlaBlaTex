@@ -1,0 +1,40 @@
+\section{Разработка и проверка решения}
+
+\subsection{Модель переходов}
+
+На рисунке~\ref{fig:flow} показан путь заявки в синтетическом примере.
+Запрос о недопустимом переходе возвращает описание ошибки в формате
+Problem Details \cite{problems}. При чтении текущего статуса правила
+кэширования задаются заголовками HTTP \cite{http-cache}.
+
+\begin{figure}
+  \centering
+  \input{figures/request-flow}
+  \caption{Путь учебной заявки}
+  \label{fig:flow}
+\end{figure}
+
+\subsection{Проверка на синтетической заявке}
+
+Содержимое контрольного сообщения можно канонизировать перед сравнением
+\cite{canonical-json}. Настройки TLS \cite{tls} и формат сообщений
+HTTP/1.1 \cite{http-wire} относятся к передаче запроса. Для проверки
+логики переходов используется журнал в таблице~\ref{tab:transitions}.
+
+\begin{bbttable}{Журнал переходов тестовой заявки}{tab:transitions}
+  \begin{tabular}{|l|l|l|}
+    \hline
+    Событие & Исходный статус & Новый статус \\ \hline
+    Назначение & Зарегистрирована & В работе \\ \hline
+    Публикация ответа & В работе & Ответ готов \\ \hline
+    Подтверждение & Ответ готов & Закрыта \\ \hline
+  \end{tabular}
+\end{bbttable}
+
+В этом примере доля допустимых переходов определяется по формуле~\eqref{eq:share}.
+\begin{equation}
+  q = \frac{n_{\mathrm{valid}}}{n_{\mathrm{total}}},
+  \label{eq:share}
+\end{equation}
+где \(n_{\mathrm{valid}}\) — число допустимых переходов,
+\(n_{\mathrm{total}}\) — число проверенных. В примере \(q=1\).

@@ -1,5 +1,7 @@
 \documentclass{mtuci-report}
 \usepackage{vkr-layout}
+\usepackage[backend=biber,style=gost-numeric,sorting=none]{biblatex}
+\addbibresource{references.bib}
 \usepackage[hidelinks]{hyperref}
 \input{meta}
 
@@ -15,5 +17,8 @@
 \input{sections/analysis}
 \input{sections/solution}
 \input{sections/conclusion}
+\section*{Список использованных источников}
+\addcontentsline{toc}{section}{Список использованных источников}
+\printbibliography[heading=none]
 \input{sections/appendix}
 \end{document}
