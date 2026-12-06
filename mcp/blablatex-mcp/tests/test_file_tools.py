@@ -15,14 +15,17 @@ BUILD = "9d24be1e-86f7-4e65-aed9-38c9c8850d41"
 
 async def test_read_long_line_in_resumable_pages(monkeypatch: pytest.MonkeyPatch) -> None:
     text = ('A\\n\\t"Б' * 3000) + "конец"
-    transport = httpx.MockTransport(lambda request: httpx.Response(200, text=text))
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, text=text, headers={"etag": '"1"'})
+    )
     monkeypatch.setattr(module, "BlaBlaTexClient", lambda: BlaBlaTexClient(transport=transport))
     parts: list[str] = []
     offset = 0
     async with Client(module.server) as client:
         while True:
             result = await client.call_tool(
-                "read_file", {"project_id": PROJECT, "path": "a.tex", "offset": offset}
+                "read_file",
+                {"project_id": PROJECT, "path": "a.tex", "offset": offset, "expected_etag": '"1"'},
             )
             assert not result.is_error
             assert len(result.content[0].text) < 5000
@@ -34,6 +37,36 @@ async def test_read_long_line_in_resumable_pages(monkeypatch: pytest.MonkeyPatch
             assert page["truncated"] and page["next_offset"] > offset
             offset = page["next_offset"]
     assert "".join(parts) == text
+
+
+async def test_read_version_and_lf_semantics(monkeypatch: pytest.MonkeyPatch) -> None:
+    responses = iter(
+        [
+            httpx.Response(200, text="a\u2028b\u0085c\rd\nend", headers={"etag": '"1"'}),
+            httpx.Response(200, text="changed", headers={"etag": '"2"'}),
+        ]
+    )
+    monkeypatch.setattr(
+        module,
+        "BlaBlaTexClient",
+        lambda: BlaBlaTexClient(transport=httpx.MockTransport(lambda request: next(responses))),
+    )
+    async with Client(module.server) as client:
+        first = await client.call_tool(
+            "read_file", {"project_id": PROJECT, "path": "a.tex", "end": 1}
+        )
+        body = json.loads(first.content[0].text)
+        assert body["content"] == "a\u2028b\u0085c\rd\n"
+        assert body["etag"] == '"1"' and body["total_lines"] == 2
+        changed = await client.call_tool(
+            "read_file",
+            {"project_id": PROJECT, "path": "a.tex", "offset": 1, "expected_etag": body["etag"]},
+        )
+        assert changed.is_error and "Файл изменился" in changed.content[0].text
+        too_large = await client.call_tool(
+            "read_file", {"project_id": PROJECT, "path": "a.tex", "end": 10**1000}
+        )
+        assert too_large.is_error
 
 
 async def test_edit_reloads_on_conflict(monkeypatch: pytest.MonkeyPatch) -> None:
