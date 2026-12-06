@@ -25,13 +25,15 @@
 
 \vfill
 \newcommand{\vkrTitlePerson}[2]{#1 & #2 & \vkrBlank{2.6cm}\\}
-\newcommand{\vkrTitleConsultant}[2]{\vkrTitlePerson{Консультант}{#1\space (#2)}}
-\begin{tabularx}{\linewidth}{@{}lXl@{}}
+\newcommand{\vkrTitleConsultant}[2]{%
+  \vkrTitlePerson{Консультант}{#1\ifstrempty{#2}{}{\space (#2)}}}
+{\centering
+\begin{tabularx}{.82\linewidth}{@{}lXl@{}}
   \vkrTitlePerson{Студент}{\vkrField{\bbtFullName}}
   \vkrTitlePerson{Руководитель}{\vkrField{\bbtVkrSupervisor}}
   \vkrTitlePerson{Рецензент}{\vkrField{\bbtVkrReviewer}}
   \bbtVkrConsultantRows{\vkrTitleConsultant}
-\end{tabularx}
+\end{tabularx}\par}
 
 \vfill
 {\centering\bbtCity\space\bbtYear\space г.\par}

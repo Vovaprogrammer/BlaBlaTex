@@ -458,6 +458,98 @@ async def test_thesis_front_matter_page_order(
     assert (page.status, page.first_page, page.build_id) == ("mapped", first_page, build.id)
 
 
+async def test_mtuci_vkr_builds_both_documents_with_scans(
+    app: FastAPI, user_client: AsyncClient, build_worker: BuildWorker, compiler: CompilerClient
+) -> None:
+    app.state.templates = load_templates(TEMPLATES_DIR)
+    build_worker.compiler = compiler
+    response = await user_client.post(
+        "/api/v1/projects",
+        json={
+            "title": "Синтетическая записка",
+            "template_slug": "mtuci-vkr",
+            "fields": {},
+            "vkr": {
+                "title": {"topic": "Проектирование журнала", "supervisor": "М. О. Кузнецова"},
+                "assignment": {
+                    "rows": [
+                        {
+                            "question": "Проверка синтетического журнала",
+                            "volume_percent": 60,
+                            "due_date": "2026-05-29",
+                        }
+                    ]
+                },
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    project = f"/api/v1/projects/{response.json()['id']}"
+    example = TEMPLATES_DIR / "_examples" / "vkr-thesis"
+    for path in sorted(example.rglob("*")):
+        relative = path.relative_to(example).as_posix()
+        if not path.is_file() or relative.split("/")[0] not in {
+            "sections",
+            "figures",
+            "references.bib",
+        }:
+            continue
+        url = f"{project}/files/{relative}"
+        old = await user_client.get(url)
+        assert old.status_code in (200, 404), old.text
+        exists = old.status_code == 200
+        condition = {"If-Match": old.headers["etag"]} if exists else {"If-None-Match": "*"}
+        written = await user_client.put(
+            url, content=path.read_bytes(), headers={"Content-Type": "text/plain", **condition}
+        )
+        assert written.status_code == (200 if exists else 201), written.text
+
+    scans = {
+        "title": ["SignedTitle"],
+        "assignment": ["SignedAssignmentA", "SignedAssignmentB", "SignedAssignmentC"],
+        "supervisor_review": ["SignedSupervisorReview"],
+        "review": ["SignedReview"],
+    }
+    for slot, labels in scans.items():
+        tex = (
+            r"\documentclass[a4paper]{article}\pagestyle{empty}\begin{document}"
+            + r"\newpage ".join(labels)
+            + r"\end{document}"
+        )
+        scan = await compiler.compile(
+            pack_project([("scan.tex", tex.encode())]), main="scan.tex", engine="xelatex"
+        )
+        assert scan.status == "ok" and scan.pdf is not None, scan.log[-4000:]
+        upload = await user_client.put(
+            f"{project}/vkr/scans/{slot}", files={"file": (f"{slot}.pdf", scan.pdf)}
+        )
+        assert upload.status_code == 200, upload.text
+
+    printed = await _document_pdf(user_client, build_worker, project, "main")
+    electronic = await _document_pdf(user_client, build_worker, project, "electronic")
+    print_pages = extract_text(io.BytesIO(printed)).strip("\f").split("\f")
+    electronic_pages = extract_text(io.BytesIO(electronic)).strip("\f").split("\f")
+    signed_pages = [label for labels in scans.values() for label in labels]
+    assert len(electronic_pages) == len(print_pages) + 1
+    assert [page.strip() for page in electronic_pages[:6]] == signed_pages
+    assert "Проектирование журнала" in print_pages[0]
+    assert "Проверка синтетического журнала" in print_pages[1]
+    assert "29.05.2026" in print_pages[1]
+    assert "Задание принял к исполнению" in print_pages[2]
+    assert "ОТЗЫВ РУКОВОДИТЕЛЯ" in print_pages[3]
+    assert "РЕЦЕНЗИЯ" in print_pages[4]
+    assert all(label not in "".join(print_pages) for label in signed_pages)
+
+    for pages, contents, chapter in [(print_pages, 7, 9), (electronic_pages, 8, 10)]:
+        assert "АННОТАЦИЯ" in pages[contents - 2]
+        assert pages[contents - 1].startswith("СОДЕРЖАНИЕ")
+        assert pages[contents - 1].strip().splitlines()[-1] == str(contents)
+        assert "Анализ предметной области" in pages[chapter - 1]
+        assert pages[chapter - 1].strip().splitlines()[-1] == str(chapter)
+        for page in pages[: contents - 1]:
+            assert not any(line.strip().isdigit() for line in page.splitlines())
+
+
 async def test_defense_documents_compile_the_same_slides_from_different_main_files(
     app: FastAPI, user_client: AsyncClient, build_worker: BuildWorker, compiler: CompilerClient
 ) -> None:
