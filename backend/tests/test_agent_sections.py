@@ -619,8 +619,15 @@ async def test_request_budget_is_shared_across_sections(
     monkeypatch.setattr(
         runner, "get_model", lambda role, key: FunctionModel(stream_function=stream)
     )
-    result = await runner.run_agent(make_request(make_tools(), "one", "two"))
-    assert (result.status, result.error) == ("failed", runner.REQUEST_LIMIT_ERROR)
+    tools = make_tools()
+    result = await runner.run_agent(make_request(tools, "one", "two"))
+    assert result.status == "failed"
+    assert (
+        result.error
+        == runner.REQUEST_LIMIT_ERROR + " Правки сохранены. Изменено путей в проекте: 1."
+    )
+    assert tools.content("sections/one.tex") == "body one"
+    assert "Исходный текст." in tools.content("sections/two.tex")
     assert calls == 2 and result.usage.tokens_in > 0
 
 
