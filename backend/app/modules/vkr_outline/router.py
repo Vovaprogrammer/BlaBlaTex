@@ -19,7 +19,6 @@ from app.modules.builds.dependencies import (
 )
 from app.modules.projects.dependencies import OwnedProject
 from app.modules.projects.tools import DEFAULT_MAX_RESULTS
-from app.modules.vkr_outline.index import index_outline
 from app.modules.vkr_outline.pdf import resolve_page
 from app.modules.vkr_outline.schemas import VkrOutline, VkrPage, VkrSearchOut
 from app.modules.vkr_outline.search import MAX_VKR_SEARCH_RESULTS, search_outline
@@ -51,9 +50,9 @@ async def get_vkr_page(
     if build is None or build.project_id != project.id:
         raise AppError(ErrorCode.NOT_FOUND, BUILD_NOT_FOUND_MESSAGE, 404)
     require_document_access(build.document, principal)
-    main, files = await load_sources(session, project)
+    sources = await load_sources(session, project)
     await start_synctex_request(request, principal.user, session)
-    outline = await asyncio.to_thread(index_outline, main, files)
+    outline = await asyncio.to_thread(sources.index)
     return await resolve_page(
         storage,
         compiler,
@@ -74,14 +73,15 @@ async def search_vkr_sources(
     source_revision: Annotated[str | None, Query(pattern=r"^[a-f0-9]{64}$")] = None,
 ) -> VkrSearchOut:
     """Подстрока в исходниках карты с диапазонами глав и подразделов."""
-    main, files = await load_sources(session, project)
+    sources = await load_sources(session, project)
     await session.close()
     return await asyncio.to_thread(
         search_outline,
-        main,
-        files,
+        sources.main,
+        sources.files,
         q,
         max_results,
         section_id=section_id,
         source_revision=source_revision,
+        snapshot_revision=sources.revision,
     )

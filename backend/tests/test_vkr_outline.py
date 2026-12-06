@@ -2,13 +2,14 @@
 
 from uuid import UUID
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.projects.service import get_project
 from app.modules.projects.tools import read_lines
 from app.modules.vkr_outline.index import SourceFile, index_outline
-from app.modules.vkr_outline.service import get_outline
+from app.modules.vkr_outline.service import get_outline, load_sources
 from tests.helpers import CreateProject
 
 
@@ -99,11 +100,13 @@ def test_outline_ignores_include_examples_in_inline_code_and_escaped_commands() 
     main = "\n".join(
         [
             r"\section{Примеры}",
-            r"\verb|\input{example}|",
+            r"\verb|\input{example}%|",
+            r"\verb|\begin{lstlisting}|",
             r"\lstinline[language=TeX]|\include{example}|",
             r"\\input{example}",
             r"\begin{verbatim}\input{example}\end{verbatim}",
-            r"\input{real}",
+            r"\input real.TEX",
+            r"\input{final.TEX}",
         ]
     )
     outline = index_outline(
@@ -111,11 +114,31 @@ def test_outline_ignores_include_examples_in_inline_code_and_escaped_commands() 
         {
             "main.tex": SourceFile(main, 1),
             "example.tex": SourceFile(r"\section{Демонстрация}", 2),
-            "real.tex": SourceFile(r"\section{Настоящий раздел}", 3),
+            "real.TEX": SourceFile(r"\section{Настоящий раздел}", 3),
+            "final.TEX": SourceFile(r"\section{Финал}", 4),
         },
     )
-    assert [section.title for section in outline.sections] == ["Примеры", "Настоящий раздел"]
+    assert [section.title for section in outline.sections] == [
+        "Примеры",
+        "Настоящий раздел",
+        "Финал",
+    ]
     assert not outline.incomplete
+
+
+def test_draft_with_tasks_and_empty_goal() -> None:
+    outline = index_outline(
+        "thesis.tex",
+        {
+            "thesis.tex": SourceFile(
+                "\\chapter*{Введение}\nЦель работы:\nЗадачи:\n\\begin{enumerate}\n"
+                "\\item Проверить главу.\n\\end{enumerate}\n",
+                1,
+            )
+        },
+    )
+    assert outline.introduction.goal is None
+    assert outline.introduction.tasks == ["Проверить главу."]
 
 
 def test_incomplete_includes_keep_readable_sections() -> None:
@@ -131,7 +154,10 @@ def test_incomplete_includes_keep_readable_sections() -> None:
 
 
 async def test_outline_for_saved_draft_updates_after_write(
-    create_project: CreateProject, user_client: AsyncClient, db_session: AsyncSession
+    create_project: CreateProject,
+    user_client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pid = (await create_project("test-vkr"))["id"]
     project = await get_project(db_session, UUID(pid))
@@ -153,3 +179,29 @@ async def test_outline_for_saved_draft_updates_after_write(
     assert outline.sections[0].title == "Обновлённое введение"
     assert outline.sections[0].heading.start_line == 2
     assert outline.sections[0].heading.version == updated.json()["version"]
+
+    for path in ("connected.TEX", "unreferenced.tex"):
+        created = await user_client.put(
+            f"/api/v1/projects/{pid}/files/{path}",
+            content=r"\chapter{Подключённая глава}",
+            headers={"If-None-Match": "*", "Content-Type": "text/plain"},
+        )
+        assert created.status_code == 200 or created.status_code == 201, created.text
+    updated_main = await user_client.get(f"/api/v1/projects/{pid}/files/thesis.tex")
+    changed = await user_client.put(
+        f"/api/v1/projects/{pid}/files/thesis.tex",
+        content="\\begin{document}\n\\input connected.TEX\n\\end{document}\n",
+        headers={"If-Match": updated_main.headers["etag"], "Content-Type": "text/plain"},
+    )
+    assert changed.status_code == 200, changed.text
+    snapshot = await load_sources(db_session, project)
+    assert set(snapshot.files) == {"thesis.tex", "connected.TEX"}
+    assert snapshot.index().sections[0].heading.path == "connected.TEX"
+
+    monkeypatch.setattr(
+        "app.modules.vkr_outline.service._MAX_SOURCE_BYTES",
+        len(snapshot.files["thesis.tex"].content.encode()),
+    )
+    bounded = await load_sources(db_session, project)
+    assert set(bounded.files) == {"thesis.tex"}
+    assert bounded.index().incomplete

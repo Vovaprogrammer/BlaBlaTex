@@ -56,6 +56,25 @@ def test_search_uses_deepest_ranges_and_filters_before_limit() -> None:
     assert result.text == "1\tПодстрока_100%."
 
 
+def test_scoped_search_stops_before_indented_sibling_heading() -> None:
+    main = "main.tex"
+    files = {main: SourceFile("\\chapter{Первая}\nТекст.\n  \\chapter{Соседняя}\n", 1)}
+    outline = index_outline(main, files)
+    first, second = outline.sections
+    assert first.ranges[0].end_line == 2
+    result = search_outline(
+        main,
+        files,
+        "Соседняя",
+        50,
+        section_id=first.section_id,
+        source_revision=outline.source_revision,
+    )
+    assert result.items == []
+    unscoped = search_outline(main, files, "Соседняя", 50)
+    assert [loc.section_id for loc in unscoped.items[0].locations] == [second.section_id]
+
+
 async def test_page_rejects_nearby_text_and_stale_sources_and_uses_cache(
     user_client: AsyncClient,
     create_project: CreateProject,
