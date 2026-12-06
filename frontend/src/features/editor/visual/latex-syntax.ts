@@ -86,6 +86,20 @@ export function lineAt(source: string, offset: number) {
   return source.slice(0, offset).split('\n').length;
 }
 
+export function textOffsetInSource(source: string, offset: number) {
+  let visible = 0;
+  let raw = 0;
+  const token =
+    /\\(?:textbackslash\{\}|textasciicircum\{\}|textasciitilde\{\}|[{}#$%&_])|\r\n|[\s\S]/gy;
+  while (visible < offset) {
+    const match = token.exec(source);
+    if (!match) break;
+    raw = token.lastIndex;
+    visible += 1;
+  }
+  return raw;
+}
+
 export function escapedControlEnd(source: string, control: Control) {
   const bare = sourceText(source, control);
   if (literalByEscape.has(bare)) return control.to;

@@ -1,9 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type FocusEvent, type SyntheticEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import type { ProjectFile } from '@/features/workspace/file-tree-data';
 import type { EditorCursor, EditorTarget } from '../editor-navigation';
-import { parseLatex, updateLatexPart, type LatexBlock, type TextPart } from './latex-blocks';
-import { escapeLatexText, lineAt, replaceLatexRange, sourceText } from './latex-syntax';
+import {
+  documentBounds,
+  parseLatex,
+  updateLatexPart,
+  type LatexBlock,
+  type TextPart,
+} from './latex-blocks';
+import type { InsertionAnchor } from './latex-insert';
+import {
+  escapeLatexText,
+  lineAt,
+  replaceLatexRange,
+  sourceText,
+  textOffsetInSource,
+} from './latex-syntax';
+import { StructurePreview } from './structure-preview';
 
 const styleClasses = {
   plain: '',
@@ -15,20 +30,41 @@ const styleClasses = {
 const fieldClass =
   'min-w-0 rounded-md border border-transparent bg-transparent px-2 py-1 hover:border-border focus-visible:border-ring focus-visible:outline-none';
 
+type Field = HTMLInputElement | HTMLTextAreaElement;
+
+function anchorFor(blockAfter: number, part: TextPart, field: Field, raw: string): InsertionAnchor {
+  const start = field.selectionStart ?? 0;
+  const end = field.selectionEnd ?? start;
+  return {
+    blockAfter,
+    inline: {
+      from: part.from + textOffsetInSource(raw, start),
+      to: part.from + textOffsetInSource(raw, end),
+    },
+    sample: field.value.slice(start, end),
+  };
+}
+
 export function VisualEditor({
+  id,
+  files,
   path,
   value,
   readOnly,
   target,
   onChange,
   onCursor,
+  onAnchor,
 }: {
+  id: string;
+  files: ProjectFile[];
   path: string;
   value: string;
   readOnly: boolean;
   target?: EditorTarget;
   onChange: (value: string) => void;
   onCursor?: (cursor: EditorCursor) => void;
+  onAnchor: (anchor: InsertionAnchor, source: string) => void;
 }) {
   const [edited, setEdited] = useState<{ source: string; blocks: LatexBlock[] }>();
   const blocks = useMemo(
@@ -51,22 +87,43 @@ export function VisualEditor({
     (block.querySelector<HTMLElement>('input, textarea, summary') ?? block).focus();
   }, [blocks, path, target]);
 
-  function report(part: TextPart, text: string, offset: number) {
-    onCursor?.({ path, line: lineAt(value, part.from) + lineAt(text, offset) - 1 });
+  function report(block: LatexBlock, part: TextPart, field: Field) {
+    onAnchor(
+      block.kind === 'paragraph' && part.style === 'plain'
+        ? anchorFor(block.to, part, field, sourceText(value, part))
+        : { blockAfter: block.to },
+      value,
+    );
+    onCursor?.({
+      path,
+      line: lineAt(value, part.from) + lineAt(field.value, field.selectionStart ?? 0) - 1,
+    });
   }
-  function change(part: TextPart, text: string, multiline: boolean) {
+  function change(block: LatexBlock, part: TextPart, field: Field, multiline: boolean) {
     const normalized = multiline
-      ? text.replace(/\r?\n/g, eol)
-      : text.replace(/\s*[\r\n]+\s*/g, ' ');
+      ? field.value.replace(/\r?\n/g, eol)
+      : field.value.replace(/\s*[\r\n]+\s*/g, ' ');
     const escaped = escapeLatexText(normalized);
     const source = replaceLatexRange(value, part, escaped);
+    const blockAfter = block.to + escaped.length - (part.to - part.from);
+    onAnchor(
+      block.kind === 'paragraph' && part.style === 'plain'
+        ? anchorFor(blockAfter, part, field, escaped)
+        : { blockAfter },
+      source,
+    );
     setEdited({ source, blocks: updateLatexPart(blocks, part, normalized, escaped.length) });
     onChange(source);
   }
   function appendParagraph() {
+    const offset = documentBounds(value, blocks).to;
+    const before = value.slice(0, offset);
     const separator =
-      !value || /\r?\n[ \t]*\r?\n$/.test(value) ? '' : value.endsWith('\n') ? eol : eol + eol;
-    onChange(value + separator + 'Новый абзац');
+      !before || /\r?\n[ \t]*\r?\n$/.test(before) ? '' : before.endsWith('\n') ? eol : eol + eol;
+    onChange(
+      replaceLatexRange(value, { from: offset, to: offset }, separator + 'Новый абзац' + eol),
+    );
+    onAnchor({}, value);
   }
   return (
     <div
@@ -96,21 +153,9 @@ export function VisualEditor({
                   )}
                   value={block.text.text}
                   readOnly={readOnly}
-                  onFocus={(event) =>
-                    report(
-                      block.text,
-                      event.currentTarget.value,
-                      event.currentTarget.selectionStart ?? 0,
-                    )
-                  }
-                  onSelect={(event) =>
-                    report(
-                      block.text,
-                      event.currentTarget.value,
-                      event.currentTarget.selectionStart ?? 0,
-                    )
-                  }
-                  onChange={(event) => change(block.text, event.target.value, false)}
+                  onFocus={(event) => report(block, block.text, event.currentTarget)}
+                  onSelect={(event) => report(block, block.text, event.currentTarget)}
+                  onChange={(event) => change(block, block.text, event.currentTarget, false)}
                 />
               </label>
             );
@@ -123,20 +168,9 @@ export function VisualEditor({
                     'aria-label': 'Текст абзаца',
                     value: part.text,
                     readOnly,
-                    onFocus: (event: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) =>
-                      report(
-                        part,
-                        event.currentTarget.value,
-                        event.currentTarget.selectionStart ?? 0,
-                      ),
-                    onSelect: (
-                      event: React.SyntheticEvent<HTMLInputElement | HTMLTextAreaElement>,
-                    ) =>
-                      report(
-                        part,
-                        event.currentTarget.value,
-                        event.currentTarget.selectionStart ?? 0,
-                      ),
+                    onFocus: (event: FocusEvent<Field>) => report(block, part, event.currentTarget),
+                    onSelect: (event: SyntheticEvent<Field>) =>
+                      report(block, part, event.currentTarget),
                   };
                   if (block.parts.length === 1 || part.text.includes('\n')) {
                     return (
@@ -149,7 +183,7 @@ export function VisualEditor({
                           styleClasses[part.style],
                           'field-sizing-content min-h-12 w-full resize-y leading-relaxed',
                         )}
-                        onChange={(event) => change(part, event.target.value, true)}
+                        onChange={(event) => change(block, part, event.currentTarget, true)}
                       />
                     );
                   }
@@ -163,13 +197,34 @@ export function VisualEditor({
                         styleClasses[part.style],
                         'field-sizing-content max-w-full',
                       )}
-                      onChange={(event) => change(part, event.target.value, false)}
+                      onChange={(event) => change(block, part, event.currentTarget, false)}
                     />
                   );
                 })}
               </div>
             );
           }
+          const selectBlock = () => {
+            onAnchor({ blockAfter: block.to }, value);
+            onCursor?.({ path, line: location['data-visual-line'] });
+          };
+          if (
+            block.kind !== 'latex' &&
+            block.kind !== 'comment' &&
+            block.kind !== 'document-start' &&
+            block.kind !== 'document-end'
+          )
+            return (
+              <div
+                key={index}
+                {...location}
+                tabIndex={0}
+                onFocus={selectBlock}
+                className="rounded-lg border bg-secondary/30 p-3 focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <StructurePreview id={id} block={block} files={files} />
+              </div>
+            );
           return (
             <details
               key={index}
@@ -178,7 +233,7 @@ export function VisualEditor({
             >
               <summary
                 className="cursor-pointer break-words text-muted-foreground"
-                onFocus={() => onCursor?.({ path, line: location['data-visual-line'] })}
+                onFocus={selectBlock}
               >
                 {block.kind === 'comment' ? 'Комментарий LaTeX' : 'Фрагмент LaTeX'}
               </summary>

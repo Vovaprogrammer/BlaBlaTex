@@ -2,7 +2,6 @@ import {
   argumentAt,
   commentEnd,
   controlAt,
-  delimitedEnd,
   environmentEnd,
   escapedControlEnd,
   literalEnd,
@@ -12,16 +11,20 @@ import {
   type Control,
   type SourceRange,
 } from './latex-syntax';
+import { mathBlock, structureAt, type LatexStructure } from './latex-structures';
 
 export type TextPart = SourceRange & {
   style: 'plain' | 'bold' | 'italic' | 'underline' | 'monospace';
   text: string;
 };
+type RawKind = 'latex' | 'comment' | 'document-start' | 'document-end';
+
 export type LatexBlock = SourceRange &
   (
     | { kind: 'heading'; level: number; text: TextPart }
     | { kind: 'paragraph'; parts: TextPart[] }
-    | { kind: 'latex' | 'comment' }
+    | { [Kind in RawKind]: { kind: Kind } }[RawKind]
+    | LatexStructure
   );
 
 const headings = ['chapter', 'section', 'subsection', 'subsubsection'];
@@ -57,11 +60,7 @@ function unknownEnd(source: string, control: Control) {
     );
   }
   if (name === 'verb' || name === 'verb*') return literalEnd(source, to);
-  if (name === '(' || name === '[')
-    return Math.min(
-      source.length,
-      (delimitedEnd(source, to, name === '(' ? '\\)' : '\\]') ?? source.length) + 2,
-    );
+  if (name === '(' || name === '[') return source.length;
   if (/^(?:catcode|makeatletter|ExplSyntaxOn|if[a-zA-Z]*|def|gdef|edef|xdef|let)$/.test(name))
     return source.length;
   let end = to;
@@ -100,13 +99,30 @@ export function parseLatex(source: string): LatexBlock[] {
       at = raw('comment', at, commentEnd(source, at));
     } else if (char === '$') {
       const delimiter = source[at + 1] === '$' ? '$$' : '$';
-      const end = delimitedEnd(source, at + delimiter.length, delimiter);
-      at = raw('latex', at, end === undefined ? source.length : end + delimiter.length);
+      const math = mathBlock(source, at, delimiter, delimiter, delimiter === '$$');
+      if (math) {
+        flush();
+        blocks.push(math);
+        at = math.to;
+      } else at = raw('latex', at, source.length);
     } else if (char === '{' || char === '}') {
       at = raw('latex', at, char === '{' ? (argumentAt(source, at)?.to ?? source.length) : at + 1);
     } else {
       const control = controlAt(source, at);
       if (control && !escapedControlEnd(source, control)) {
+        if (control.name === 'begin' || control.name === 'end') {
+          const arg = argumentAt(source, control.to);
+          if (arg && sourceText(source, arg.value) === 'document') {
+            flush();
+            blocks.push({
+              kind: control.name === 'begin' ? 'document-start' : 'document-end',
+              from: at,
+              to: arg.to,
+            });
+            at = arg.to;
+            continue;
+          }
+        }
         const level = headings.indexOf(control.name.replace(/\*$/, ''));
         const style = styles.get(control.name);
         const argument = level >= 0 || style ? argumentAt(source, control.to) : undefined;
@@ -120,6 +136,13 @@ export function parseLatex(source: string): LatexBlock[] {
         if (argument && text && style) {
           parts.push(text);
           at = argument.to;
+          continue;
+        }
+        const structure = structureAt(source, control);
+        if (structure) {
+          flush();
+          blocks.push(structure);
+          at = structure.to;
           continue;
         }
         at = raw('latex', at, unknownEnd(source, control));
@@ -153,6 +176,14 @@ export function parseLatex(source: string): LatexBlock[] {
   }
   flush();
   return blocks;
+}
+
+export function documentBounds(source: string, blocks = parseLatex(source)): SourceRange {
+  const start = blocks.find((block) => block.kind === 'document-start');
+  const end = blocks.find(
+    (block) => block.kind === 'document-end' && block.from >= (start?.to ?? 0),
+  );
+  return { from: start?.to ?? 0, to: end?.from ?? source.length };
 }
 
 export function updateLatexPart(
