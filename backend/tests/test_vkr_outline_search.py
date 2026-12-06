@@ -99,6 +99,13 @@ async def test_page_rejects_nearby_text_and_stale_sources_and_uses_cache(
     fake.synctex_answers["edit"]["source"]["line"] = heading.start_line
     assert (await current_page()).first_page == 1
 
+    # Оба заголовка могли попасть на разные страницы, но SyncTeX видит одну строку.
+    outline.sections.append(outline.sections[0].model_copy(update={"section_id": "same-line"}))
+    calls = len(fake.synctex_requests)
+    assert (await current_page()).status == "unavailable"
+    assert len(fake.synctex_requests) == calls
+    outline.sections.pop()
+
     revision = build.vkr_source_revision
     build.vkr_source_revision = None
     assert (await current_page()).status == "unavailable"
