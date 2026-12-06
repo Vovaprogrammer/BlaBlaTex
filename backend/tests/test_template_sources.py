@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from app.core.config import TEMPLATES_DIR
 from app.modules.templates.registry import load_templates
 from tests.helpers import TEMPLATE_FIXTURES
 from tests.template_sources import backend_macros, sample_meta_problems, source_problems
@@ -164,3 +165,13 @@ def test_sample_meta_problems_without_file_text() -> None:
         "собирает шаблон не так, как у студента"
         for name in sorted(backend_macros(manifest))
     ]
+
+
+def test_vkr_sample_meta_requires_the_row_formatter_argument() -> None:
+    manifest = load_templates(TEMPLATES_DIR)["mtuci-vkr"].manifest
+    sample = (TEMPLATES_DIR / "mtuci-vkr" / "meta.sample.tex").read_text(encoding="utf-8")
+    assert sample_meta_problems("mtuci-vkr/meta.sample.tex", manifest, sample) == []
+
+    sample = sample.replace(r"\def\bbtVkrAssignmentRows#1", r"\def\bbtVkrAssignmentRows")
+    problems = sample_meta_problems("mtuci-vkr/meta.sample.tex", manifest, sample)
+    assert any("нет \\bbtVkrAssignmentRows" in problem for problem in problems)

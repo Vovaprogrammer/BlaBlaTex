@@ -1,0 +1,61 @@
+% Приложение В: пункты 1–3 на первом листе, пункты 4–8 на втором.
+% Длинный черновик может занять дополнительные страницы.
+\begingroup
+\vkrFormStyle
+\newcommand{\vkrAssignmentItem}[2]{%
+  \medskip\noindent #1\par
+  \noindent\vkrField[.92\linewidth]{#2}\par}
+\newcommand{\vkrAssignmentRow}[3]{%
+  #1 & \ifstrempty{#2}{}{#2\,\%} & #3 \\}
+\newcommand{\vkrAssignmentConsultant}[2]{%
+  \noindent #2\quad\vkrBlank{2.6cm}\quad #1\par}
+\vkrUniversity
+\smallskip
+Кафедра \vkrField{\bbtVkrDepartment}\par
+\medskip
+Утверждаю\par
+Зав. кафедрой \vkrField{\bbtVkrDepartmentHead}\par
+\vkrBlank{2.6cm}\quad\vkrField[3cm]{\bbtVkrAssignmentApprovedOn}\par
+
+{\centering\bfseries ЗАДАНИЕ\par
+ на выпускную квалификационную работу\par}
+\medskip
+Студенту \vkrField{\bbtFullName}\quad гр.\ \vkrField[2cm]{\bbtGroup}\par
+Направление (специальность) \vkrField{\bbtVkrDirection}\par
+\ifdefempty{\bbtVkrProfile}{}{Профиль \bbtVkrProfile\par}
+Форма выполнения \ifdefempty{\bbtVkrWorkForm}{бакалаврская работа}{\bbtVkrWorkForm}\par
+Тема выпускной квалификационной работы \vkrField{\bbtVkrTopic}\par
+Утверждена приказом ректора №~\vkrField[2cm]{\bbtVkrAssignmentOrderNumber}
+от \vkrField[2.6cm]{\bbtVkrAssignmentOrderDate}\par
+
+\vkrAssignmentItem{1. Исходные данные}{\bbtVkrAssignmentInitialData}
+\medskip
+2. Содержание расчётно-пояснительной записки\par
+\begin{longtable}{@{}p{.54\linewidth}p{.16\linewidth}p{.22\linewidth}@{}}
+  Вопросы по разделам & Объём, \% & Срок выполнения\\ \hline
+  \endhead
+  \bbtVkrAssignmentRows{\vkrAssignmentRow}
+  \ifdefempty{\bbtVkrAssignmentRows}{\vkrBlank{.95\linewidth} & & \\}{}
+\end{longtable}
+\vkrAssignmentItem{3. Вопросы конструктивных разработок}{\bbtVkrAssignmentConstruction}
+\clearpage
+
+\vkrAssignmentItem{4. Экология и безопасность жизнедеятельности}{\bbtVkrAssignmentSafetyAndEnvironment}
+\vkrAssignmentItem{5. Технико-экономическое обоснование}{\bbtVkrAssignmentEconomicJustification}
+\vkrAssignmentItem{6. Перечень графического материала}{\bbtVkrAssignmentGraphicMaterials}
+\bigskip
+7. Консультанты по ВКР (раздел, подпись, ФИО)\par
+\ifdefempty{\bbtVkrConsultantRows}{\vkrBlank{.92\linewidth}\par}{%
+  \bbtVkrConsultantRows{\vkrAssignmentConsultant}}
+\bigskip
+8. Срок сдачи законченной ВКР \vkrField{\bbtVkrAssignmentDueOn}\par
+Дата выдачи задания \vkrField{\bbtVkrAssignmentIssuedOn}\par
+\medskip
+Руководитель \vkrBlank{2.6cm}\quad\vkrField{\bbtVkrSupervisor}\par
+Нагрузка \vkrField{\bbtVkrAssignmentSupervisorWorkload}\par
+\medskip
+Задание принял к исполнению \vkrBlank{4cm}\par
+\bigskip
+Примечание. Настоящее задание прилагается к законченной ВКР.\par
+\endgroup
+\clearpage

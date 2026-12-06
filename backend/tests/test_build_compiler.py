@@ -272,6 +272,26 @@ async def _document_pdf(
     return pdf.content
 
 
+async def test_mtuci_vkr_builds_an_empty_draft(
+    app: FastAPI, user_client: AsyncClient, build_worker: BuildWorker, compiler: CompilerClient
+) -> None:
+    app.state.templates = load_templates(TEMPLATES_DIR)
+    build_worker.compiler = compiler
+    response = await user_client.post(
+        "/api/v1/projects",
+        json={"title": "Черновик ВКР", "template_slug": "mtuci-vkr", "fields": {}},
+    )
+    assert response.status_code == 201, response.text
+    project = f"/api/v1/projects/{response.json()['id']}"
+    pdf = await _document_pdf(user_client, build_worker, project, "main")
+    pages = extract_text(io.BytesIO(pdf)).split("\f")
+    assert "ВЫПУСКНАЯ КВАЛИФИКАЦИОННАЯ РАБОТА" in " ".join(pages[0].split())
+    assert "ЗАДАНИЕ" in pages[1]
+    assert "Задание принял к исполнению" in pages[2]
+    assert pages[6].splitlines()[0] == "СОДЕРЖАНИЕ"
+    assert pages[6].strip().splitlines()[-1] == "7"
+
+
 @pytest.mark.parametrize(
     "topic",
     [

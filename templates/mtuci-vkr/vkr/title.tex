@@ -1,0 +1,40 @@
+% Титульный лист по приложению Б, с реквизитами из п. 7.2.
+\begingroup
+\vkrFormStyle
+\vkrUniversity
+\medskip
+{\centering Кафедра \vkrField{\bbtVkrDepartment}\par}
+
+\bigskip
+Разрешаю допустить к защите\par
+Зав. кафедрой \vkrField{\bbtVkrDepartmentHead}\par
+\vkrBlank{3cm}\quad\vkrField[3cm]{\bbtVkrAdmittedOn}\par
+
+\vfill
+{\centering
+ \fontsize{20bp}{24bp}\selectfont\bfseries
+ ВЫПУСКНАЯ КВАЛИФИКАЦИОННАЯ РАБОТА\par}
+\medskip
+{\centering НА ТЕМУ\par}
+{\centering\fontsize{16bp}{20bp}\selectfont
+ \ifdefempty{\bbtVkrTopic}{%
+   \vkrBlank{.75\linewidth}\par
+   \vkrBlank{.75\linewidth}\par
+   \vkrBlank{.75\linewidth}\par
+ }{\bbtVkrTopic\par}}
+
+\vfill
+\newcommand{\vkrTitlePerson}[2]{#1 & #2 & \vkrBlank{2.6cm}\\}
+\newcommand{\vkrTitleConsultant}[2]{\vkrTitlePerson{Консультант}{#1\space (#2)}}
+\begin{tabularx}{\linewidth}{@{}lXl@{}}
+  \vkrTitlePerson{Студент}{\vkrField{\bbtFullName}}
+  \vkrTitlePerson{Руководитель}{\vkrField{\bbtVkrSupervisor}}
+  \vkrTitlePerson{Рецензент}{\vkrField{\bbtVkrReviewer}}
+  \bbtVkrConsultantRows{\vkrTitleConsultant}
+\end{tabularx}
+
+\vfill
+{\centering\bbtCity\space\bbtYear\space г.\par}
+\vspace*{28mm}
+\endgroup
+\clearpage
