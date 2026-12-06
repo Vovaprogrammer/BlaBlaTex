@@ -143,6 +143,7 @@ export function DocumentTabs({
             key={selected.path}
             id={id}
             file={selected}
+            files={tree.data?.items ?? []}
             target={state.target}
             onCursor={reportCursor}
             visualLatex={visualLatex}
@@ -170,12 +171,14 @@ export function DocumentTabs({
 function FilePreview({
   id,
   file,
+  files,
   target,
   onCursor,
   visualLatex,
 }: {
   id: string;
   file: ProjectFile;
+  files: ProjectFile[];
   target?: EditorTarget;
   onCursor: (cursor: EditorCursor) => void;
   visualLatex: boolean;
@@ -205,6 +208,7 @@ function FilePreview({
         path={file.path}
         readOnly={file.role === 'generated'}
         visual={visualLatex && file.role === 'source' && /\.tex$/i.test(file.path)}
+        files={files}
         version={file.version}
         target={target}
         onCursor={file.role === 'generated' ? undefined : onCursor}
