@@ -81,7 +81,6 @@ def test_multifile_outline_follows_includes_with_context_and_ranges() -> None:
         "chapters/a-method.tex",
         "details/steps.tex",
         "chapters/a-method.tex",
-        "main.tex",
     ]
     source = node.heading
     assert (
@@ -93,6 +92,22 @@ def test_multifile_outline_follows_includes_with_context_and_ranges() -> None:
     assert source.version == files[source.path].version
     assert [node.section_id for node in outline.sections] == [
         node.section_id for node in index_outline("main.tex", files).sections
+    ]
+
+
+def test_sibling_chapter_input_is_outside_previous_chapter_ranges() -> None:
+    files = {
+        "main.tex": SourceFile(r"\input{first}" + "\n  " + r"\input{second}" + "\n", 1),
+        "first.tex": SourceFile(r"\section{Первая}" + "\nТекст первой.\n", 2),
+        "second.tex": SourceFile("\n" + r"\section{Вторая}" + "\nТекст второй.\n", 3),
+    }
+    first, second = index_outline("main.tex", files).sections
+    assert (first.heading.path, second.heading.path) == ("first.tex", "second.tex")
+    assert [(span.path, span.start_line, span.end_line) for span in first.ranges] == [
+        ("first.tex", 1, 2)
+    ]
+    assert [(span.path, span.start_line, span.end_line) for span in second.ranges] == [
+        ("second.tex", 2, 3)
     ]
 
 

@@ -106,6 +106,7 @@ def index_outline(
         if element.kind in ("figure", "table") and element.caption is not None
     ]
     caption_starts = [element.start for element in caption_elements]
+    input_starts_by_end = {span.end: span.start for span in report.outline_inputs}
     introduction = Introduction()
 
     def ranges(span: Span) -> list[SourceRange]:
@@ -115,9 +116,15 @@ def index_outline(
         ]
 
     def section_ranges(start: int, end: int) -> list[SourceRange]:
-        # Отступ на строке следующего заголовка относится к следующему разделу.
-        while end > start and report.source[end - 1] in " \t\r":
-            end -= 1
+        # Подключение файла следующего заголовка и пробелы перед ним
+        # не входят в диапазон предыдущего раздела.
+        while end > start:
+            if report.source[end - 1].isspace():
+                end -= 1
+            elif end in input_starts_by_end:
+                end = max(start, input_starts_by_end[end])
+            else:
+                break
         return ranges(Span(start, end))
 
     def render(section: _Section, position: str, *, nested: bool = False) -> OutlineSection:
