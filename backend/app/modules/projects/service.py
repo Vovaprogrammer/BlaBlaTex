@@ -61,6 +61,7 @@ from app.modules.projects.history import segments as changeset_segments
 from app.modules.projects.models import Changeset, File, FileRevision, Project, VkrScan
 from app.modules.projects.paths import (
     BINARY_FILE_TYPES,
+    DEFENSE_PATHS,
     MATERIALS_DIR,
     MAX_PATH_LENGTH,
     TEXT_FILE_EXTENSIONS,
@@ -619,6 +620,22 @@ async def list_build_files(session: AsyncSession, project_id: uuid.UUID) -> list
         .order_by(File.path)
     )
     return list(result)
+
+
+async def list_outline_sources(
+    session: AsyncSession, project: Project
+) -> list[tuple[str, str, int]]:
+    """Редактируемые исходники записки из одного снимка, с версиями файлов."""
+    rows = await session.execute(
+        select(File.path, File.content, File.version).where(
+            File.project_id == project.id,
+            File.kind == "text",
+            File.role == "source",
+            File.path.not_in(DEFENSE_PATHS),
+            or_(File.path == project.main_file, File.path.endswith(".tex")),
+        )
+    )
+    return [(path, content, version) for path, content, version in rows if content is not None]
 
 
 async def list_snapshot_files(
