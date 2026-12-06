@@ -35,6 +35,8 @@ def test_renders_rules_for_editing_and_reporting() -> None:
         "вернул статус `ok`",
         "вызови `run_checks`",
         "`pdf_checked` равно false",
+        "не перечитывай весь отчёт и все материалы без необходимости",
+        "необходимые для раздела",
     ):
         assert rule in instructions
 
