@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
@@ -92,14 +92,21 @@ export function PdfViewer({
       active = false;
     };
   }, [blob, firstHighlight, position, ready, width]);
-  function jump(value: number) {
-    const next = clampPage(value, count);
-    const node = container.current;
-    const target = node?.querySelector<HTMLElement>(`[data-pdf-page="${next}"]`);
-    if (node && target) node.scrollTop = target.offsetTop;
-    position.set({ page: next, offset: 0 });
-    setPage(next);
-  }
+  const jump = useCallback(
+    (value: number) => {
+      const next = clampPage(value, count);
+      const node = container.current;
+      const target = node?.querySelector<HTMLElement>(`[data-pdf-page="${next}"]`);
+      if (node && target) node.scrollTop = target.offsetTop;
+      position.set({ page: next, offset: 0 });
+      setPage(next);
+    },
+    [count, position],
+  );
+  useEffect(() => {
+    if (!count) return;
+    return position.onJump(jump);
+  }, [count, jump, position]);
   function scale(value: 'fit' | number) {
     position.set({ zoom: value });
     setZoom(value);

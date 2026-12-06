@@ -5,17 +5,17 @@ import { ApiError } from '@/api/api-error';
 import type { components } from '@/api/schema';
 import { useDraftStore } from '@/features/editor/draft-context';
 import { sessionKey, useSession } from '@/features/auth/use-session';
-import { buildKeys, useLatestBuild } from './pdf-queries';
+import { buildKeys, useLatestBuild, type BuildDocument } from './pdf-queries';
 
 type Build = components['schemas']['BuildOut'];
 export const isBuilding = (build?: Build | null) =>
   build?.status === 'queued' || build?.status === 'running';
-export function useBuild(id: string) {
+export function useBuild(id: string, document: BuildDocument = 'main') {
   const client = useQueryClient();
   const drafts = useDraftStore();
   const { data: session } = useSession();
-  const latest = useLatestBuild(id);
-  const successful = useLatestBuild(id, 'ok');
+  const latest = useLatestBuild(id, undefined, document);
+  const successful = useLatestBuild(id, 'ok', document);
   const currentId = latest.data?.id;
   const current = useQuery({
     queryKey: buildKeys.build(currentId ?? ''),
@@ -44,44 +44,48 @@ export function useBuild(id: string) {
   useEffect(() => {
     if (!activePdf || !session?.user.id) return;
     // Запоздавший GET успешной сборки не должен затереть новый результат из опроса.
-    void client.cancelQueries({ queryKey: buildKeys.successful(id), exact: true }).then(() => {
+    const queryKey = buildKeys.successful(id, document);
+    void client.cancelQueries({ queryKey, exact: true }).then(() => {
       if (
         client.getQueryData<components['schemas']['MeResponse'] | null>(sessionKey)?.user.id !==
         session?.user.id
       )
         return;
-      client.setQueryData<Build | null>(buildKeys.successful(id), (previous) =>
+      client.setQueryData<Build | null>(queryKey, (previous) =>
         previous && Date.parse(previous.created_at) > Date.parse(activePdf.created_at)
           ? previous
           : activePdf,
       );
     });
-  }, [activePdf, client, id, session?.user.id]);
+  }, [activePdf, client, document, id, session?.user.id]);
   const start = useMutation({
     meta: { sessionUserId: session?.user.id },
-    mutationFn: async () => {
+    mutationFn: async (target: BuildDocument) => {
       await drafts.flush(id);
-      await client.cancelQueries({ queryKey: buildKeys.latest(id), exact: true });
+      await client.cancelQueries({ queryKey: buildKeys.latest(id, target), exact: true });
       if (
         client.getQueryData<components['schemas']['MeResponse'] | null>(sessionKey)?.user.id !==
         session?.user.id
       )
         throw new ApiError(0, 'session_changed', 'Сессия изменилась. Войдите заново.');
       const { data } = await api.POST('/api/v1/projects/{pid}/builds', {
-        params: { path: { pid: id } },
+        params: { path: { pid: id }, query: { document: target === 'main' ? undefined : target } },
       });
       if (!data) throw new ApiError(0, 'invalid_response', 'Сервер не подтвердил запуск сборки.');
       return data;
     },
-    onSuccess: async (data) => {
-      await client.cancelQueries({ queryKey: buildKeys.latest(id), exact: true });
+    onSuccess: async (data, target) => {
+      const queryKey = buildKeys.latest(id, target);
+      await client.cancelQueries({ queryKey, exact: true });
       if (
         client.getQueryData<components['schemas']['MeResponse'] | null>(sessionKey)?.user.id !==
         session?.user.id
       )
         return;
       client.setQueryData(buildKeys.build(data.id), data);
-      client.setQueryData(buildKeys.latest(id), data);
+      client.setQueryData<Build>(queryKey, (previous) =>
+        previous && Date.parse(previous.created_at) > Date.parse(data.created_at) ? previous : data,
+      );
     },
   });
   return {
@@ -90,7 +94,11 @@ export function useBuild(id: string) {
     current,
     active,
     shownPdf,
-    start,
+    start: {
+      run: () => start.mutate(document),
+      isPending: start.isPending,
+      error: start.variables === document ? start.error : null,
+    },
     busy: start.isPending || isBuilding(active),
   };
 }

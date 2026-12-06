@@ -10,6 +10,7 @@ import { checksKey } from '@/features/checks/checks-query';
 import { buildKeys } from '@/features/pdf/pdf-queries';
 import { workspaceKeys } from '@/features/workspace/workspace-queries';
 import type { FileChange } from '@/features/workspace/file-actions';
+import { vkrOutlineKey } from '@/features/vkr/vkr-queries';
 import { usageKey } from '@/features/settings/usage-query';
 import { useProjectEvents } from './use-project-events';
 
@@ -56,11 +57,14 @@ export function useWorkspaceEvents(
       // Снимки закрывают разрыв, если события уже вытеснены из журнала Redis.
       void invalidate(workspaceKeys.tree(id), true);
       void invalidate(workspaceKeys.project(id), true);
-      void invalidate(buildKeys.latest(id), true);
-      void invalidate(buildKeys.successful(id), true);
+      void invalidate(buildKeys.project(id));
+      void invalidate(vkrOutlineKey(id), true);
       void invalidate(usageKey, true);
-      const latest = client.getQueryData<components['schemas']['BuildOut']>(buildKeys.latest(id));
-      if (latest) void invalidate(buildKeys.build(latest.id));
+      for (const [, build] of client.getQueriesData<components['schemas']['BuildOut'] | null>({
+        queryKey: buildKeys.project(id),
+      })) {
+        if (build) void invalidate(buildKeys.build(build.id), true);
+      }
       for (const draft of drafts.all())
         if (draft.project === id) void drafts.refresh(id, draft.path);
     },
@@ -78,6 +82,7 @@ export function useWorkspaceEvents(
           void drafts.refresh(id, event.data.path, event.data.version);
           void invalidate(workspaceKeys.file(id, event.data.path));
           void invalidate(workspaceKeys.tree(id), true);
+          void invalidate(vkrOutlineKey(id), true);
           if (pathIsMaterial(event)) void invalidate(planKey(id), true);
           break;
         case 'file.deleted':
@@ -95,6 +100,7 @@ export function useWorkspaceEvents(
           onChange(change, preserve);
           void invalidate(['projects', id, 'file']);
           void invalidate(workspaceKeys.tree(id), true);
+          void invalidate(vkrOutlineKey(id), true);
           if (pathIsMaterial(event)) void invalidate(planKey(id), true);
           break;
         }
@@ -105,8 +111,8 @@ export function useWorkspaceEvents(
             if (checks?.pdf_checked === false && checks.build_id === event.data.build_id)
               void invalidate(checksKey(id), true);
           }
-          void invalidate(buildKeys.latest(id), true);
-          void invalidate(buildKeys.successful(id), true);
+          void invalidate(buildKeys.latest(id, event.data.document), true);
+          void invalidate(buildKeys.successful(id, event.data.document), true);
           void invalidate(buildKeys.build(event.data.build_id));
           break;
         case 'plan.updated':
