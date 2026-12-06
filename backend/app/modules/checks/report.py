@@ -277,6 +277,7 @@ class Report:
     envs: list[Env]
     math: list[Span]
     bibliography: list[Span]
+    outline_inputs: list[Span]
     commands: list[Command]
     # Позиции сразу после \end{equation}, \end{equation*} и \]: там ищется «где».
     formula_ends: list[int]
@@ -799,6 +800,7 @@ class _Scanner:
             envs=self.envs,
             math=self.math,
             bibliography=self.bibliography,
+            outline_inputs=reader.outline_inputs,
             commands=self.commands,
             formula_ends=self.formula_ends,
             escapes=self.escapes,
