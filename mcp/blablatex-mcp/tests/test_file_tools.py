@@ -1,5 +1,7 @@
 """Проверки файлов и сборки через настоящий MCP SDK и мок API."""
 
+import json
+
 import httpx
 import pytest
 from mcp import Client
@@ -9,6 +11,29 @@ from blablatex_mcp.client import BlaBlaTexClient
 
 PROJECT = "f15a7e25-702b-449a-adb0-deba9d205223"
 BUILD = "9d24be1e-86f7-4e65-aed9-38c9c8850d41"
+
+
+async def test_read_long_line_in_resumable_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    text = ('A\\n\\t"Б' * 3000) + "конец"
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, text=text))
+    monkeypatch.setattr(module, "BlaBlaTexClient", lambda: BlaBlaTexClient(transport=transport))
+    parts: list[str] = []
+    offset = 0
+    async with Client(module.server) as client:
+        while True:
+            result = await client.call_tool(
+                "read_file", {"project_id": PROJECT, "path": "a.tex", "offset": offset}
+            )
+            assert not result.is_error
+            assert len(result.content[0].text) < 5000
+            page = json.loads(result.content[0].text)
+            parts.append(page["content"])
+            if page["next_offset"] is None:
+                assert not page["truncated"]
+                break
+            assert page["truncated"] and page["next_offset"] > offset
+            offset = page["next_offset"]
+    assert "".join(parts) == text
 
 
 async def test_edit_reloads_on_conflict(monkeypatch: pytest.MonkeyPatch) -> None:
