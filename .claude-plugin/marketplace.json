@@ -1,0 +1,8 @@
+{
+  "name": "blablatex-marketplace",
+  "metadata": {"description": "Подключение BlaBlaTex к Claude Code"},
+  "owner": {"name": "BlaBlaTex"},
+  "plugins": [
+    {"name": "blablatex", "source": "./mcp/claude-plugin"}
+  ]
+}
