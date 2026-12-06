@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "blablatex": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/Vovaprogrammer/BlaBlaTex#subdirectory=mcp/blablatex-mcp", "blablatex-mcp"],
+      "env": {
+        "BLABLATEX_URL": "${user_config.server_url}",
+        "BLABLATEX_TOKEN": "${user_config.api_token}"
+      }
+    }
+  }
+}
