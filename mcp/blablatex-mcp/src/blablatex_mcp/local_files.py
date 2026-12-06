@@ -1,0 +1,89 @@
+"""Безопасное чтение локальных материалов относительно рабочей папки."""
+
+import mimetypes
+import os
+import stat
+import unicodedata
+from pathlib import Path
+
+TEXT_EXTENSIONS = frozenset(
+    ".tex .bib .sty .cls .txt .md .csv .json .jsonl .log .yaml .yml .xml "
+    ".py .java .c .cpp .h .js .ts .sql .go .rs .kt .cs .asm".split()
+)
+BINARY_EXTENSIONS = frozenset(".png .jpg .jpeg .svg .pdf .docx .pptx .xlsx .ipynb".split())
+
+
+def validate_project_path(path: str) -> None:
+    """Проверить правила имён проекта из архитектуры 9.8."""
+    if len(path) > 255 or unicodedata.normalize("NFC", path) != path:
+        raise ValueError("Недопустимый путь файла")
+    for part in path.split("/"):
+        if (
+            not part
+            or part.startswith(".")
+            or part.lower() == "latexmkrc"
+            or len(part) > 100
+            or len(part.encode("utf-8")) > 255
+            or any(
+                c in '\\:%#~$&^{}\x60"' or unicodedata.category(c) in {"Cc", "Cf", "Cs", "Zl", "Zp"}
+                for c in part
+            )
+        ):
+            raise ValueError("Недопустимый путь файла")
+
+
+def load_materials(paths: list[str]) -> list[tuple[str, tuple[str, bytes, str]]]:
+    """Проверить все файлы до загрузки; чтение без перехода по новым симлинкам."""
+    if not 1 <= len(paths) <= 100:
+        raise ValueError("Нужно от 1 до 100 файлов")
+    root = Path.cwd().resolve(strict=True)
+    result: list[tuple[str, tuple[str, bytes, str]]] = []
+    total = 0
+    names: set[str] = set()
+    for supplied in paths:
+        expanded = Path(supplied).expanduser()
+        if ".." in expanded.parts or any(
+            p.startswith(".") and p not in (".", "..") for p in expanded.parts
+        ):
+            raise ValueError("Скрытые файлы и переходы за пределы папки запрещены")
+        resolved = expanded.resolve(strict=True)
+        try:
+            relative = resolved.relative_to(root)
+        except ValueError:
+            raise ValueError("Разрешены только файлы внутри рабочей папки") from None
+        if not relative.parts or any(p.startswith(".") for p in relative.parts):
+            raise ValueError("Скрытые файлы запрещены")
+        name = resolved.name
+        validate_project_path(f"materials/{name}")
+        suffix = resolved.suffix.lower()
+        if suffix not in TEXT_EXTENSIONS | BINARY_EXTENSIONS or suffix in {".key", ".pem"}:
+            raise ValueError("Тип файла не разрешён")
+        if name in names:
+            raise ValueError("Имена загружаемых файлов должны различаться")
+        names.add(name)
+        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for part in relative.parts[:-1]:
+                next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                os.close(fd)
+                fd = next_fd
+            file_fd = os.open(relative.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+            with os.fdopen(file_fd, "rb") as file:
+                info = os.fstat(file.fileno())
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError("Можно загружать только обычные файлы")
+                limit = 2 * 1024 * 1024 if suffix in TEXT_EXTENSIONS else 20 * 1024 * 1024
+                if info.st_size > limit:
+                    raise ValueError("Превышен лимит размера файла")
+                content = file.read(limit + 1)
+                if len(content) > limit:
+                    raise ValueError("Превышен лимит размера файла")
+        finally:
+            os.close(fd)
+        total += len(content)
+        if total > 200 * 1024 * 1024:
+            raise ValueError("Превышен лимит размера запроса")
+        result.append(
+            ("files", (name, content, mimetypes.guess_type(name)[0] or "application/octet-stream"))
+        )
+    return result

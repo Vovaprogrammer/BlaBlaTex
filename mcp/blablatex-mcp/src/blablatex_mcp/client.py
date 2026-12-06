@@ -72,6 +72,10 @@ class BlaBlaTexClient:
         *,
         params: dict[str, str | int | float | bool | None] | None = None,
         json: object = None,
+        content: bytes | None = None,
+        data: dict[str, str] | None = None,
+        files: list[tuple[str, tuple[str, bytes, str]]] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> httpx.Response:
         """Выполнить запрос к API; при ошибке вернуть безопасное сообщение."""
         parsed = urlsplit(path)
@@ -89,7 +93,14 @@ class BlaBlaTexClient:
         for attempt in range(4):
             try:
                 response = await self._http.request(
-                    method, path.lstrip("/"), params=params, json=json
+                    method,
+                    path.lstrip("/"),
+                    params=params,
+                    json=json,
+                    content=content,
+                    data=data,
+                    files=files,
+                    headers=headers,
                 )
             except httpx.RequestError:
                 raise APIError(
