@@ -248,7 +248,7 @@
 **Готово, когда:** тесты на клиенте MCP SDK против моков API; попытки загрузить `../x`, `~/.ssh/id_rsa` и `.env` отклоняются.
 
 ### A4.3 Плагин Claude Code
-**Статус:** не начата — [#138](https://github.com/Vovaprogrammer/BlaBlaTex/issues/138)
+**Статус:** в работе — [PR #159](https://github.com/Vovaprogrammer/BlaBlaTex/pull/159). [#138](https://github.com/Vovaprogrammer/BlaBlaTex/issues/138)
 
 **Ветка:** `feat/a4.3-claude-plugin` · **Зависит от:** A4.2
 
