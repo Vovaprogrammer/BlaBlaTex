@@ -32,6 +32,7 @@ from app.modules.agent.contract import ModelUsage, RunRequest, RunResult, RunSta
 from app.modules.agent.fix_loop import FixLoop, FixLoopStopped
 from app.modules.agent.models import get_model
 from app.modules.agent.prompt_loader import render_instructions
+from app.modules.agent.request_history import CompactFileHistory
 from app.modules.agent.tools import register_tools
 from app.modules.projects.tools import BuildResult, ToolError, ToolErrorCode
 
@@ -111,6 +112,7 @@ async def _run_single(request: RunRequest, state: RunState) -> RunResult:
         deps_type=RunRequest,
         instructions=instructions,
         retries={"tools": TOOL_RETRIES},
+        capabilities=[CompactFileHistory()],
     )
     costs = register_tools(
         agent,

@@ -51,3 +51,12 @@ def test_repair_instructions_preserve_unresolved_references() -> None:
         instructions = render_instructions(guide)
         assert "оставь на их месте читаемую пометку с исходным именем" in instructions
         assert "не подменяй содержимое пустой страницей" in instructions
+
+
+def test_lab_code_file_example_uses_path_as_first_required_argument() -> None:
+    lab = DEFAULT_GUIDE.model_copy(update={"slug": "mtuci-lab"})
+    example = (
+        r"\bbtCodeFile[Python, lines=35-51]{materials/example.py}{Фрагмент программы}{lst:example}"
+    )
+    assert example in render_instructions(lab)
+    assert example not in render_instructions()
