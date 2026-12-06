@@ -1,13 +1,33 @@
 """Безопасные ошибки доходят до модели через настоящий MCP SDK."""
 
+import sys
+from pathlib import Path
+
 import httpx
 import pytest
-from mcp import Client
+from mcp import Client, StdioServerParameters
+from mcp.client.stdio import stdio_client
 
 import blablatex_mcp.server as module
 from blablatex_mcp.client import BlaBlaTexClient
 
 PROJECT = "f15a7e25-702b-449a-adb0-deba9d205223"
+
+
+async def test_invalid_url_is_sanitized_in_stdio_and_logs(tmp_path: Path) -> None:
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-c", "from blablatex_mcp.server import main; main()"],
+        env={"BLABLATEX_URL": "http://localhost:DEMO_SECRET"},
+    )
+    log_path = tmp_path / "stderr.txt"
+    with log_path.open("w+", encoding="utf-8") as log:
+        async with Client(stdio_client(params, errlog=log)) as client:
+            result = await client.call_tool("get_profile", {})
+    output = log_path.read_text(encoding="utf-8")
+    assert result.is_error and "BLABLATEX_URL" in result.content[0].text
+    assert "DEMO_SECRET" not in result.content[0].text
+    assert "DEMO_SECRET" not in output and "Traceback" not in output
 
 
 @pytest.mark.parametrize(
@@ -38,6 +58,21 @@ async def test_safe_api_errors_reach_mcp(
     assert result.is_error
     assert expected in result.content[0].text
     assert "private" not in result.content[0].text
+
+
+async def test_api_message_is_not_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            401, json={"error": {"code": "unauthorized", "message": "DEMO_PRIVATE_MESSAGE"}}
+        )
+    )
+    monkeypatch.setattr(module, "BlaBlaTexClient", lambda: BlaBlaTexClient(transport=transport))
+    async with Client(module.server) as client:
+        result = await client.call_tool("get_profile", {})
+    assert "DEMO_PRIVATE_MESSAGE" in result.content[0].text
+    assert "DEMO_PRIVATE_MESSAGE" not in caplog.text
 
 
 async def test_conflict_and_path_errors_reach_mcp(monkeypatch: pytest.MonkeyPatch) -> None:

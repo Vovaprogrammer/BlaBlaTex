@@ -36,15 +36,19 @@ class BlaBlaTexClient:
             else os.environ.get("BLABLATEX_URL", "http://localhost:8765")
         )
         token = token if token is not None else os.environ.get("BLABLATEX_TOKEN", "")
-        url = httpx.URL(base_url)
-        if (
-            url.scheme not in ("http", "https")
-            or not url.host
-            or url.userinfo
-            or url.query
-            or url.fragment
-        ):
-            raise ValueError("BLABLATEX_URL должен быть адресом HTTP(S) без учётных данных")
+        try:
+            url = httpx.URL(base_url)
+            valid = (
+                url.scheme in ("http", "https")
+                and bool(url.host)
+                and not url.userinfo
+                and not url.query
+                and not url.fragment
+            )
+        except (httpx.InvalidURL, ValueError):
+            valid = False
+        if not valid:
+            raise APIError("Проверьте BLABLATEX_URL: нужен адрес HTTP(S) без учётных данных")
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         self._http = httpx.AsyncClient(
             base_url=f"{base_url.rstrip('/')}/api/v1/",
