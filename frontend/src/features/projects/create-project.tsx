@@ -24,6 +24,9 @@ import { TemplateFields } from './template-fields';
 import { WizardMaterials } from './wizard-materials';
 import { useMaterialUpload } from '@/features/materials/use-material-upload';
 import { chatKey, getMessages, postChatMessage } from '@/features/chat/chat-data';
+import { VkrAssignmentFields, VkrTitleFields } from '@/features/vkr/vkr-fields';
+import { invalidAssignment, mergeVkrData, type VkrData } from '@/features/vkr/vkr-form';
+import { vkrError } from '@/features/vkr/vkr-queries';
 
 const steps = ['Тип работы', 'Шаблон', 'Данные', 'Материалы'] as const;
 const firstMessage = 'Сделай отчёт по загруженным материалам';
@@ -35,7 +38,7 @@ const workKinds = [
 ] as const;
 
 export function CreateProject({ onClose }: { onClose: () => void }) {
-  const [kind, setKind] = useState<'lab' | 'slides'>('lab');
+  const [kind, setKind] = useState<'lab' | 'slides' | 'vkr'>('lab');
   const [slug, setSlug] = useState('');
   const [step, setStep] = useState(0);
   const [files, setFiles] = useState<File[]>([]);
@@ -51,7 +54,6 @@ export function CreateProject({ onClose }: { onClose: () => void }) {
       return data;
     },
   });
-  const canCreateSlides = templates.data?.items.some((template) => template.kind === 'slides');
   const available = templates.data?.items.filter((template) => template.kind === kind) ?? [];
   const selected =
     available.find((template) => template.slug === slug)?.slug ?? available[0]?.slug ?? '';
@@ -107,14 +109,19 @@ export function CreateProject({ onClose }: { onClose: () => void }) {
                   ? 'Заполните данные работы. Данные об обучении берутся из профиля.'
                   : kind === 'slides'
                     ? 'Добавьте материалы для слайдов.'
-                    : 'Добавьте материалы, на которые будет опираться помощник.'}
+                    : kind === 'vkr'
+                      ? 'При желании добавьте исходные материалы ВКР.'
+                      : 'Добавьте материалы, на которые будет опираться помощник.'}
           </Dialog.Description>
           {step === 0 && (
             <div className="space-y-3">
               <fieldset className="grid gap-2 sm:grid-cols-2">
                 <legend className="sr-only">Тип работы</legend>
                 {workKinds.map(([value, label]) => {
-                  const enabled = value === 'lab' || (value === 'slides' && canCreateSlides);
+                  const enabled =
+                    value === 'lab' ||
+                    (value !== 'article' &&
+                      templates.data?.items.some((template) => template.kind === value));
                   return (
                     <label
                       key={value}
@@ -126,7 +133,7 @@ export function CreateProject({ onClose }: { onClose: () => void }) {
                         checked={kind === value}
                         disabled={!enabled}
                         onChange={() => {
-                          if (value === 'lab' || value === 'slides') setKind(value);
+                          if (value !== 'article') setKind(value);
                         }}
                       />
                       {label} {!enabled && <span className="ml-auto text-xs">Скоро</span>}
@@ -256,6 +263,8 @@ function CreateForm({
   const client = useQueryClient();
   const navigate = useNavigate();
   const isPresentation = template.kind === 'slides';
+  const isVkr = template.kind === 'vkr';
+  const [vkr, setVkr] = useState<VkrData>({});
   const { data: session } = useSession();
   const owner = session?.user.id;
   const current = () =>
@@ -298,7 +307,7 @@ function CreateForm({
     },
   });
   const mutation = useMutation({
-    meta: { formErrors: true, sessionUserId: owner },
+    meta: { formErrors: true, inlineErrors: isVkr, sessionUserId: owner },
     mutationFn: async (values: ProjectForm) => {
       if (!current())
         throw new ApiError(0, 'session_changed', 'Сессия изменилась. Войдите заново.');
@@ -307,6 +316,7 @@ function CreateForm({
           title: values.title,
           template_slug: template.slug,
           fields: projectFields(template.fields, values.fields),
+          ...(isVkr ? { vkr } : {}),
         },
       });
       if (!data)
@@ -322,7 +332,13 @@ function CreateForm({
     onClose();
   }
   async function submit(values: ProjectForm) {
+    form.clearErrors('root.server');
     if (step === 2) {
+      const error = isVkr && invalidAssignment(vkr);
+      if (error) {
+        form.setError('root.server', { message: error });
+        return;
+      }
       onStep(3);
       return;
     }
@@ -351,7 +367,7 @@ function CreateForm({
         await upload.mutateAsync({ projectId, files, dir: 'materials' });
       }
       if (!current()) return;
-      if (!isPresentation) {
+      if (!isPresentation && !isVkr) {
         action = 'send';
         setPhase(action);
         await send.mutateAsync({ id: projectId, retry: failed === 'send' });
@@ -368,7 +384,7 @@ function CreateForm({
         form.setError(name, { message }, { shouldFocus: focus }),
       );
       if (applied) onStep(2);
-      else form.setError('root.server', { message: errorMessage(error) });
+      else form.setError('root.server', { message: isVkr ? vkrError(error) : errorMessage(error) });
     } finally {
       lock.current = false;
       setPhase(undefined);
@@ -392,7 +408,7 @@ function CreateForm({
           label="Название проекта"
           required
           hint={
-            isPresentation
+            isPresentation || isVkr
               ? 'Название для списка проектов. Тема на титуле задаётся ниже.'
               : projectNameHint
           }
@@ -410,6 +426,27 @@ function CreateForm({
           errors={form.formState.errors.fields}
           disabled={mutation.isPending}
         />
+        {isVkr && (
+          <fieldset className="space-y-4" disabled={Boolean(phase)}>
+            <legend className="mb-2 text-lg font-semibold">Титул ВКР</legend>
+            <VkrTitleFields
+              value={vkr.title}
+              change={(patch) => setVkr((current) => mergeVkrData(current, { title: patch }))}
+            />
+            <details className="space-y-4 rounded-xl border p-3">
+              <summary className="cursor-pointer font-medium">Задание</summary>
+              <p className="text-sm text-muted-foreground">
+                Задание можно заполнить позже в данных работы.
+              </p>
+              <VkrAssignmentFields
+                value={vkr.assignment}
+                change={(patch) =>
+                  setVkr((current) => mergeVkrData(current, { assignment: patch }))
+                }
+              />
+            </details>
+          </fieldset>
+        )}
       </div>
       {step === 3 && (
         <WizardMaterials
