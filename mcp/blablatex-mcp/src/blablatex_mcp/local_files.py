@@ -2,6 +2,7 @@
 
 import mimetypes
 import os
+import secrets
 import stat
 import unicodedata
 from pathlib import Path
@@ -30,6 +31,46 @@ def validate_project_path(path: str) -> None:
             )
         ):
             raise ValueError("Недопустимый путь файла")
+
+
+def save_pdf(path: str, content: bytes, overwrite: bool) -> str:
+    """Атомарно сохранить PDF внутри рабочей папки без перехода по симлинкам."""
+    validate_project_path(path)
+    if not path.lower().endswith(".pdf"):
+        raise ValueError("Имя файла должно оканчиваться на .pdf")
+    parts = path.split("/")
+    fd = os.open(Path.cwd(), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    tmp = None
+    try:
+        for part in parts[:-1]:
+            try:
+                os.mkdir(part, dir_fd=fd)
+            except FileExistsError:
+                pass
+            next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = next_fd
+        candidate = f".blablatex-{secrets.token_hex(16)}.tmp"
+        file_fd = os.open(
+            candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd
+        )
+        tmp = candidate
+        with os.fdopen(file_fd, "wb") as file:
+            file.write(content)
+        if overwrite:
+            os.replace(tmp, parts[-1], src_dir_fd=fd, dst_dir_fd=fd)
+        else:
+            os.link(tmp, parts[-1], src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+            os.unlink(tmp, dir_fd=fd)
+        tmp = None
+        return path
+    finally:
+        if tmp is not None:
+            try:
+                os.unlink(tmp, dir_fd=fd)
+            except FileNotFoundError:
+                pass
+        os.close(fd)
 
 
 def load_materials(paths: list[str]) -> list[tuple[str, tuple[str, bytes, str]]]:

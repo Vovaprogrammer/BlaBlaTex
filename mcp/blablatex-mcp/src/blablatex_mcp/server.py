@@ -8,7 +8,7 @@ from uuid import UUID
 from mcp.server import MCPServer
 
 from blablatex_mcp.client import APIError, BlaBlaTexClient
-from blablatex_mcp.local_files import load_materials, validate_project_path
+from blablatex_mcp.local_files import load_materials, save_pdf, validate_project_path
 
 server = MCPServer("BlaBlaTex", version="0.1.0")
 
@@ -179,6 +179,24 @@ async def run_checks(project_id: str) -> str:
             "POST", f"{project_url(project_id)}/checks", params={"wait": 60}
         )
         return compact(response.json())
+
+
+@server.tool()
+async def download_pdf(project_id: str, path: str | None = None, overwrite: bool = False) -> str:
+    """Сохранить PDF последней успешной сборки внутри рабочей папки."""
+    project = project_url(project_id)
+    destination = path if path is not None else f"reports/{UUID(project_id)}.pdf"
+    validate_project_path(destination)
+    async with BlaBlaTexClient() as client:
+        latest = (
+            await client.request("GET", f"{project}/builds/latest", params={"status": "ok"})
+        ).json()
+        build_id = UUID(latest["id"])
+        response = await client.request("GET", f"builds/{build_id}/pdf", max_bytes=50 * 1024 * 1024)
+    if not response.headers.get("content-type", "").lower().startswith("application/pdf"):
+        raise ValueError("Сервер вернул не PDF")
+    saved = await asyncio.to_thread(save_pdf, destination, response.content, overwrite)
+    return compact({"path": saved, "build_id": str(build_id)})
 
 
 def main() -> None:
