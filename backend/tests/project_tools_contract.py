@@ -17,6 +17,7 @@ from typing import Protocol
 import pytest
 
 from app.modules.projects import service as projects_service
+from app.modules.projects.schemas import ProjectKind
 from app.modules.projects.service import TEXT_FILE_MAX_BYTES
 from app.modules.projects.tools import Actor, ProjectTools, ToolError, ToolErrorCode
 
@@ -38,6 +39,7 @@ class MakeTools(Protocol):
         files: Mapping[str, str],
         generated: Mapping[str, str] | None = None,
         actor: Actor = "ai",
+        kind: ProjectKind = "lab",
     ) -> Awaitable[ProjectTools]: ...
 
 
@@ -253,6 +255,42 @@ class ProjectToolsContract:
 
     async def test_delete_missing(self, tools: ProjectTools) -> None:
         await expect_error(tools.delete_file("nope.tex"), ToolErrorCode.NOT_FOUND)
+
+    async def test_vkr_outline_search_and_range_reuse(self, make_tools: MakeTools) -> None:
+        files = {
+            "main.tex": "\\chapter{Введение}\n\\input{parts/goal}\n",
+            "parts/goal.tex": "Цель работы — проверить выход.\n",
+            "materials/other.tex": "Выход программы.\n",
+        }
+        tools = await make_tools(files, kind="vkr")
+        outline = await tools.get_vkr_outline()
+        chapter = outline.sections[0]
+        hits = await tools.search_vkr_sources(
+            "ВЫХОД", section_id=chapter.section_id, source_revision=outline.source_revision
+        )
+        assert hits.source_revision == outline.source_revision
+        assert [hit.path for hit in hits.items] == ["parts/goal.tex"]
+        found = hits.items[0].locations[0]
+        assert found.chapter_id == found.section_id == chapter.section_id
+        source = found.source
+        text = await tools.read_file(source.path, source.start_line, source.end_line)
+        assert text.text == "1\tЦель работы — проверить выход."
+        assert text.version == source.version
+        assert {hit.path for hit in await tools.search("ВЫХОД")} == {
+            "parts/goal.tex",
+            "materials/other.tex",
+        }
+        await tools.write_file("parts/goal.tex", "Цель работы — проверить версию.\n")
+        await expect_error(
+            tools.search_vkr_sources(
+                "версия", section_id=chapter.section_id, source_revision=outline.source_revision
+            ),
+            ToolErrorCode.NOT_FOUND,
+        )
+
+    async def test_vkr_outline_requires_thesis(self, tools: ProjectTools) -> None:
+        await expect_error(tools.get_vkr_outline(), ToolErrorCode.VALIDATION_ERROR)
+        await expect_error(tools.search_vkr_sources("цель"), ToolErrorCode.VALIDATION_ERROR)
 
     async def test_search_ignores_case_across_files(self, tools: ProjectTools) -> None:
         hits = await tools.search("ЦЕЛЬ")

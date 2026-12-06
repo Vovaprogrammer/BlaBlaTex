@@ -4,7 +4,7 @@ from collections import defaultdict
 from collections.abc import Iterator, Mapping
 
 from app.core.errors import AppError, ErrorCode
-from app.modules.projects.tools import SearchHit, search_texts
+from app.modules.projects.tools import SearchHit, check_search, search_texts
 from app.modules.vkr_outline.index import SourceFile, index_outline
 from app.modules.vkr_outline.schemas import (
     OutlineSection,
@@ -13,6 +13,8 @@ from app.modules.vkr_outline.schemas import (
     VkrSearchHit,
     VkrSearchOut,
 )
+
+MAX_VKR_SEARCH_RESULTS = 200
 
 
 def sections_in_order(sections: list[OutlineSection]) -> Iterator[OutlineSection]:
@@ -37,6 +39,11 @@ def search_outline(
     section_id: str | None = None,
     source_revision: str | None = None,
 ) -> VkrSearchOut:
+    check_search(query, max_results)
+    if max_results > MAX_VKR_SEARCH_RESULTS:
+        raise AppError(ErrorCode.VALIDATION_ERROR, "Можно вернуть не больше 200 совпадений.", 422)
+    if (section_id is None) != (source_revision is None):
+        raise AppError(ErrorCode.VALIDATION_ERROR, "Укажите раздел и редакцию карты вместе.", 422)
     outline = index_outline(main, files)
     if source_revision is not None and source_revision != outline.source_revision:
         raise AppError(ErrorCode.NOT_FOUND, "Редакция карты изменилась. Обновите карту.", 404)

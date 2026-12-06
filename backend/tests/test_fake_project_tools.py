@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 import pytest
 
+from app.modules.projects.schemas import ProjectKind
 from app.modules.projects.tools import Actor, BuildResult, ProjectTools, ToolError, ToolErrorCode
 from tests.fake_project_tools import (
     DEFAULT_GUIDE,
@@ -32,8 +33,9 @@ class TestFakeProjectTools(ProjectToolsContract):
             files: Mapping[str, str],
             generated: Mapping[str, str] | None = None,
             actor: Actor = "ai",
+            kind: ProjectKind = "lab",
         ) -> ProjectTools:
-            return FakeProjectTools(files, generated=generated, actor=actor)
+            return FakeProjectTools(files, generated=generated, actor=actor, kind=kind)
 
         return make
 
