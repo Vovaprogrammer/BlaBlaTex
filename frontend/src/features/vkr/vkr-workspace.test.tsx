@@ -1,11 +1,14 @@
 import { EditorView } from '@codemirror/view';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { demoId, mockState, newFile, timestamp, type Schemas } from '@/mocks/data';
 import { renderApp } from '@/test/render-app';
 import { server } from '@/test/server';
+import { defensePaths } from './vkr-queries';
+
+afterEach(() => vi.restoreAllMocks());
 
 const chapter = {
   section_id: 'chapter',
@@ -108,4 +111,64 @@ test('устаревшая сборка оставляет исходник до
   expect(await screen.findByRole('textbox', { name: 'Редактор chapter.tex' })).toBeVisible();
   expect(await screen.findByText(/Соберите PDF, чтобы обновить страницы/)).toBeVisible();
   expect(await screen.findByRole('spinbutton', { name: 'Номер страницы PDF' })).toHaveValue(1);
+});
+
+test('каркас открывает документы защиты, доклад скачивается после сохранения правок', async () => {
+  const project = mockState.current.projects.get(demoId)!;
+  const figure = newFile('materials/figure.png', '', 'material');
+  project.files.set(figure.info.path, {
+    ...figure,
+    info: { ...figure.info, kind: 'binary', mime: 'image/png' },
+  });
+  const create = vi.fn(async ({ request }) => {
+    expect(await request.json()).toEqual({ figure_paths: [figure.info.path] });
+    for (const path of Object.values(defensePaths))
+      project.files.set(path, newFile(path, 'Черновик'));
+    return HttpResponse.json<Schemas['DefenseMaterials']>(defensePaths);
+  });
+  const download = vi.fn(() => {
+    expect(project.files.get(defensePaths.speech)?.text).toBe('Готовый доклад');
+    return HttpResponse.text('Готовый доклад', {
+      headers: { 'Content-Disposition': 'attachment; filename="speech.md"' },
+    });
+  });
+  const saveDownload = vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    saveDownload(this.download);
+  });
+  server.use(
+    http.post('/api/v1/projects/:pid/vkr/defense', create),
+    http.get('/api/v1/projects/:pid/vkr/defense/speech', download),
+  );
+  openVkr();
+  const user = userEvent.setup();
+  const documents = within(await screen.findByRole('group', { name: 'Документы ВКР' }));
+  expect(documents.queryByRole('button', { name: 'Презентация' })).not.toBeInTheDocument();
+  expect(documents.queryByRole('button', { name: 'Раздатка' })).not.toBeInTheDocument();
+  await user.click(await screen.findByRole('button', { name: 'Сделать презентацию' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Материалы к защите' }));
+  await user.click(dialog.getByRole('checkbox', { name: figure.info.path }));
+  await user.click(dialog.getByRole('button', { name: 'Создать каркас' }));
+  const slides = await documents.findByRole('button', { name: 'Презентация' });
+  await waitFor(() => expect(slides).toHaveAttribute('aria-pressed', 'true'));
+  expect(create).toHaveBeenCalledOnce();
+  const handout = documents.getByRole('button', { name: 'Раздатка' });
+  await user.click(handout);
+  await user.click(await screen.findByRole('button', { name: 'Собрать PDF' }));
+  await waitFor(() =>
+    expect([...mockState.current.builds.values()]).toEqual([
+      expect.objectContaining({ document: 'handout' }),
+    ]),
+  );
+  await user.click(await screen.findByRole('button', { name: /^Доклад$/ }));
+  const editor = await screen.findByRole('textbox', { name: 'Редактор defense/speech.md' });
+  const view = EditorView.findFromDOM(editor)!;
+  await act(() =>
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'Готовый доклад' } }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Скачать доклад' }));
+  await waitFor(() => expect(saveDownload).toHaveBeenCalledWith('speech.md'));
+  expect(download).toHaveBeenCalledOnce();
 });

@@ -340,15 +340,17 @@ export class DraftStore {
     if (draft?.backup === undefined) return;
     this.edit(project, path, draft.backup);
   }
-  async flush(project: string) {
+  async flush(project: string, path?: string) {
+    const matches = (draft?: Draft) =>
+      draft?.project === project && (path === undefined || draft.path === path);
     for (;;) {
       const refreshes = [...this.refreshes]
-        .filter(([key]) => this.entries.get(key)?.project === project)
+        .filter(([key]) => matches(this.entries.get(key)))
         .map(([, refresh]) => refresh);
       if (refreshes.length) await Promise.all(refreshes);
       if (!this.active)
         throw new ApiError(0, 'session_changed', 'Сессия изменилась. Войдите заново.');
-      const pending = this.pending().filter((draft) => draft.project === project);
+      const pending = this.pending().filter(matches);
       if (!pending.length) return;
       if (this.projectLock(project)?.runId)
         throw new ApiError(
@@ -361,11 +363,7 @@ export class DraftStore {
       if (pending.some((draft) => draft.status === 'saving')) {
         await new Promise<void>((resolve) => {
           const unsubscribe = this.subscribe(() => {
-            if (
-              !this.pending().some(
-                (draft) => draft.project === project && draft.status === 'saving',
-              )
-            ) {
+            if (!this.pending().some((draft) => matches(draft) && draft.status === 'saving')) {
               unsubscribe();
               resolve();
             }

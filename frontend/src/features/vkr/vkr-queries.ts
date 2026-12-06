@@ -7,6 +7,13 @@ import { downloadBlob, downloadFilename } from '@/lib/download';
 import type { VkrData } from './vkr-form';
 
 type Scan = components['schemas']['VkrScanOut'];
+export const defensePaths = {
+  slides: 'defense/slides.tex',
+  handout: 'defense/handout.tex',
+  slide_content: 'defense/slides-content.tex',
+  speech: 'defense/speech.md',
+} satisfies components['schemas']['DefenseMaterials'];
+
 export type ScanSlot = Scan['slot'];
 export const scanSlots = {
   title: 'Титул',
