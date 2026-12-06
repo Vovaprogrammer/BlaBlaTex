@@ -14,9 +14,10 @@ VPN_HELP = "https://github.com/Vovaprogrammer/BlaBlaTex/blob/main/docs/mcp.md#vp
 class APIError(Exception):
     """Понятная пользователю ошибка API, пригодная для передачи модели."""
 
-    def __init__(self, message: str, *, code: str | None = None) -> None:
-        super().__init__(message)
+    def __init__(self, message: str, *, code: str | None = None, status: int | None = None) -> None:
+        super().__init__(message[:4960] + "… [ответ сокращён]" if len(message) > 5000 else message)
         self.code = code
+        self.status = status
 
 
 class BlaBlaTexClient:
@@ -116,7 +117,7 @@ class BlaBlaTexClient:
                     await asyncio.sleep(delay)
                     continue
             if error is not None:
-                raise APIError(error["message"], code=error["code"])
+                raise APIError(error["message"], code=error["code"], status=response.status_code)
             if response.status_code == 403:
                 raise APIError(
                     "Сервер BlaBlaTex не пускает через VPN. Включите раздельное "
