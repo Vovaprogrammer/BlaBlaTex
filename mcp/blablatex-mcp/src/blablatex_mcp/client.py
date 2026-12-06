@@ -1,12 +1,17 @@
 """Асинхронный клиент REST API BlaBlaTex."""
 
 import asyncio
+import logging
 import os
 from types import TracebackType
 from typing import Self
 from urllib.parse import unquote, urlsplit
 
 import httpx
+
+# HTTP-клиенты на INFO пишут URL, включая имена файлов и параметры запросов.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpx2").setLevel(logging.WARNING)
 
 VPN_HELP = "https://github.com/Vovaprogrammer/BlaBlaTex/blob/main/docs/mcp.md#vpn"
 
