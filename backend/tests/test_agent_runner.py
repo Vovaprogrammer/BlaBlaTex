@@ -1,17 +1,18 @@
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from uuid import uuid4
 
 import pytest
 import structlog
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 
 from app.modules.agent import runner
 from app.modules.agent.contract import HistoryMessage, RunRequest
-from app.modules.projects.tools import ToolContext
-from tests.fake_project_tools import FakeProjectTools, build_ok
+from app.modules.projects.tools import FileText, MaterialText, ToolContext
+from tests.fake_project_tools import FakeMaterial, FakeProjectTools, build_ok
 from tests.fake_run_events import FakeRunEvents
 
 
@@ -72,6 +73,7 @@ async def test_streamed_run(
     assert result.text == events.text
     if status == "failed":
         assert result.error == runner.LIMIT_ERROR
+        assert "Правки сохранены" not in result.error
         assert (await tools.read_file("main.tex")).text == "1\told"
         assert events.types == []
     else:
@@ -249,6 +251,45 @@ async def test_request_limit_has_own_message(monkeypatch: pytest.MonkeyPatch) ->
     result = await runner.run_agent(request)
     assert result.status == "failed"
     assert result.error == runner.REQUEST_LIMIT_ERROR
+    assert "Правки сохранены" not in result.error
+    assert "следующим сообщением" in result.error
+
+
+async def test_request_limit_after_saved_edit(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import Settings
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | DeltaToolCalls]:
+        yield {
+            0: DeltaToolCall(
+                "edit_file", '{"path":"main.tex","old":"old","new":"new"}', tool_call_id="edit"
+            )
+        }
+
+    tools = FakeProjectTools({"main.tex": "old"})
+    request = RunRequest(
+        uuid4(),
+        [HistoryMessage(role="user", text="Исправь")],
+        ToolContext(uuid4(), uuid4(), "ai", None),
+        tools,
+        FakeRunEvents(),
+        asyncio.Event(),
+        200_000,
+    )
+    monkeypatch.setattr(
+        runner, "get_model", lambda role, key: FunctionModel(stream_function=stream)
+    )
+    monkeypatch.setattr(
+        runner, "get_settings", lambda: Settings(_env_file=None, agent_run_max_requests=1)
+    )
+    result = await runner.run_agent(request)
+    assert result.status == "failed"
+    assert (
+        result.error
+        == runner.REQUEST_LIMIT_ERROR + " Правки сохранены. Изменено путей в проекте: 1."
+    )
+    assert (await tools.read_file("main.tex")).text == "1\tnew"
 
 
 async def test_unexpected_model_output_is_not_logged(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -312,3 +353,119 @@ async def test_token_limit_counts_all_model_requests(monkeypatch: pytest.MonkeyP
     assert limited.usage.tokens_in + limited.usage.tokens_out >= (
         baseline.usage.tokens_in + baseline.usage.tokens_out
     )
+
+
+async def test_guide_tool_complements_instructions_without_repeating_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tools = FakeProjectTools()
+    guide = await tools.get_template_guide()
+    tools.calls.clear()
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | DeltaToolCalls]:
+        assert info.instructions and guide.macros[0].usage in info.instructions
+        if not any(isinstance(m, ModelResponse) for m in messages):
+            yield {0: DeltaToolCall("get_template_guide", "{}", tool_call_id="guide")}
+        else:
+            metadata = next(p.content for p in messages[-1].parts if isinstance(p, ToolReturnPart))
+            assert metadata["slug"] == guide.slug
+            assert metadata["sections"][0] == {
+                "file": guide.sections[0].file,
+                "id": guide.sections[0].id,
+            }
+            assert metadata["fields"][0]["value"] == guide.fields[0].value
+            assert "macros" not in metadata and "ai_rules" not in metadata
+            yield "Готово."
+
+    request = RunRequest(
+        uuid4(),
+        [HistoryMessage(role="user", text="Уточни данные шаблона")],
+        ToolContext(uuid4(), uuid4(), "ai", None),
+        tools,
+        FakeRunEvents(),
+        asyncio.Event(),
+        10_000,
+    )
+    monkeypatch.setattr(
+        runner, "get_model", lambda role, key: FunctionModel(stream_function=stream)
+    )
+    result = await runner.run_agent(request)
+    assert result.status == "done"
+    assert tools.calls.count("get_template_guide") == 1
+
+
+async def test_old_file_payloads_are_compacted_only_in_provider_requests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.modules.agent.request_history import SAVED_PAYLOAD
+
+    material = "Входные данные, включающие контрольный факт. " * 120
+    draft = "Сохранённый текст отчёта. " * 120
+    calls = [
+        ("read_material", {"path": "materials/source.txt"}, "material"),
+        ("write_file", {"path": "main.tex", "content": draft}, "write"),
+        ("read_file", {"path": "main.tex"}, "read"),
+        ("list_files", {}, "files"),
+    ]
+    step = 0
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | DeltaToolCalls]:
+        nonlocal step
+        returns = {
+            part.tool_call_id: part.content
+            for message in messages
+            for part in message.parts
+            if isinstance(part, ToolReturnPart)
+        }
+        requests = {
+            part.tool_call_id: part
+            for message in messages
+            for part in message.parts
+            if isinstance(part, ToolCallPart)
+        }
+        if 1 <= step < 3:
+            assert isinstance(returns["material"], MaterialText)
+            assert returns["material"].text == material
+        if 2 <= step < 4:
+            assert requests["write"].args_as_dict()["content"] == draft
+        if step == 4:
+            older = returns["material"]
+            assert isinstance(older, dict)
+            assert older["excerpt"] == material[:320] and older["total"] == len(material)
+            assert requests["material"].args_as_dict()["path"] == "materials/source.txt"
+            assert requests["write"].args_as_dict() == {
+                "path": "main.tex",
+                "content": SAVED_PAYLOAD,
+            }
+            assert isinstance(returns["read"], FileText)
+            assert draft.strip() in returns["read"].text
+            yield "Готово."
+            return
+        name, args, call_id = calls[step]
+        step += 1
+        yield {0: DeltaToolCall(name, json.dumps(args), tool_call_id=call_id)}
+
+    tools = FakeProjectTools(
+        {"main.tex": "old"},
+        materials={"materials/source.txt": FakeMaterial(content=material, text=material)},
+    )
+    request = RunRequest(
+        uuid4(),
+        [HistoryMessage(role="user", text="Сделай отчёт")],
+        ToolContext(uuid4(), uuid4(), "ai", None),
+        tools,
+        FakeRunEvents(),
+        asyncio.Event(),
+        100_000,
+    )
+    monkeypatch.setattr(
+        runner, "get_model", lambda role, key: FunctionModel(stream_function=stream)
+    )
+    result = await runner.run_agent(request)
+    assert result.status == "done"
+    assert result.usage.tokens_in > 0
+    assert tools.content("main.tex") == draft

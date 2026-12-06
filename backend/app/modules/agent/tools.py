@@ -13,6 +13,7 @@ from app.modules.projects.tools import (
     DEFAULT_MATERIAL_LIMIT,
     DEFAULT_MAX_RESULTS,
     BuildResult,
+    TemplateGuide,
     ToolError,
 )
 
@@ -73,7 +74,8 @@ def register_tools(
     *,
     fix_loop: FixLoop | None = None,
     on_compile: Callable[[BuildResult], None] | None = None,
-    on_mutation: Callable[[], None] | None = None,
+    on_mutation: Callable[[str], None] | None = None,
+    embedded_guide: TemplateGuide | None = None,
 ) -> VisionCosts:
     costs = VisionCosts()
     fix_loop = fix_loop if fix_loop is not None else FixLoop()
@@ -115,7 +117,7 @@ def register_tools(
         async def write() -> object:
             result = await ctx.deps.tools.write_file(path, content)
             if on_mutation is not None:
-                on_mutation()
+                on_mutation(path)
             return result
 
         return await _call(ctx, write, f"Запись {path}")
@@ -128,7 +130,7 @@ def register_tools(
         async def edit() -> object:
             result = await ctx.deps.tools.edit_file(path, old, new)
             if on_mutation is not None:
-                on_mutation()
+                on_mutation(path)
             return result
 
         return await _call(ctx, edit, f"Правка {path}")
@@ -141,7 +143,7 @@ def register_tools(
         async def delete() -> None:
             await ctx.deps.tools.delete_file(path)
             if on_mutation is not None:
-                on_mutation()
+                on_mutation(path)
 
         return await _call(ctx, delete, f"Удаление {path}")
 
@@ -198,8 +200,24 @@ def register_tools(
     @agent.tool
     @_ignore_extra_arguments
     async def get_template_guide(ctx: RunContext[RunRequest]) -> object:
-        """Получить разделы, правила, поля и макросы текущего шаблона."""
-        return await _call(ctx, ctx.deps.tools.get_template_guide, "Руководство по шаблону")
+        """Уточнить идентификаторы разделов и значения полей текущего шаблона."""
+
+        async def guide_details() -> object:
+            if embedded_guide is None:
+                return await ctx.deps.tools.get_template_guide()
+            # Тексты разделов, правила и макросы уже раскрыты в инструкциях этого прогона.
+            return {
+                "slug": embedded_guide.slug,
+                "sections": [
+                    {"file": item.file, "id": item.id} for item in embedded_guide.sections
+                ],
+                "fields": [
+                    {"key": field.key, "macro": field.macro, "value": field.value}
+                    for field in embedded_guide.fields
+                ],
+            }
+
+        return await _call(ctx, guide_details, "Руководство по шаблону")
 
     @agent.tool
     @_ignore_extra_arguments
