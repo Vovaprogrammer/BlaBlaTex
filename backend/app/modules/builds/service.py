@@ -63,12 +63,19 @@ from app.modules.builds.compiler import (
 )
 from app.modules.builds.log_parser import parse_log
 from app.modules.builds.models import ONE_QUEUED_WHERE, ONE_RUNNING_INDEX, Build
-from app.modules.builds.schemas import BuildError, BuildStatus, SyncTexEditOut, SyncTexViewOut
+from app.modules.builds.schemas import (
+    BuildError,
+    BuildStatus,
+    SyncTexBox,
+    SyncTexEditOut,
+    SyncTexViewOut,
+)
 from app.modules.projects import service as projects_service
 from app.modules.projects.models import File, Project
 from app.modules.projects.paths import OUT_DIR, is_in_out_dir
 from app.modules.projects.schemas import Engine
 from app.modules.templates import service as templates_service
+from app.modules.vkr_outline.index import is_outline_source, outline_revision
 
 logger = structlog.get_logger(__name__)
 
@@ -122,6 +129,7 @@ _RESULT_FIELDS = (
     "status",
     "engine",
     "inputs_hash",
+    "vkr_source_revision",
     "pdf_sha256",
     "log_sha256",
     "synctex_sha256",
@@ -610,6 +618,18 @@ async def _produce(
     version = await compiler.version()
     key = inputs_hash(inputs, engine=engine, main=main, version=version, document=document)
 
+    source_revision = None
+    if project.kind == "vkr" and document in ("main", "electronic"):
+        outline_paths = {
+            file.path
+            for file in files
+            if file.role == "source"
+            and file.content is not None
+            and is_outline_source(file.path, main)
+        }
+        source_revision = outline_revision(
+            main, {item.path: item.sha256 for item in inputs if item.path in outline_paths}
+        )
     cached = await _find_cached(session, storage, project.id, document, key)
     if cached is not None:
         # Файлы в Storage не копируются — они лежат по sha256.
@@ -617,6 +637,7 @@ async def _produce(
             status="ok",
             engine=engine,
             inputs_hash=key,
+            vkr_source_revision=source_revision,
             pdf_sha256=cached.pdf_sha256,
             log_sha256=cached.log_sha256,
             synctex_sha256=cached.synctex_sha256,
@@ -643,6 +664,7 @@ async def _produce(
         build.errors.insert(0, _problem(message).model_dump())
     build.engine = engine
     build.inputs_hash = key
+    build.vkr_source_revision = source_revision
     build.pdf_name = pdf_name
     return build, False, artifacts
 
@@ -904,6 +926,57 @@ async def synctex_view(
         return await _synctex_compiler(compiler).synctex_view(synctex, path=path, line=line)
     except CompilerError as error:
         raise _synctex_failure(build.id, error) from error
+
+
+async def verified_source_page(
+    storage: Storage,
+    compiler: CompilerClient | None,
+    build: Build,
+    *,
+    path: str,
+    start_line: int,
+    end_line: int,
+) -> int | None:
+    """Ищет заголовок, проверяя обратный переход в его строки вместо ближайшего текста."""
+    if (
+        compiler is None
+        or build.status != "ok"
+        or build.pdf_sha256 is None
+        or build.synctex_sha256 is None
+        or not await storage.exists(build.pdf_sha256)
+    ):
+        return None
+    try:
+        synctex = await storage.get(build.synctex_sha256)
+        boxes_by_page: dict[int, list[SyncTexBox]] = {}
+        for line in sorted({start_line, (start_line + end_line) // 2, end_line}):
+            view = await compiler.synctex_view(synctex, path=path, line=line)
+            for box in view.boxes:
+                if box.page < 1 or (build.pages is not None and box.page > build.pages):
+                    continue
+                boxes = boxes_by_page.setdefault(box.page, [])
+                if box not in boxes and len(boxes) < 3:
+                    boxes.append(box)
+        # Редкий заголовок, отмеченный во многих местах, требует более точного сопоставления.
+        if len(boxes_by_page) > 3:
+            return None
+        verified: list[int] = []
+        for page, boxes in boxes_by_page.items():
+            for box in boxes:
+                x, y = box.x + box.width / 2, box.y + box.height / 2
+                if not (0 <= x <= 14_400 and 0 <= y <= 14_400):
+                    continue
+                source = (await compiler.synctex_edit(synctex, page=page, x=x, y=y)).source
+                if (
+                    source is not None
+                    and source.path == path
+                    and start_line <= source.line <= end_line
+                ):
+                    verified.append(page)
+                    break
+        return verified[0] if len(verified) == 1 else None
+    except (BlobNotFoundError, CompilerError):
+        return None
 
 
 async def _synctex_file(storage: Storage, build: Build) -> bytes:

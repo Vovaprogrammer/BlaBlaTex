@@ -33,7 +33,7 @@ from app.modules.builds.compiler import (
 )
 from app.modules.builds.dependencies import get_api_compiler
 from app.modules.builds.models import Build
-from app.modules.builds.service import pack_project, queue_build, run_queued_build
+from app.modules.builds.service import latest_build, pack_project, queue_build, run_queued_build
 from app.modules.profiles.models import Profile
 from app.modules.projects import service as projects_service
 from app.modules.projects.models import File, Project
@@ -41,6 +41,8 @@ from app.modules.projects.paths import HANDOUT_PATH, SLIDE_CONTENT_PATH, SLIDES_
 from app.modules.templates.meta import render_meta
 from app.modules.templates.registry import META_FILE, Template, load_templates
 from app.modules.templates.service import CLASS_MACROS
+from app.modules.vkr_outline.pdf import resolve_page
+from app.modules.vkr_outline.service import get_outline
 from tests.build_worker import BuildWorker
 from tests.fake_events import FakeEvents
 from tests.file_samples import PDF
@@ -345,6 +347,7 @@ async def test_thesis_front_matter_page_order(
     build_worker: BuildWorker,
     compiler: CompilerClient,
     document: BuildDocument,
+    db_session: AsyncSession,
 ) -> None:
     app.state.templates = load_templates(TEMPLATE_FIXTURES / "_b52")
     build_worker.compiler = compiler
@@ -358,7 +361,17 @@ async def test_thesis_front_matter_page_order(
         },
     )
     assert response.status_code == 201, response.text
-    project = f"/api/v1/projects/{response.json()['id']}"
+    pid = uuid.UUID(response.json()["id"])
+    project = f"/api/v1/projects/{pid}"
+    source_url = f"{project}/files/chapters/first.tex"
+    heading = "Outline target"
+    source = await user_client.get(source_url)
+    written = await user_client.put(
+        source_url,
+        content=rf"\section*{{{heading}}}" + "\nFirst chapter.\n",
+        headers={"If-Match": source.headers["etag"], "Content-Type": "text/plain"},
+    )
+    assert written.status_code == 200, written.text
     signed_pages = {
         "title": "SignedTitle",
         "assignment": r"SignedAssignment\newpage AssignmentContinued",
@@ -405,7 +418,24 @@ async def test_thesis_front_matter_page_order(
     )
     assert lines[: len(front)] == front
     assert lines[len(front)] == ["Contents", str(len(front) + 1)]
-    assert lines[len(front) + 1][-1] == str(len(front) + 2)
+    first_page = len(front) + 2
+    assert lines[first_page - 1][-1] == str(first_page)
+    assert heading in lines[first_page - 1]
+    build = await latest_build(db_session, pid, document=document, status="ok")
+    saved = await projects_service.get_project(db_session, pid)
+    assert build is not None and saved is not None
+    outline = await get_outline(db_session, saved)
+    section = outline.sections[0]
+    assert section.title == heading
+    page = await resolve_page(
+        build_worker.storage,
+        compiler,
+        build,
+        outline,
+        section_id=section.section_id,
+        source_revision=outline.source_revision,
+    )
+    assert (page.status, page.first_page, page.build_id) == ("mapped", first_page, build.id)
 
 
 async def test_defense_documents_compile_the_same_slides_from_different_main_files(

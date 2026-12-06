@@ -7,7 +7,7 @@
 """
 
 import re
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import PurePosixPath
@@ -320,7 +320,13 @@ def replace_once(content: str, old: str, new: str) -> tuple[str, int]:
     return content[:position] + new + content[position + len(old) :], line
 
 
-def search_texts(texts: Iterable[tuple[str, str]], query: str, max_results: int) -> list[SearchHit]:
+def search_texts(
+    texts: Iterable[tuple[str, str]],
+    query: str,
+    max_results: int,
+    *,
+    include: Callable[[SearchHit], bool] | None = None,
+) -> list[SearchHit]:
     """search для любой реализации: пары (путь, текст) текстовых файлов → находки (9.4).
 
     Проверяет аргументы, идёт по файлам в порядке пути, а в файле — по строкам,
@@ -332,6 +338,8 @@ def search_texts(texts: Iterable[tuple[str, str]], query: str, max_results: int)
     hits: list[SearchHit] = []
     for path, content in sorted(texts, key=lambda item: item[0]):
         for hit in _find_lines(path, content, pattern):
+            if include is not None and not include(hit):
+                continue
             hits.append(hit)
             if len(hits) == max_results:
                 return hits
