@@ -37,7 +37,13 @@ import { ChecksPanel } from '@/features/checks/checks-panel';
 import { WorkDataDialog } from '@/features/projects/work-data-dialog';
 import { VkrOutline } from '@/features/vkr/vkr-outline';
 import { VkrDocuments } from '@/features/vkr/vkr-documents';
-import { useVkrOutline, useVkrPage, type VkrHeading } from '@/features/vkr/vkr-queries';
+import { VkrDefense } from '@/features/vkr/vkr-defense';
+import {
+  defensePaths,
+  useVkrOutline,
+  useVkrPage,
+  type VkrHeading,
+} from '@/features/vkr/vkr-queries';
 
 const PdfPanel = lazy(() =>
   import('@/features/pdf/pdf-panel').then((module) => ({ default: module.PdfPanel })),
@@ -65,7 +71,15 @@ function WorkspaceProject({ id }: { id: string }) {
   const buildPanel = useRef<HTMLDivElement>(null);
   const plan = useReportPlan(id, Boolean(project.data) && showPlan);
   const [tabs, dispatch] = useReducer(tabsReducer, initialTabs);
-  const [document, setDocument] = useState<BuildDocument>('main');
+  const [documentTab, setDocument] = useState<BuildDocument>('main');
+  const tree = useProjectTree(id);
+  const files = tree.data?.items;
+  const documents: BuildDocument[] = ['main', 'electronic'];
+  for (const kind of ['slides', 'handout'] as const) {
+    if (files?.some((file) => file.path === defensePaths[kind] && file.kind === 'text'))
+      documents.push(kind);
+  }
+  const document = documents.includes(documentTab) ? documentTab : 'main';
   const [positions] = useState(() => ({
     main: initialPdfPosition(),
     electronic: initialPdfPosition(),
@@ -75,7 +89,6 @@ function WorkspaceProject({ id }: { id: string }) {
   const pdfPosition = positions[document];
   const build = useBuild(id, document);
   const highlights = useSynctexView(build.shownPdf?.id, tabs.cursor);
-  const tree = useProjectTree(id);
   const outline = useVkrOutline(id, isVkr);
   const [heading, setHeading] = useState<VkrHeading>();
   const activeHeading = heading?.revision === outline.data?.source_revision ? heading : undefined;
@@ -116,6 +129,11 @@ function WorkspaceProject({ id }: { id: string }) {
     dispatch({ kind: 'open', path, line });
     setSection('document');
   }, []);
+  function showDocument(value: BuildDocument) {
+    setDocument(value);
+    dispatch({ kind: 'select', path: null });
+    setSection('document');
+  }
   useEffect(() => {
     const path = params.get('file');
     if (!path || !tree.data) return;
@@ -318,12 +336,18 @@ function WorkspaceProject({ id }: { id: string }) {
                       <div className="space-y-2 border-b p-2">
                         <VkrDocuments
                           value={document}
-                          documents={['main', 'electronic']}
-                          onChange={(value) => {
-                            setDocument(value);
-                            dispatch({ kind: 'select', path: null });
-                          }}
+                          documents={documents}
+                          onChange={showDocument}
                         />
+                        {files && (
+                          <VkrDefense
+                            id={id}
+                            files={files}
+                            locked={Boolean(lockedRun)}
+                            openFile={openFileAtLine}
+                            onCreated={() => showDocument('slides')}
+                          />
+                        )}
                         {page.data?.status === 'stale' && (
                           <p role="status" className="text-sm text-muted-foreground">
                             Исходники изменились. Соберите PDF, чтобы обновить страницы оглавления.
