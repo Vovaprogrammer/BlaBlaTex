@@ -4,7 +4,20 @@
 \RequirePackage{longtable}
 \RequirePackage{tabularx}
 
-\IfFontExistsTF{Times New Roman}{\setmainfont{Times New Roman}}{}
+% Поиск отсутствующего шрифта может быть долгим. Сохраняем результат в .aux
+% между проходами latexmk. Сервис начинает каждую сборку в новой папке.
+\AtBeginDocument{%
+  \ifdefined\vkr@times
+  \else
+    \IfFontExistsTF{Times New Roman}{\gdef\vkr@times{1}}{\gdef\vkr@times{0}}%
+  \fi
+  \ifnum\vkr@times=1\relax
+    \setmainfont{Times New Roman}%
+    \normalfont
+  \fi
+  \if@filesw
+    \immediate\write\@auxout{\string\gdef\string\vkr@times{\vkr@times}}%
+  \fi}
 
 % Отбивка в три одинарных интервала и начало главы на новой странице.
 \titlespacing{\section}{0pt}{0pt}{48pt}
