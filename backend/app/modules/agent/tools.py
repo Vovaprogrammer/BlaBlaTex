@@ -73,7 +73,7 @@ def register_tools(
     *,
     fix_loop: FixLoop | None = None,
     on_compile: Callable[[BuildResult], None] | None = None,
-    on_mutation: Callable[[], None] | None = None,
+    on_mutation: Callable[[str], None] | None = None,
 ) -> VisionCosts:
     costs = VisionCosts()
     fix_loop = fix_loop if fix_loop is not None else FixLoop()
@@ -115,7 +115,7 @@ def register_tools(
         async def write() -> object:
             result = await ctx.deps.tools.write_file(path, content)
             if on_mutation is not None:
-                on_mutation()
+                on_mutation(path)
             return result
 
         return await _call(ctx, write, f"Запись {path}")
@@ -128,7 +128,7 @@ def register_tools(
         async def edit() -> object:
             result = await ctx.deps.tools.edit_file(path, old, new)
             if on_mutation is not None:
-                on_mutation()
+                on_mutation(path)
             return result
 
         return await _call(ctx, edit, f"Правка {path}")
@@ -141,7 +141,7 @@ def register_tools(
         async def delete() -> None:
             await ctx.deps.tools.delete_file(path)
             if on_mutation is not None:
-                on_mutation()
+                on_mutation(path)
 
         return await _call(ctx, delete, f"Удаление {path}")
 

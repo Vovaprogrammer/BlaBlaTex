@@ -72,6 +72,7 @@ async def test_streamed_run(
     assert result.text == events.text
     if status == "failed":
         assert result.error == runner.LIMIT_ERROR
+        assert "Правки сохранены" not in result.error
         assert (await tools.read_file("main.tex")).text == "1\told"
         assert events.types == []
     else:
@@ -249,6 +250,45 @@ async def test_request_limit_has_own_message(monkeypatch: pytest.MonkeyPatch) ->
     result = await runner.run_agent(request)
     assert result.status == "failed"
     assert result.error == runner.REQUEST_LIMIT_ERROR
+    assert "Правки сохранены" not in result.error
+    assert "следующим сообщением" in result.error
+
+
+async def test_request_limit_after_saved_edit(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import Settings
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | DeltaToolCalls]:
+        yield {
+            0: DeltaToolCall(
+                "edit_file", '{"path":"main.tex","old":"old","new":"new"}', tool_call_id="edit"
+            )
+        }
+
+    tools = FakeProjectTools({"main.tex": "old"})
+    request = RunRequest(
+        uuid4(),
+        [HistoryMessage(role="user", text="Исправь")],
+        ToolContext(uuid4(), uuid4(), "ai", None),
+        tools,
+        FakeRunEvents(),
+        asyncio.Event(),
+        200_000,
+    )
+    monkeypatch.setattr(
+        runner, "get_model", lambda role, key: FunctionModel(stream_function=stream)
+    )
+    monkeypatch.setattr(
+        runner, "get_settings", lambda: Settings(_env_file=None, agent_run_max_requests=1)
+    )
+    result = await runner.run_agent(request)
+    assert result.status == "failed"
+    assert (
+        result.error
+        == runner.REQUEST_LIMIT_ERROR + " Правки сохранены. Изменено путей в проекте: 1."
+    )
+    assert (await tools.read_file("main.tex")).text == "1\tnew"
 
 
 async def test_unexpected_model_output_is_not_logged(monkeypatch: pytest.MonkeyPatch) -> None:

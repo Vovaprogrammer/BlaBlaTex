@@ -35,8 +35,9 @@ from app.modules.agent.prompt_loader import render_instructions
 from app.modules.agent.tools import register_tools
 from app.modules.projects.tools import BuildResult, ToolError, ToolErrorCode
 
-LIMIT_ERROR = "Превышен лимит токенов прогона."
-REQUEST_LIMIT_ERROR = "Превышен лимит запросов модели за прогон."
+LIMIT_CONTINUATION = " Работу можно продолжить следующим сообщением."
+LIMIT_ERROR = "Превышен лимит токенов прогона." + LIMIT_CONTINUATION
+REQUEST_LIMIT_ERROR = "Превышен лимит запросов модели за прогон." + LIMIT_CONTINUATION
 MODEL_ERROR = "Модель сейчас недоступна. Попробуйте ещё раз."
 CONFIG_ERROR = "Модель для чата не настроена."
 # Сколько раз модель может исправить вызов инструмента с неверными аргументами. По умолчанию
@@ -56,6 +57,7 @@ class RunState:
     vision_cost: Decimal = Decimal(0)
     model: str = ""
     pending_build: BuildResult | None = None
+    changed_paths: set[str] = field(default_factory=set)
 
     def measured_usage(self) -> ModelUsage:
         """Суммирует расходы основной модели и всех описаний изображений прогона."""
@@ -65,8 +67,9 @@ class RunState:
         """Запоминает ошибку последней сборки модели до обработки оркестратором."""
         self.pending_build = result if result.status != "ok" else None
 
-    def invalidate_compile(self) -> None:
-        """После изменения файлов прежняя диагностика больше не актуальна."""
+    def record_mutation(self, path: str) -> None:
+        """Запоминает успешно изменённый путь и сбрасывает прежнюю диагностику."""
+        self.changed_paths.add(path)
         self.pending_build = None
 
 
@@ -113,7 +116,7 @@ async def _run_single(request: RunRequest, state: RunState) -> RunResult:
         agent,
         fix_loop=state.fix_loop,
         on_compile=state.record_compile,
-        on_mutation=state.invalidate_compile,
+        on_mutation=state.record_mutation,
     )
     history = [
         ModelRequest(parts=[UserPromptPart(message.text)])
@@ -161,6 +164,8 @@ async def _run_single(request: RunRequest, state: RunState) -> RunResult:
         except UsageLimitExceeded as exc:
             status = "failed"
             error = REQUEST_LIMIT_ERROR if "request_limit" in exc.message else LIMIT_ERROR
+            if state.changed_paths:
+                error += f" Правки сохранены. Изменено путей в проекте: {len(state.changed_paths)}."
             _log_failure(request, exc)
         except (ModelAPIError, FallbackExceptionGroup, UnexpectedModelBehavior) as exc:
             status, error = "failed", MODEL_ERROR
