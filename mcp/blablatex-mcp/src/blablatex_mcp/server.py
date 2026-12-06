@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from collections.abc import Awaitable, Callable
 from functools import wraps
 from urllib.parse import quote
@@ -13,6 +14,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from blablatex_mcp.client import APIError, BlaBlaTexClient
 from blablatex_mcp.local_files import InputError, load_materials, save_pdf, validate_project_path
 
+# SDK на INFO пишет аргументы и сообщения API; они могут содержать данные пользователя.
+logging.getLogger("mcp.server.mcpserver.server").setLevel(logging.WARNING)
 server = MCPServer("BlaBlaTex", version="0.1.0")
 
 
@@ -31,6 +34,10 @@ def safe_tool[**P, T](func: Callable[P, Awaitable[T]]) -> Callable[P, Awaitable[
             raise ToolError("Локальный файл или папка не найдены") from None
         except OSError:
             raise ToolError("Нет доступа к локальному файлу или папке") from None
+        except Exception:
+            raise ToolError(
+                "Не удалось выполнить инструмент. Проверьте настройки и повторите попытку."
+            ) from None
 
     return wrapper
 
@@ -126,16 +133,37 @@ async def list_files(project_id: str) -> str:
 @server.tool()
 @safe_tool
 async def read_file(
-    project_id: str, path: str, start: int = 1, end: int | None = None, offset: int = 0
+    project_id: str,
+    path: str,
+    start: int = 1,
+    end: int | None = None,
+    offset: int = 0,
+    expected_etag: str | None = None,
 ) -> str:
-    """Прочитать строки с 1; offset — смещение символов внутри выбранного диапазона."""
-    if start < 1 or (end is not None and end < start) or offset < 0:
+    """Прочитать строки по LF; при продолжении передать next_offset и etag предыдущей страницы."""
+    max_file_size = 2 * 1024 * 1024
+    if (
+        not 1 <= start <= max_file_size
+        or (end is not None and not start <= end <= max_file_size)
+        or not 0 <= offset <= max_file_size
+    ):
         raise InputError("Неверный диапазон строк или смещение")
+    if offset and not expected_etag:
+        raise InputError("Для продолжения передайте etag предыдущей страницы")
     async with BlaBlaTexClient() as client:
         response = await client.request("GET", file_url(project_id, path))
     if not response.headers.get("content-type", "").startswith("text/plain"):
         raise InputError("Файл не является текстовым")
-    lines = response.text.splitlines(keepends=True)
+    etag = response.headers.get("etag")
+    if etag is not None and len(etag) > 128:
+        raise InputError("Сервер сообщил недопустимую версию файла")
+    if expected_etag is not None and expected_etag != etag:
+        raise InputError("Файл изменился; начните чтение заново")
+    raw = response.text
+    segments = raw.split("\n") if raw else []
+    lines = [part + "\n" for part in segments[:-1]]
+    if segments and segments[-1]:
+        lines.append(segments[-1])
     text = "".join(lines[start - 1 : end])
     if offset > len(text):
         raise InputError("Смещение за пределами диапазона")
@@ -148,12 +176,15 @@ async def read_file(
         else:
             high = size - 1
     next_offset = offset + low if offset + low < len(text) else None
+    if next_offset is not None and not etag:
+        raise InputError("Сервер не сообщил версию файла; нельзя безопасно продолжить чтение")
     return json.dumps(
         {
             "path": path,
             "start": start,
             "end": end,
             "total_lines": len(lines),
+            "etag": etag,
             "offset": offset,
             "next_offset": next_offset,
             "truncated": next_offset is not None,
