@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { FolderOpen, LockKeyhole, MessageSquare } from 'lucide-react';
+import { FolderOpen, ListTree, LockKeyhole, MessageSquare } from 'lucide-react';
 import type { components } from '@/api/schema';
 import { AppHeader } from '@/components/app-header';
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,7 @@ import { initialTabs, tabsReducer } from './workspace-tabs';
 import { initialPdfPosition } from '@/features/pdf/pdf-position';
 import { useSynctexView } from '@/features/pdf/synctex-queries';
 import { useBuild } from '@/features/pdf/use-build';
+import type { BuildDocument } from '@/features/pdf/pdf-queries';
 import { BuildToolbar } from '@/features/pdf/build-toolbar';
 import { PdfDownload } from '@/features/pdf/pdf-download';
 import { BuildErrors } from '@/features/pdf/build-errors';
@@ -34,9 +35,18 @@ import { EventStatus } from '@/features/events/event-status';
 import { useMaterialUpload } from '@/features/materials/use-material-upload';
 import { ChecksPanel } from '@/features/checks/checks-panel';
 import { WorkDataDialog } from '@/features/projects/work-data-dialog';
+import { VkrOutline } from '@/features/vkr/vkr-outline';
+import { VkrDocuments } from '@/features/vkr/vkr-documents';
+import { useVkrOutline, useVkrPage, type VkrHeading } from '@/features/vkr/vkr-queries';
+
 const PdfPanel = lazy(() =>
   import('@/features/pdf/pdf-panel').then((module) => ({ default: module.PdfPanel })),
 );
+const sidebarTabs = [
+  ['files', 'Файлы', FolderOpen],
+  ['chats', 'Чаты', MessageSquare],
+] as const;
+const vkrSidebarTabs = [['outline', 'Оглавление', ListTree], ...sidebarTabs] as const;
 
 export function WorkspacePage() {
   const { id = '' } = useParams();
@@ -46,17 +56,38 @@ export function WorkspacePage() {
 function WorkspaceProject({ id }: { id: string }) {
   const project = useProject(id);
   const isPresentation = project.data?.kind === 'slides';
-  const [section, setSection] = useState<MobileSection>('chat');
-  const [sidebar, setSidebar] = useState<'files' | 'chats'>('files');
+  const isVkr = project.data?.kind === 'vkr';
+  const [mobileSection, setSection] = useState<MobileSection>();
+  const [sidebarTab, setSidebar] = useState<'files' | 'chats' | 'outline'>();
+  const sidebar = sidebarTab ?? (isVkr ? 'outline' : 'files');
   const [showPlan, setShowPlan] = useState(false);
   const [workData, setWorkData] = useState<{ field: string | null }>();
   const buildPanel = useRef<HTMLDivElement>(null);
   const plan = useReportPlan(id, Boolean(project.data) && showPlan);
   const [tabs, dispatch] = useReducer(tabsReducer, initialTabs);
-  const [pdfPosition] = useState(initialPdfPosition);
-  const build = useBuild(id);
+  const [document, setDocument] = useState<BuildDocument>('main');
+  const [positions] = useState(() => ({
+    main: initialPdfPosition(),
+    electronic: initialPdfPosition(),
+    slides: initialPdfPosition(),
+    handout: initialPdfPosition(),
+  }));
+  const pdfPosition = positions[document];
+  const build = useBuild(id, document);
   const highlights = useSynctexView(build.shownPdf?.id, tabs.cursor);
   const tree = useProjectTree(id);
+  const outline = useVkrOutline(id, isVkr);
+  const [heading, setHeading] = useState<VkrHeading>();
+  const activeHeading = heading?.revision === outline.data?.source_revision ? heading : undefined;
+  const page = useVkrPage(
+    id,
+    activeHeading,
+    document === 'main' || document === 'electronic' ? build.shownPdf?.id : undefined,
+  );
+  const mappedPage = page.data?.status === 'mapped' ? page.data.first_page : undefined;
+  useEffect(() => {
+    if (mappedPage && activeHeading) pdfPosition.jump(mappedPage);
+  }, [activeHeading, mappedPage, pdfPosition, page.data?.build_id]);
   const drafts = useDraftStore();
   const lockedRun = useProjectLock(id);
   const upload = useMaterialUpload(id);
@@ -81,6 +112,7 @@ function WorkspaceProject({ id }: { id: string }) {
     setSection('chat');
   }, []);
   const openFileAtLine = useCallback<OpenFileAtLine>((path, line) => {
+    setHeading(undefined);
     dispatch({ kind: 'open', path, line });
     setSection('document');
   }, []);
@@ -101,6 +133,22 @@ function WorkspaceProject({ id }: { id: string }) {
     next.delete('line');
     setParams(next, { replace: true });
   }, [params, setParams, tree.data, drafts, id, openFileAtLine]);
+  const pdf = (
+    <section aria-label="Предпросмотр PDF" className="h-full min-h-0">
+      <Suspense fallback={<LoadingState className="p-4">Открываем просмотрщик…</LoadingState>}>
+        <PdfPanel
+          bid={build.shownPdf?.id}
+          position={pdfPosition}
+          highlights={highlights}
+          openSource={(path, line) => {
+            if (tree.data?.items.some((file) => file.path === path && file.kind !== 'folder'))
+              openFileAtLine(path, line);
+            else toast.error('Исходный файл из этой сборки не найден в проекте.');
+          }}
+        />
+      </Suspense>
+    </section>
+  );
   return (
     <EditorNavigationContext.Provider value={openFileAtLine}>
       <div className="flex h-svh min-h-[400px] flex-col overflow-hidden">
@@ -152,26 +200,22 @@ function WorkspaceProject({ id }: { id: string }) {
         )}
         {project.data ? (
           <WorkspaceLayout
-            section={section}
+            section={mobileSection ?? (isVkr ? 'files' : 'chat')}
             onSectionChange={setSection}
+            companion={isVkr && tabs.active !== null ? pdf : undefined}
             files={
               <section
                 aria-label="Файлы и чаты проекта"
                 className="@container/sidebar flex h-full min-h-0 flex-col"
               >
                 <div className="grid grid-cols-2 gap-1 p-2 @[210px]/sidebar:p-3">
-                  {(
-                    [
-                      ['files', 'Файлы', FolderOpen],
-                      ['chats', 'Чаты', MessageSquare],
-                    ] as const
-                  ).map(([value, label, Icon]) => (
+                  {(isVkr ? vkrSidebarTabs : sidebarTabs).map(([value, label, Icon]) => (
                     <button
                       key={value}
                       type="button"
                       aria-pressed={sidebar === value}
                       onClick={() => setSidebar(value)}
-                      className={`flex min-h-10 min-w-0 items-center justify-center gap-2 rounded-xl border px-1 text-sm focus-visible:outline-2 focus-visible:outline-ring ${sidebar === value ? 'border-ring bg-primary text-primary-foreground' : 'border-transparent'}`}
+                      className={`flex min-h-10 min-w-0 items-center justify-center gap-2 rounded-xl border px-1 text-sm focus-visible:outline-2 focus-visible:outline-ring ${value === 'outline' ? 'col-span-2' : ''} ${sidebar === value ? 'border-ring bg-primary text-primary-foreground' : 'border-transparent'}`}
                     >
                       <Icon
                         className="hidden size-4 shrink-0 @[210px]/sidebar:block"
@@ -187,7 +231,17 @@ function WorkspaceProject({ id }: { id: string }) {
                 >
                   {project.data.title}
                 </h2>
-                {sidebar === 'chats' ? (
+                {sidebar === 'outline' ? (
+                  <VkrOutline
+                    query={outline}
+                    selected={activeHeading?.sectionId}
+                    onSelect={(section, revision) => {
+                      openFileAtLine(section.heading.path, section.heading.start_line);
+                      setHeading({ sectionId: section.section_id, revision });
+                      if (document !== 'main' && document !== 'electronic') setDocument('main');
+                    }}
+                  />
+                ) : sidebar === 'chats' ? (
                   <ProjectChats onOpen={showChat} />
                 ) : (
                   <FileTree
@@ -206,7 +260,7 @@ function WorkspaceProject({ id }: { id: string }) {
             }
             chat={
               <div className="flex h-full min-h-0 flex-col">
-                {!isPresentation && (
+                {!isPresentation && !isVkr && (
                   <div
                     role="group"
                     aria-label="Вкладки чата"
@@ -237,7 +291,7 @@ function WorkspaceProject({ id }: { id: string }) {
                     chat={chat}
                     actions={chatActions}
                     older={older}
-                    onOpenPlan={isPresentation ? undefined : openPlan}
+                    onOpenPlan={isPresentation || isVkr ? undefined : openPlan}
                   />
                 </div>
                 <div className={showPlan ? 'flex min-h-0 flex-1' : 'hidden'} hidden={!showPlan}>
@@ -260,25 +314,55 @@ function WorkspaceProject({ id }: { id: string }) {
                 tools={
                   <>
                     <EventStatus {...events} />
+                    {isVkr && (
+                      <div className="space-y-2 border-b p-2">
+                        <VkrDocuments
+                          value={document}
+                          documents={['main', 'electronic']}
+                          onChange={(value) => {
+                            setDocument(value);
+                            dispatch({ kind: 'select', path: null });
+                          }}
+                        />
+                        {page.data?.status === 'stale' && (
+                          <p role="status" className="text-sm text-muted-foreground">
+                            Исходники изменились. Соберите PDF, чтобы обновить страницы оглавления.
+                          </p>
+                        )}
+                        {page.data?.status === 'unavailable' && (
+                          <p role="status" className="text-sm text-muted-foreground">
+                            Для этого раздела в сборке нет номера страницы.
+                          </p>
+                        )}
+                      </div>
+                    )}
                     <div
                       ref={buildPanel}
                       tabIndex={-1}
                       role="region"
-                      aria-label={isPresentation ? 'Сборка презентации' : 'Сборка отчёта'}
+                      aria-label={
+                        isVkr
+                          ? 'Сборка документа ВКР'
+                          : isPresentation
+                            ? 'Сборка презентации'
+                            : 'Сборка отчёта'
+                      }
                     >
                       <BuildToolbar id={id} controller={build} previewOpen={tabs.active === null}>
-                        <ChecksPanel
-                          id={id}
-                          openFields={(field) => setWorkData({ field })}
-                          openBuild={() => {
-                            dispatch({ kind: 'select', path: null });
-                            setSection('document');
-                            requestAnimationFrame(() => {
-                              buildPanel.current?.scrollIntoView?.({ block: 'nearest' });
-                              buildPanel.current?.focus();
-                            });
-                          }}
-                        />
+                        {document === 'main' && (
+                          <ChecksPanel
+                            id={id}
+                            openFields={(field) => setWorkData({ field })}
+                            openBuild={() => {
+                              dispatch({ kind: 'select', path: null });
+                              setSection('document');
+                              requestAnimationFrame(() => {
+                                buildPanel.current?.scrollIntoView?.({ block: 'nearest' });
+                                buildPanel.current?.focus();
+                              });
+                            }}
+                          />
+                        )}
                       </BuildToolbar>
                     </div>
                     {build.active &&
@@ -290,28 +374,7 @@ function WorkspaceProject({ id }: { id: string }) {
                       )}
                   </>
                 }
-                pdf={
-                  <section aria-label="Предпросмотр PDF" className="h-full min-h-0">
-                    <Suspense
-                      fallback={<LoadingState className="p-4">Открываем просмотрщик…</LoadingState>}
-                    >
-                      <PdfPanel
-                        bid={build.shownPdf?.id}
-                        position={pdfPosition}
-                        highlights={highlights}
-                        openSource={(path, line) => {
-                          if (
-                            tree.data?.items.some(
-                              (file) => file.path === path && file.kind !== 'folder',
-                            )
-                          )
-                            openFileAtLine(path, line);
-                          else toast.error('Исходный файл из этой сборки не найден в проекте.');
-                        }}
-                      />
-                    </Suspense>
-                  </section>
-                }
+                pdf={pdf}
               />
             }
           />

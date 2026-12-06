@@ -5,6 +5,7 @@ import { ApiError } from '@/api/api-error';
 import type { components } from '@/api/schema';
 import { sessionKey } from '@/features/auth/use-session';
 import { workspaceKeys } from '@/features/workspace/workspace-queries';
+import { vkrOutlineKey } from '@/features/vkr/vkr-queries';
 import { DraftStore } from './draft-store';
 import { DraftContext } from './draft-context';
 
@@ -58,7 +59,7 @@ export function DraftProvider({ children }: { children: ReactNode }) {
       if (
         client.getQueryData<components['schemas']['MeResponse'] | null>(sessionKey)?.user.id ===
         input.owner
-      )
+      ) {
         client.setQueryData<components['schemas']['FileTree']>(
           workspaceKeys.tree(input.project),
           (previous) =>
@@ -66,6 +67,9 @@ export function DraftProvider({ children }: { children: ReactNode }) {
               ? { items: previous.items.map((item) => (item.path === input.path ? data : item)) }
               : previous,
         );
+        if (input.path.endsWith('.tex'))
+          void client.invalidateQueries({ queryKey: vkrOutlineKey(input.project), exact: true });
+      }
       return response.headers.get('ETag') ?? `"${data.version}"`;
     },
   });

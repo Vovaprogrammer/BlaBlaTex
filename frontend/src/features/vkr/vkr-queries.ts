@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { skipToken, useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { ApiError, isRecord } from '@/api/api-error';
 import type { components } from '@/api/schema';
@@ -19,6 +19,47 @@ const scansPath = '/api/v1/projects/{pid}/vkr/scans';
 const scanPath = '/api/v1/projects/{pid}/vkr/scans/{slot}';
 export const vkrKey = (id: string) => ['projects', id, 'vkr'] as const;
 export const vkrScansKey = (id: string) => [...vkrKey(id), 'scans'] as const;
+export const vkrOutlineKey = (id: string) => [...vkrKey(id), 'outline'] as const;
+
+export function useVkrOutline(pid: string, enabled: boolean) {
+  return useQuery({
+    queryKey: vkrOutlineKey(pid),
+    queryFn: enabled
+      ? async ({ signal }) => {
+          const { data } = await api.GET('/api/v1/projects/{pid}/vkr/outline', {
+            params: { path: { pid } },
+            signal,
+          });
+          if (!data) throw new ApiError(0, 'invalid_response', 'Не удалось прочитать оглавление.');
+          return data;
+        }
+      : skipToken,
+  });
+}
+
+export type VkrHeading = { sectionId: string; revision: string };
+
+export function useVkrPage(pid: string, heading?: VkrHeading, buildId?: string) {
+  return useQuery({
+    queryKey: [...vkrKey(pid), 'page', heading?.revision, heading?.sectionId, buildId],
+    staleTime: 0,
+    queryFn:
+      heading && buildId
+        ? async ({ signal }) => {
+            const { data } = await api.GET('/api/v1/projects/{pid}/vkr/outline/{section_id}/page', {
+              params: {
+                path: { pid, section_id: heading.sectionId },
+                query: { build_id: buildId, source_revision: heading.revision },
+              },
+              signal,
+            });
+            if (!data)
+              throw new ApiError(0, 'invalid_response', 'Не удалось найти страницу раздела.');
+            return data;
+          }
+        : skipToken,
+  });
+}
 
 export function vkrError(error: unknown) {
   if (error instanceof ApiError && Array.isArray(error.details.errors)) {

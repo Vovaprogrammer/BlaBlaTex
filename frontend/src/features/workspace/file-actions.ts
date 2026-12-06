@@ -7,6 +7,7 @@ import type { components } from '@/api/schema';
 import { workspaceKeys } from './workspace-queries';
 import { joinPath, parentPath } from './file-tree-data';
 import { useDraftStore } from '@/features/editor/draft-context';
+import { vkrOutlineKey } from '@/features/vkr/vkr-queries';
 
 export type FileAction = {
   kind: 'create-file' | 'create-folder' | 'rename' | 'move' | 'delete';
@@ -85,6 +86,7 @@ export function useFileAction(id: string, onChange: (change: FileChange) => void
       drafts.changed(id, change);
       onChange(change);
       await client.invalidateQueries({ queryKey: workspaceKeys.tree(id) });
+      void client.invalidateQueries({ queryKey: vkrOutlineKey(id), exact: true });
     },
   });
 }
