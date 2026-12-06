@@ -204,7 +204,7 @@
 **Готово, когда:** на каждый пункт есть тест на тестовой модели; живой прогон с длинной правкой раздела не обрывается.
 
 ### A3.6 Расход токенов прогона
-**Статус:** не начата — [#93](https://github.com/Vovaprogrammer/BlaBlaTex/issues/93)
+**Статус:** в работе — [PR #161](https://github.com/Vovaprogrammer/BlaBlaTex/pull/161). [#93](https://github.com/Vovaprogrammer/BlaBlaTex/issues/93)
 
 **Ветка:** `fix/a3.6-run-token-budget` · **Зависит от:** A3.5 (обе правят прогон) · **Контекст:** 8, 9.4
 
