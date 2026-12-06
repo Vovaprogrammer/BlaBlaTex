@@ -235,7 +235,7 @@
 2. `feat(mcp): REST client with token and base URL from env` — `BLABLATEX_URL` (по умолчанию — `http://localhost:8765`, адрес локальной установки из `docs/install.md`; своего сервера у команды нет, адрес сайта вуза добавим, когда он будет), `BLABLATEX_TOKEN`; ошибки API превращаются в понятный текст для модели. Ответ не в формате ошибок API (9.2) — например, страница блокировки по стране с кодом 403 — отдельный текст для студента: сервер BlaBlaTex не пускает через VPN, включите раздельное туннелирование для адреса BlaBlaTex или выключите VPN, и ссылка на раздел про VPN в `docs/mcp.md`. Сервер не отвечает — что он недоступен и что проверить: интернет, VPN, адрес в `BLABLATEX_URL`. Оба случая — в тестах с моком ответа (ADR 0003, «Блок по стране»).
 
 ### A4.2 Инструменты MCP
-**Статус:** сделана — [PR #158](https://github.com/Vovaprogrammer/BlaBlaTex/pull/158). [#137](https://github.com/Vovaprogrammer/BlaBlaTex/issues/137)
+**Статус:** сделана — [PR #163](https://github.com/Vovaprogrammer/BlaBlaTex/pull/163). [#137](https://github.com/Vovaprogrammer/BlaBlaTex/issues/137)
 
 **Ветка:** `feat/a4.2-mcp-tools` · **Зависит от:** A4.1 · **Контекст:** 9.4, 11
 
