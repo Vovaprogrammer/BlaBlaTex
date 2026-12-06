@@ -12,7 +12,13 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from blablatex_mcp.client import APIError, BlaBlaTexClient
-from blablatex_mcp.local_files import InputError, load_materials, save_pdf, validate_project_path
+from blablatex_mcp.local_files import (
+    InputError,
+    load_materials,
+    require_secure_files,
+    save_pdf,
+    validate_project_path,
+)
 
 # SDK на INFO пишет аргументы и сообщения API; они могут содержать данные пользователя.
 logging.getLogger("mcp.server.mcpserver.server").setLevel(logging.WARNING)
@@ -279,6 +285,7 @@ async def run_checks(project_id: str) -> str:
 @safe_tool
 async def download_pdf(project_id: str, path: str | None = None, overwrite: bool = False) -> str:
     """Сохранить PDF последней успешной сборки внутри рабочей папки."""
+    require_secure_files(write=True)
     project = project_url(project_id)
     destination = path if path is not None else f"reports/{UUID(project_id)}.pdf"
     validate_project_path(destination)
