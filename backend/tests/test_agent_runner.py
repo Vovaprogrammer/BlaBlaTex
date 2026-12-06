@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 import structlog
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 
 from app.modules.agent import runner
@@ -352,3 +352,44 @@ async def test_token_limit_counts_all_model_requests(monkeypatch: pytest.MonkeyP
     assert limited.usage.tokens_in + limited.usage.tokens_out >= (
         baseline.usage.tokens_in + baseline.usage.tokens_out
     )
+
+
+async def test_guide_tool_complements_instructions_without_repeating_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tools = FakeProjectTools()
+    guide = await tools.get_template_guide()
+    tools.calls.clear()
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | DeltaToolCalls]:
+        assert info.instructions and guide.macros[0].usage in info.instructions
+        if not any(isinstance(m, ModelResponse) for m in messages):
+            yield {0: DeltaToolCall("get_template_guide", "{}", tool_call_id="guide")}
+        else:
+            metadata = next(p.content for p in messages[-1].parts if isinstance(p, ToolReturnPart))
+            assert metadata["slug"] == guide.slug
+            assert metadata["sections"][0] == {
+                "file": guide.sections[0].file,
+                "id": guide.sections[0].id,
+            }
+            assert metadata["fields"][0]["value"] == guide.fields[0].value
+            assert "macros" not in metadata and "ai_rules" not in metadata
+            yield "Готово."
+
+    request = RunRequest(
+        uuid4(),
+        [HistoryMessage(role="user", text="Уточни данные шаблона")],
+        ToolContext(uuid4(), uuid4(), "ai", None),
+        tools,
+        FakeRunEvents(),
+        asyncio.Event(),
+        10_000,
+    )
+    monkeypatch.setattr(
+        runner, "get_model", lambda role, key: FunctionModel(stream_function=stream)
+    )
+    result = await runner.run_agent(request)
+    assert result.status == "done"
+    assert tools.calls.count("get_template_guide") == 1
