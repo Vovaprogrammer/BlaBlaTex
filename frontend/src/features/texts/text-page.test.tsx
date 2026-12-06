@@ -28,6 +28,11 @@ test('ссылка из согласия открывает политику н�
   const guide = await screen.findByRole('link', { name: /руководство по API/ });
   expect(guide).toHaveAttribute('target', '_blank');
   expect(guide).toHaveAttribute('rel', 'noreferrer');
+  const mcpGuide = await screen.findByRole('link', { name: /инструкции MCP/ });
+  expect(mcpGuide).toHaveAttribute(
+    'href',
+    'https://github.com/Vovaprogrammer/BlaBlaTex/blob/main/docs/mcp.md',
+  );
 });
 
 test('в меню приложения есть помощь', async () => {
