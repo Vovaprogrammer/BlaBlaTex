@@ -19,6 +19,8 @@ async def test_download_and_no_overwrite(tmp_path: Path, monkeypatch: pytest.Mon
 
     def handle(request: httpx.Request) -> httpx.Response:
         calls.append((request.url.path, request.url.query.decode()))
+        if request.url.path == f"/api/v1/projects/{PROJECT}":
+            return httpx.Response(200, json={"title": "ЛР 1 / Сортировка"})
         if request.url.path.endswith("latest"):
             return httpx.Response(200, json={"id": BUILD, "status": "ok"})
         return httpx.Response(
@@ -31,15 +33,21 @@ async def test_download_and_no_overwrite(tmp_path: Path, monkeypatch: pytest.Mon
     async with Client(module.server) as client:
         args = {"project_id": PROJECT}
         assert not (await client.call_tool("download_pdf", args)).is_error
-        target = tmp_path / "reports" / f"{PROJECT}.pdf"
+        target = tmp_path / "reports" / "лр-1-сортировка.pdf"
         assert target.read_bytes() == b"%PDF-test"
         assert (await client.call_tool("download_pdf", args)).is_error
         target.write_bytes(b"original")
         assert not (await client.call_tool("download_pdf", {**args, "overwrite": True})).is_error
         assert target.read_bytes() == b"%PDF-test"
         assert (await client.call_tool("download_pdf", {**args, "path": "../bad.pdf"})).is_error
-    assert calls[0] == (f"/api/v1/projects/{PROJECT}/builds/latest", "status=ok")
-    assert calls[1] == (f"/api/v1/builds/{BUILD}/pdf", "")
+        await client.call_tool("download_pdf", {**args, "path": "reports/custom.pdf"})
+        assert (tmp_path / "reports" / "custom.pdf").read_bytes() == b"%PDF-test"
+    assert calls[:3] == [
+        (f"/api/v1/projects/{PROJECT}", ""),
+        (f"/api/v1/projects/{PROJECT}/builds/latest", "status=ok"),
+        (f"/api/v1/builds/{BUILD}/pdf", ""),
+    ]
+    assert calls[-2:] == calls[1:3]
 
 
 def test_save_pdf_blocks_symlink_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
