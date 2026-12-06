@@ -1,0 +1,21 @@
+{
+  "name": "blablatex",
+  "version": "0.1.0",
+  "description": "Подготовка учебных отчётов с BlaBlaTex",
+  "author": {"name": "BlaBlaTex"},
+  "userConfig": {
+    "api_token": {
+      "type": "string",
+      "title": "Токен BlaBlaTex",
+      "description": "Токен доступа к BlaBlaTex API",
+      "required": true,
+      "sensitive": true
+    },
+    "server_url": {
+      "type": "string",
+      "title": "Адрес BlaBlaTex",
+      "description": "Базовый адрес BlaBlaTex без /api/v1; для удалённого сервера используйте HTTPS",
+      "required": true
+    }
+  }
+}
