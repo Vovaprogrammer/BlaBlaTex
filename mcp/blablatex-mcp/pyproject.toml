@@ -3,7 +3,7 @@ name = "blablatex-mcp"
 version = "0.1.0"
 description = "Локальный MCP-сервер BlaBlaTex"
 requires-python = ">=3.12,<3.13"
-dependencies = ["mcp==2.3.0"]
+dependencies = ["httpx>=0.28.1,<1", "mcp==2.3.0"]
 
 [project.scripts]
 blablatex-mcp = "blablatex_mcp.server:main"

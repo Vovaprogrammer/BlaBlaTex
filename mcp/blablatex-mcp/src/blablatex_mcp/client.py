@@ -1,0 +1,133 @@
+"""Асинхронный клиент REST API BlaBlaTex."""
+
+import asyncio
+import os
+from types import TracebackType
+from typing import Self
+from urllib.parse import unquote, urlsplit
+
+import httpx
+
+VPN_HELP = "https://github.com/Vovaprogrammer/BlaBlaTex/blob/main/docs/mcp.md#vpn"
+
+
+class APIError(Exception):
+    """Понятная пользователю ошибка API, пригодная для передачи модели."""
+
+    def __init__(self, message: str, *, code: str | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class BlaBlaTexClient:
+    """REST-клиент; владение соединением ограничено async with."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str | None = None,
+        token: str | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        base_url = (
+            base_url
+            if base_url is not None
+            else os.environ.get("BLABLATEX_URL", "http://localhost:8765")
+        )
+        token = token if token is not None else os.environ.get("BLABLATEX_TOKEN", "")
+        url = httpx.URL(base_url)
+        if (
+            url.scheme not in ("http", "https")
+            or not url.host
+            or url.userinfo
+            or url.query
+            or url.fragment
+        ):
+            raise ValueError("BLABLATEX_URL должен быть адресом HTTP(S) без учётных данных")
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        self._http = httpx.AsyncClient(
+            base_url=f"{base_url.rstrip('/')}/api/v1/",
+            headers=headers,
+            transport=transport,
+            follow_redirects=False,
+            timeout=65.0,
+        )
+
+    async def __aenter__(self) -> Self:
+        await self._http.__aenter__()
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        await self._http.__aexit__(exc_type, exc_value, traceback)
+
+    async def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, str | int | float | bool | None] | None = None,
+        json: object = None,
+    ) -> httpx.Response:
+        """Выполнить запрос к API; при ошибке вернуть безопасное сообщение."""
+        parsed = urlsplit(path)
+        decoded = parsed.path
+        while (next_decoded := unquote(decoded)) != decoded:
+            decoded = next_decoded
+        if (
+            parsed.scheme
+            or parsed.netloc
+            or path.startswith("//")
+            or "\\" in decoded
+            or ".." in decoded.split("/")
+        ):
+            raise ValueError("Путь должен относиться к API BlaBlaTex")
+        for attempt in range(4):
+            try:
+                response = await self._http.request(
+                    method, path.lstrip("/"), params=params, json=json
+                )
+            except httpx.RequestError:
+                raise APIError(
+                    "Сервер BlaBlaTex недоступен. Проверьте интернет, VPN и адрес в BLABLATEX_URL."
+                ) from None
+            if response.is_success:
+                return response
+            error = self._api_error(response)
+            if response.status_code == 429 and error is not None and attempt < 3:
+                details = error.get("details")
+                delay = details.get("retry_after") if isinstance(details, dict) else None
+                if isinstance(delay, int) and not isinstance(delay, bool) and 0 <= delay <= 3600:
+                    await asyncio.sleep(delay)
+                    continue
+            if error is not None:
+                raise APIError(error["message"], code=error["code"])
+            if response.status_code == 403:
+                raise APIError(
+                    "Сервер BlaBlaTex не пускает через VPN. Включите раздельное "
+                    "туннелирование для адреса BlaBlaTex или выключите VPN. "
+                    f"Подробнее: {VPN_HELP}"
+                )
+            raise APIError(
+                f"Сервер BlaBlaTex вернул непонятный ответ (HTTP {response.status_code})."
+            )
+        raise RuntimeError("Недостижимое состояние повтора запроса")
+
+    @staticmethod
+    def _api_error(response: httpx.Response) -> dict[str, object] | None:
+        try:
+            body = response.json()
+        except ValueError:
+            return None
+        if not isinstance(body, dict):
+            return None
+        error = body.get("error")
+        if not isinstance(error, dict):
+            return None
+        if not isinstance(error.get("code"), str) or not isinstance(error.get("message"), str):
+            return None
+        return error
