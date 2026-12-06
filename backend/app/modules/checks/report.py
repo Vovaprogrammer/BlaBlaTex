@@ -17,7 +17,7 @@ lstlisting и verbatim код остаётся как есть. Report.plain —
 import re
 import unicodedata
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -539,6 +539,43 @@ def _prepare(text: str) -> _Prepared:
     return _Prepared(code, spans, line_starts)
 
 
+def _inline_code_end(source: str, name: str, end: int) -> int:
+    """Конец однострочного литерала verb или lstinline, либо конец команды."""
+    position = end
+    if name == "lstinline":
+        options = optional(source, position)
+        if options is not None:
+            position = options.end + 1
+    if position >= len(source):
+        return end
+    delimiter = source[position]
+    closing = "}" if name == "lstinline" and delimiter == "{" else delimiter
+    close = source.find(closing, position + 1)
+    newline = source.find("\n", position + 1)
+    if close == -1 or (newline != -1 and newline < close):
+        return end
+    return close + 1
+
+
+def _outline_includes(prepared: _Prepared) -> Iterator[re.Match[str]]:
+    """Подключения вне литералов и листингов, с учётом экранированных команд."""
+    literal_end = 0
+    code_index = 0
+    for token in _TOKEN.finditer(prepared.code):
+        start = token.start()
+        if start < literal_end:
+            continue
+        while code_index < len(prepared.spans) and prepared.spans[code_index][1] <= start:
+            code_index += 1
+        if code_index < len(prepared.spans) and prepared.spans[code_index][0] <= start:
+            continue
+        name = token[1]
+        if name in ("verb", "lstinline"):
+            literal_end = _inline_code_end(prepared.code, name, token.end())
+        elif name in ("input", "include") and (match := _INCLUDE.match(prepared.code, start)):
+            yield match
+
+
 @dataclass
 class _Open:
     """Окружение, которое ещё не закрылось, и то, что нашлось внутри."""
@@ -591,8 +628,9 @@ class _Reader:
         if path not in self.order:
             self.order.append(path)
         cursor = 0
-        for match in _INCLUDE.finditer(prepared.code):
-            if _inside(prepared.spans, match.start()):
+        includes = _outline_includes(prepared) if self.outline else _INCLUDE.finditer(prepared.code)
+        for match in includes:
+            if not self.outline and _inside(prepared.spans, match.start()):
                 continue
             target = include_target(match[1])
             # meta.tex как текст не проверяется: по нему смотрит только title-empty.
@@ -804,22 +842,10 @@ class _Scanner:
         return arguments
 
     def _inline_code(self, name: str, start: int, end: int) -> int:
-        """\\verb|код|, \\lstinline|код|, \\lstinline[ключи]{код}: код в строке — не текст."""
-        position = end
-        if name == "lstinline":
-            options = optional(self.source, position)
-            if options is not None:
-                position = options.end + 1
-        if position >= len(self.source):
-            return end
-        delimiter = self.source[position]
-        closing = "}" if name == "lstinline" and delimiter == "{" else delimiter
-        close = self.source.find(closing, position + 1)
-        newline = self.source.find("\n", position + 1)
-        if close == -1 or (newline != -1 and newline < close):
-            return end
-        self.hide(start, close + 1)
-        return close + 1
+        close = _inline_code_end(self.source, name, end)
+        if close > end:
+            self.hide(start, close)
+        return close
 
     def _begin(self, start: int, position: int) -> int:
         name_span = group(self.source, position)

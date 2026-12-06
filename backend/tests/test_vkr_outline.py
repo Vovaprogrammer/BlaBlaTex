@@ -95,6 +95,29 @@ def test_multifile_outline_follows_includes_with_context_and_ranges() -> None:
     ]
 
 
+def test_outline_ignores_include_examples_in_inline_code_and_escaped_commands() -> None:
+    main = "\n".join(
+        [
+            r"\section{Примеры}",
+            r"\verb|\input{example}|",
+            r"\lstinline[language=TeX]|\include{example}|",
+            r"\\input{example}",
+            r"\begin{verbatim}\input{example}\end{verbatim}",
+            r"\input{real}",
+        ]
+    )
+    outline = index_outline(
+        "main.tex",
+        {
+            "main.tex": SourceFile(main, 1),
+            "example.tex": SourceFile(r"\section{Демонстрация}", 2),
+            "real.tex": SourceFile(r"\section{Настоящий раздел}", 3),
+        },
+    )
+    assert [section.title for section in outline.sections] == ["Примеры", "Настоящий раздел"]
+    assert not outline.incomplete
+
+
 def test_incomplete_includes_keep_readable_sections() -> None:
     files = {
         "main.tex": SourceFile(r"\section{Раздел}\input{missing}\input{part}", 1),
