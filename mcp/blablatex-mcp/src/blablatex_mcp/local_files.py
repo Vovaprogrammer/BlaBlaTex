@@ -19,6 +19,21 @@ TEXT_EXTENSIONS = frozenset(
 BINARY_EXTENSIONS = frozenset(".png .jpg .jpeg .svg .pdf .docx .pptx .xlsx .ipynb".split())
 
 
+def require_secure_files(*, write: bool = False) -> None:
+    """Отказать, если ОС не обеспечивает нужные операции без перехода по ссылкам."""
+    required = ("O_DIRECTORY", "O_NOFOLLOW", "O_NONBLOCK")
+    functions = (os.open, os.mkdir, os.link, os.unlink, os.rename) if write else (os.open,)
+    if (
+        any(not hasattr(os, name) for name in required)
+        or any(function not in os.supports_dir_fd for function in functions)
+        or (write and os.link not in os.supports_follow_symlinks)
+    ):
+        raise InputError(
+            "Безопасная работа с локальными файлами недоступна на этой платформе; "
+            "загрузка и сохранение PDF отключены"
+        )
+
+
 def validate_project_path(path: str) -> None:
     """Проверить правила имён проекта из архитектуры 9.8."""
     if len(path) > 255 or unicodedata.normalize("NFC", path) != path:
@@ -40,6 +55,7 @@ def validate_project_path(path: str) -> None:
 
 def save_pdf(path: str, content: bytes, overwrite: bool) -> str:
     """Атомарно сохранить PDF внутри рабочей папки без перехода по симлинкам."""
+    require_secure_files(write=True)
     validate_project_path(path)
     if not path.lower().endswith(".pdf"):
         raise InputError("Имя файла должно оканчиваться на .pdf")
@@ -80,6 +96,7 @@ def save_pdf(path: str, content: bytes, overwrite: bool) -> str:
 
 def load_materials(paths: list[str]) -> list[tuple[str, tuple[str, bytes, str]]]:
     """Проверить все файлы до загрузки; чтение без перехода по новым симлинкам."""
+    require_secure_files()
     if not 1 <= len(paths) <= 100:
         raise InputError("Нужно от 1 до 100 файлов")
     root = Path.cwd().resolve(strict=True)
