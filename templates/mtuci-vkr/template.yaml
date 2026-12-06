@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=../_schema/template.schema.json
+slug: mtuci-vkr
+version: 1
+kind: vkr
+title: Выпускная квалификационная работа — МТУСИ
+engine: xelatex
+main: main.tex
+sections:
+  - id: abstract
+    title: Аннотация
+    file: sections/abstract.tex
+    required: true
+    guide: Кратко опиши цель, подход и подтверждённый результат работы.
+  - id: introduction
+    title: Введение
+    file: sections/introduction.tex
+    required: true
+    guide: Обоснуй актуальность, сформулируй цель и задачи, опиши объект, предмет и методы.
+  - id: analysis
+    title: Анализ предметной области
+    file: sections/analysis.tex
+    required: true
+    guide: Опиши проблему и известные подходы со ссылками на источники.
+  - id: solution
+    title: Разработка и проверка решения
+    file: sections/solution.tex
+    required: true
+    guide: Опиши решение задач, условия проверки и результаты из материалов работы.
+  - id: conclusion
+    title: Заключение
+    file: sections/conclusion.tex
+    required: true
+    guide: Подведи итоги по задачам введения и укажи применимость результатов.
+  - id: appendix
+    title: Приложение
+    file: sections/appendix.tex
+    guide: Вынеси сюда вспомогательные материалы, на которые есть ссылки в тексте.
+ai_rules: |
+  Сохраняй порядок частей записки. Основная часть содержит от двух до четырёх глав.
+  Для рисунков, таблиц и нумерованных формул ставь метки и ссылки из текста.
+  Текст, результаты и ссылки основывай на материалах проекта.
+  Титул и задание заполняются из данных ВКР. Сканы подключаются при электронной сборке.
+checks: [build-failed, text-overflow, missing-glyph]

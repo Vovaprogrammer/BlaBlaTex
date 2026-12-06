@@ -1,0 +1,38 @@
+% B5.2 добавляет этот файл опций только во входы электронной сборки.
+\newcommand{\bbtVkrIncludePdfScan}[1]{%
+  \includepdf[pages=-,pagecommand={\thispagestyle{empty}}]{#1}}
+\newcommand{\bbtVkrIncludeImageScan}[1]{%
+  \thispagestyle{empty}
+  \vspace*{\fill}
+  {\centering
+   \includegraphics[width=\linewidth,height=.95\textheight,keepaspectratio]{#1}\par}
+  \vspace*{\fill}\clearpage}
+\newcommand{\vkrReservedPage}[1]{%
+  {\vkrFormStyle
+   {\centering\bfseries #1\par}
+   \medskip
+   На выпускную квалификационную работу студента \vkrField{\bbtFullName}\par
+   На тему \vkrField{\bbtVkrTopic}\par}
+  \clearpage}
+
+\InputIfFileExists{_bbt/vkr/options.tex}{}{}
+\ifdefined\bbtVkrScanTitle
+  \bbtVkrScanTitle
+\else
+  \input{vkr/title}
+\fi
+\ifdefined\bbtVkrScanAssignment
+  \bbtVkrScanAssignment
+\else
+  \input{vkr/assignment}
+\fi
+\ifdefined\bbtVkrScanSupervisorReview
+  \bbtVkrScanSupervisorReview
+\else
+  \vkrReservedPage{ОТЗЫВ РУКОВОДИТЕЛЯ}
+\fi
+\ifdefined\bbtVkrScanReview
+  \bbtVkrScanReview
+\else
+  \vkrReservedPage{РЕЦЕНЗИЯ}
+\fi
