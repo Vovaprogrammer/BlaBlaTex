@@ -77,6 +77,7 @@ class BlaBlaTexClient:
         data: dict[str, str] | None = None,
         files: list[tuple[str, tuple[str, bytes, str]]] | None = None,
         headers: dict[str, str] | None = None,
+        max_bytes: int | None = None,
     ) -> httpx.Response:
         """Выполнить запрос к API; при ошибке вернуть безопасное сообщение."""
         parsed = urlsplit(path)
@@ -93,7 +94,7 @@ class BlaBlaTexClient:
             raise ValueError("Путь должен относиться к API BlaBlaTex")
         for attempt in range(4):
             try:
-                response = await self._http.request(
+                request = self._http.build_request(
                     method,
                     path.lstrip("/"),
                     params=params,
@@ -103,6 +104,29 @@ class BlaBlaTexClient:
                     files=files,
                     headers=headers,
                 )
+                response = await self._http.send(request, stream=True)
+                streamed_response = response
+                try:
+                    chunks: list[bytes] = []
+                    length = 0
+                    limit = (
+                        max_bytes
+                        if response.is_success and max_bytes is not None
+                        else 2 * 1024 * 1024
+                    )
+                    async for chunk in response.aiter_bytes():
+                        length += len(chunk)
+                        if length > limit:
+                            raise APIError("Ответ сервера превышает допустимый размер")
+                        chunks.append(chunk)
+                    response = httpx.Response(
+                        response.status_code,
+                        headers=response.headers,
+                        content=b"".join(chunks),
+                        request=request,
+                    )
+                finally:
+                    await streamed_response.aclose()
             except httpx.RequestError:
                 raise APIError(
                     "Сервер BlaBlaTex недоступен. Проверьте интернет, VPN и адрес в BLABLATEX_URL."
