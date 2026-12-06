@@ -21,6 +21,7 @@ import {
 } from './project-form';
 import { projectsKey, useTemplateDetail } from './project-queries';
 import { TemplateFields } from './template-fields';
+import { VkrWorkDataDialog } from '@/features/vkr/vkr-work-data-dialog';
 
 type Project = components['schemas']['ProjectOut'];
 type FieldValues = Project['fields'];
@@ -33,19 +34,34 @@ function sameFields(first: FieldValues, second: FieldValues) {
   );
 }
 
-export function WorkDataDialog({
-  project,
-  locked,
-  onClose,
-  returnFocus,
-  initialField,
-}: {
+type WorkDataDialogProps = {
   project: Project;
   locked: boolean;
   onClose: () => void;
   returnFocus: () => void;
   initialField?: string | null;
-}) {
+};
+
+export function WorkDataDialog(props: WorkDataDialogProps) {
+  return props.project.kind === 'vkr' ? (
+    <VkrWorkDataDialog
+      id={props.project.id}
+      locked={props.locked}
+      onClose={props.onClose}
+      returnFocus={props.returnFocus}
+    />
+  ) : (
+    <TemplateWorkDataDialog {...props} />
+  );
+}
+
+function TemplateWorkDataDialog({
+  project,
+  locked,
+  onClose,
+  returnFocus,
+  initialField,
+}: WorkDataDialogProps) {
   const template = useTemplateDetail(project.template_slug);
   const client = useQueryClient();
   const drafts = useDraftStore();
