@@ -597,6 +597,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{pid}/vkr/outline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Outline
+         * @description Оглавление и контекст текущих сохранённых исходников, в том числе до первой сборки.
+         */
+        get: operations["get_vkr_outline_api_v1_projects__pid__vkr_outline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/outline/{section_id}/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Page
+         * @description Первая физическая страница раздела в выбранном PDF пояснительной записки.
+         */
+        get: operations["get_vkr_page_api_v1_projects__pid__vkr_outline__section_id__page_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Vkr Sources
+         * @description Подстрока в исходниках карты с диапазонами глав и подразделов.
+         */
+        get: operations["search_vkr_sources_api_v1_projects__pid__vkr_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/changesets/{cid}/diff": {
         parameters: {
             query?: never;
@@ -1253,6 +1313,17 @@ export interface components {
             event: "build.started";
             data: components["schemas"]["BuildStartedData"];
         };
+        /** Caption */
+        Caption: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "figure" | "table";
+            /** Text */
+            text: string;
+            source: components["schemas"]["SourceRange"];
+        };
         /** ChangesetDiff */
         ChangesetDiff: {
             changeset: components["schemas"]["ChangesetOut"];
@@ -1701,6 +1772,13 @@ export interface components {
              */
             status: "ok";
         };
+        /** Introduction */
+        Introduction: {
+            /** Goal */
+            goal?: string | null;
+            /** Tasks */
+            tasks?: string[];
+        };
         JsonValue: unknown;
         /** LlmKeyOut */
         LlmKeyOut: {
@@ -1854,6 +1932,27 @@ export interface components {
             from: string;
             /** To */
             to: string;
+        };
+        /** OutlineSection */
+        OutlineSection: {
+            /** Section Id */
+            section_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "chapter" | "section" | "subsection" | "subsubsection";
+            /** Title */
+            title: string;
+            heading: components["schemas"]["SourceRange"];
+            /** Ranges */
+            ranges: components["schemas"]["SourceRange"][];
+            /** Captions */
+            captions?: components["schemas"]["Caption"][];
+            /** Opening Sentences */
+            opening_sentences?: string[];
+            /** Children */
+            children?: components["schemas"]["OutlineSection"][];
         };
         /** PlanOut */
         PlanOut: {
@@ -2420,6 +2519,25 @@ export interface components {
             /** Tokens Out */
             tokens_out: number;
         };
+        /** SearchLocation */
+        SearchLocation: {
+            /** Chapter Id */
+            chapter_id: string;
+            /** Section Id */
+            section_id: string;
+            source: components["schemas"]["SourceRange"];
+        };
+        /** SourceRange */
+        SourceRange: {
+            /** Path */
+            path: string;
+            /** Start Line */
+            start_line: number;
+            /** End Line */
+            end_line: number;
+            /** Version */
+            version: number;
+        };
         /**
          * SyncTexBox
          * @description Прямоугольник на странице PDF.
@@ -2776,6 +2894,39 @@ export interface components {
             title?: components["schemas"]["VkrTitle"] | null;
             assignment?: components["schemas"]["VkrAssignment"] | null;
         };
+        /** VkrOutline */
+        VkrOutline: {
+            /** Source Revision */
+            source_revision: string;
+            /** Sections */
+            sections: components["schemas"]["OutlineSection"][];
+            introduction: components["schemas"]["Introduction"];
+            /**
+             * Incomplete
+             * @default false
+             */
+            incomplete: boolean;
+        };
+        /** VkrPage */
+        VkrPage: {
+            /**
+             * Build Id
+             * Format: uuid
+             */
+            build_id: string;
+            /**
+             * Document
+             * @enum {string}
+             */
+            document: "main" | "electronic";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "mapped" | "stale" | "unavailable";
+            /** First Page */
+            first_page?: number | null;
+        };
         /** VkrScanList */
         VkrScanList: {
             /** Items */
@@ -2805,6 +2956,24 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** VkrSearchHit */
+        VkrSearchHit: {
+            /** Path */
+            path: string;
+            /** Line */
+            line: number;
+            /** Snippet */
+            snippet: string;
+            /** Locations */
+            locations: components["schemas"]["SearchLocation"][];
+        };
+        /** VkrSearchOut */
+        VkrSearchOut: {
+            /** Source Revision */
+            source_revision: string;
+            /** Items */
+            items: components["schemas"]["VkrSearchHit"][];
         };
         /** VkrTitle */
         VkrTitle: {
@@ -4428,6 +4597,135 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChangesetList"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_outline_api_v1_projects__pid__vkr_outline_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrOutline"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_page_api_v1_projects__pid__vkr_outline__section_id__page_get: {
+        parameters: {
+            query: {
+                build_id: string;
+                source_revision: string;
+            };
+            header?: never;
+            path: {
+                section_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrPage"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    search_vkr_sources_api_v1_projects__pid__vkr_search_get: {
+        parameters: {
+            query: {
+                q: string;
+                max_results?: number;
+                section_id?: string | null;
+                source_revision?: string | null;
+            };
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrSearchOut"];
                 };
             };
             /** @description Неверные данные запроса */

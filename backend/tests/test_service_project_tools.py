@@ -4,6 +4,7 @@
 import io
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -25,7 +26,7 @@ from app.modules.profiles.schemas import ProfileOut
 from app.modules.projects import history, service_tools
 from app.modules.projects import service as projects_service
 from app.modules.projects.models import Changeset, File, FileRevision, Project
-from app.modules.projects.schemas import ProjectCreate
+from app.modules.projects.schemas import ProjectCreate, ProjectKind
 from app.modules.projects.service_tools import ServiceProjectTools
 from app.modules.projects.tools import Actor, ProjectTools, ToolContext, ToolErrorCode
 from app.modules.templates import service as templates_service
@@ -144,10 +145,11 @@ class TestServiceProjectTools(ProjectToolsContract):
             files: Mapping[str, str],
             generated: Mapping[str, str] | None = None,
             actor: Actor = "ai",
+            kind: ProjectKind = "lab",
         ) -> ProjectTools:
             owner = await new_user(db_session)
             project = await projects_service.create_project(
-                db_session, owner, lab_project(), files, generated
+                db_session, owner, replace(lab_project(), kind=kind), files, generated
             )
             return build_tools(
                 project.id,
@@ -168,6 +170,15 @@ async def revisions_in(session: AsyncSession, changeset_id: uuid.UUID) -> list[s
         .order_by(FileRevision.id)
     )
     return list(result)
+
+
+async def test_vkr_map_tools_deny_another_owner(
+    db_session: AsyncSession, build_tools: BuildTools
+) -> None:
+    pid, _ = await new_project(db_session)
+    tools = build_tools(pid, await new_user(db_session))
+    await expect_error(tools.get_vkr_outline(), ToolErrorCode.NOT_FOUND)
+    await expect_error(tools.search_vkr_sources("цель"), ToolErrorCode.NOT_FOUND)
 
 
 async def test_writes_go_to_changeset_of_run(

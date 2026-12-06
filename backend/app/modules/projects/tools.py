@@ -21,6 +21,7 @@ from app.modules.checks.schemas import CheckResult
 from app.modules.profiles.schemas import ProfileOut
 from app.modules.projects.schemas import FileInfo
 from app.modules.templates.schemas import TemplateSection
+from app.modules.vkr_outline.schemas import VkrOutline, VkrSearchOut
 
 DEFAULT_MAX_RESULTS = 50
 DEFAULT_MATERIAL_LIMIT = 20_000
@@ -189,6 +190,17 @@ class ProjectTools(Protocol):
     async def search(self, query: str, max_results: int = DEFAULT_MAX_RESULTS) -> list[SearchHit]:
         """Строки текстовых файлов с query без учёта регистра, по пути и номеру строки."""
         ...
+
+    async def get_vkr_outline(self) -> VkrOutline: ...
+
+    async def search_vkr_sources(
+        self,
+        query: str,
+        max_results: int = DEFAULT_MAX_RESULTS,
+        *,
+        section_id: str | None = None,
+        source_revision: str | None = None,
+    ) -> VkrSearchOut: ...
 
     async def write_file(self, path: str, content: str) -> FileInfo:
         """Создаёт или перезаписывает текстовый файл; папки над ним создаются сами."""

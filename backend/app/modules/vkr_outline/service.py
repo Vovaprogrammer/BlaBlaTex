@@ -13,6 +13,7 @@ from app.modules.vkr_outline.schemas import VkrOutline
 
 async def get_outline(session: AsyncSession, project: Project) -> VkrOutline:
     main, files = await load_sources(session, project)
+    await session.close()
     return await asyncio.to_thread(index_outline, main, files)
 
 
