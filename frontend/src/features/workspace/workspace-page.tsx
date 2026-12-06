@@ -328,6 +328,7 @@ function WorkspaceProject({ id }: { id: string }) {
               <DocumentTabs
                 id={id}
                 state={tabs}
+                visualLatex={isVkr && project.data.template_slug === 'mtuci-vkr'}
                 dispatch={dispatch}
                 tools={
                   <>

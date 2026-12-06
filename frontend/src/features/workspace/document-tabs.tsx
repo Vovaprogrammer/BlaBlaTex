@@ -29,12 +29,14 @@ export function DocumentTabs({
   dispatch,
   pdf,
   tools,
+  visualLatex = false,
 }: {
   id: string;
   state: WorkspaceTabs;
   dispatch: (action: TabAction) => void;
   pdf: ReactNode;
   tools?: ReactNode;
+  visualLatex?: boolean;
 }) {
   const tree = useProjectTree(id);
   const drafts = useDraftStore();
@@ -143,6 +145,7 @@ export function DocumentTabs({
             file={selected}
             target={state.target}
             onCursor={reportCursor}
+            visualLatex={visualLatex}
           />
         ) : drafts.get(id, state.active) ? (
           <Suspense
@@ -169,11 +172,13 @@ function FilePreview({
   file,
   target,
   onCursor,
+  visualLatex,
 }: {
   id: string;
   file: ProjectFile;
   target?: EditorTarget;
   onCursor: (cursor: EditorCursor) => void;
+  visualLatex: boolean;
 }) {
   if (file.role === 'material')
     return (
@@ -199,6 +204,7 @@ function FilePreview({
         id={id}
         path={file.path}
         readOnly={file.role === 'generated'}
+        visual={visualLatex && file.role === 'source' && /\.tex$/i.test(file.path)}
         version={file.version}
         target={target}
         onCursor={file.role === 'generated' ? undefined : onCursor}
