@@ -1,11 +1,13 @@
 """Инструменты MCP-сервера со стандартным транспортом stdio."""
 
+import asyncio
 import json
 from uuid import UUID
 
 from mcp.server import MCPServer
 
 from blablatex_mcp.client import BlaBlaTexClient
+from blablatex_mcp.local_files import load_materials
 
 server = MCPServer("BlaBlaTex", version="0.1.0")
 
@@ -63,6 +65,16 @@ async def get_template_guide(project_id: str) -> str:
         return compact(
             (await client.request("GET", f"{project_url(project_id)}/template-guide")).json()
         )
+
+
+@server.tool()
+async def upload_materials(project_id: str, paths: list[str]) -> str:
+    """Загрузить материалы из рабочей папки, не открывая скрытые и секретные файлы."""
+    url = f"{project_url(project_id)}/upload"
+    files = await asyncio.to_thread(load_materials, paths)
+    async with BlaBlaTexClient() as client:
+        response = await client.request("POST", url, data={"dir": "materials"}, files=files)
+        return compact(response.json())
 
 
 def main() -> None:
