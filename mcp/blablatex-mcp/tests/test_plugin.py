@@ -21,7 +21,7 @@ def test_plugin_configuration() -> None:
     assert server["command"] == "uvx"
     assert server["args"] == [
         "--from",
-        "git+https://github.com/Vovaprogrammer/BlaBlaTex#subdirectory=mcp/blablatex-mcp",
+        "git+https://github.com/Vovaprogrammer/BlaBlaTex@develop#subdirectory=mcp/blablatex-mcp",
         "blablatex-mcp",
     ]
     assert server["env"] == {
@@ -43,7 +43,7 @@ def test_marketplace_points_to_plugin() -> None:
 def test_skill_and_server_instructions_stay_in_sync() -> None:
     skill = (PLUGIN / "skills" / "lab-report" / "SKILL.md").read_bytes()
     assert skill == (PACKAGE / "lab-report.md").read_bytes()
-    text = skill.decode("utf-8")
+    text = skill.decode("utf-8").replace("\r\n", "\n")
     assert text.startswith("---\nname: lab-report\ndescription:")
     assert "Дождись явного согласия до написания разделов" in text
     calls = [

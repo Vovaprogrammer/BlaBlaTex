@@ -13,7 +13,7 @@
 Установите [uv](https://docs.astral.sh/uv/getting-started/installation/). В Claude Code добавьте каталог BlaBlaTex и установите плагин:
 
 ```text
-/plugin marketplace add Vovaprogrammer/BlaBlaTex
+/plugin marketplace add Vovaprogrammer/BlaBlaTex#develop
 /plugin install blablatex@blablatex-marketplace
 ```
 
@@ -21,10 +21,10 @@
 
 ## Codex, Cursor и OpenCode
 
-Установите общий пакет через [uv](https://docs.astral.sh/uv/getting-started/installation/). Для опубликованной версии выполните:
+Установите [uv](https://docs.astral.sh/uv/getting-started/installation/) и запустите установку пакета из ветки develop:
 
 ```sh
-uv tool install --from 'git+https://github.com/Vovaprogrammer/BlaBlaTex#subdirectory=mcp/blablatex-mcp' blablatex-mcp
+uv tool install --from "git+https://github.com/Vovaprogrammer/BlaBlaTex@develop#subdirectory=mcp/blablatex-mcp" blablatex-mcp
 ```
 
 При проверке исходников выполните из корня репозитория:
@@ -33,7 +33,7 @@ uv tool install --from 'git+https://github.com/Vovaprogrammer/BlaBlaTex#subdirec
 uv tool install ./mcp/blablatex-mcp
 ```
 
-Перед запуском клиента задайте `BLABLATEX_TOKEN` в его окружении. Для Codex и OpenCode задайте там же `BLABLATEX_URL`. Для Cursor адрес задаётся в примере. Если клиент не видит команду `blablatex-mcp`, замените её на полный путь к установленной программе.
+Перед запуском клиента задайте `BLABLATEX_TOKEN` в его окружении. Для Codex задайте там же `BLABLATEX_URL`. Для Cursor и OpenCode адрес задаётся в примерах. В настройках BlaBlaTex открытую конфигурацию можно скопировать с адресом текущей установки. Если клиент не видит команду `blablatex-mcp`, замените её на полный путь к установленной программе.
 
 ### Codex
 
@@ -70,7 +70,7 @@ env_vars = ["BLABLATEX_TOKEN", "BLABLATEX_URL"]
 
 ### OpenCode 2
 
-Добавьте сервер в `opencode.json` проекта:
+Добавьте сервер в `.opencode/opencode.json` внутри папки работы:
 
 ```json
 {
@@ -78,7 +78,11 @@ env_vars = ["BLABLATEX_TOKEN", "BLABLATEX_URL"]
     "servers": {
       "blablatex": {
         "type": "local",
-        "command": ["blablatex-mcp"]
+        "command": ["blablatex-mcp"],
+        "environment": {
+          "BLABLATEX_URL": "http://localhost:8765",
+          "BLABLATEX_TOKEN": "{env:BLABLATEX_TOKEN}"
+        }
       }
     }
   }
