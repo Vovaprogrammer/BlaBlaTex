@@ -280,7 +280,7 @@
 ## Этап 4 — русло 2
 
 ### F4.1 Токены и страница подключения MCP
-**Статус:** коммит 1 сделан — [#90](https://github.com/Vovaprogrammer/BlaBlaTex/pull/90). Коммит 2 ждёт A4.4 — [#140](https://github.com/Vovaprogrammer/BlaBlaTex/issues/140).
+**Статус:** сделана — [#90](https://github.com/Vovaprogrammer/BlaBlaTex/pull/90), [#169](https://github.com/Vovaprogrammer/BlaBlaTex/pull/169).
 
 **Ветка:** `feat/f4.1-mcp-settings` · **Зависит от:** B4.1, A4.3
 
