@@ -79,7 +79,7 @@ def parse_form(request: httpx.Request, file_field: str) -> tuple[dict[str, str],
         assert isinstance(name, str) and isinstance(payload, bytes)
         if name == file_field:
             content = payload
-        else:
+        elif part.get_filename() is None:
             fields[name] = payload.decode()
     return fields, content
 
@@ -106,6 +106,7 @@ class FakeCompiler:
     respond: Callable[[httpx.Request], httpx.Response | Awaitable[httpx.Response]] | None = None
     error: Exception | None = None
     requests: list[CompileRequest] = field(default_factory=list)
+    diff_requests: list[tuple[CompileRequest, CompileRequest]] = field(default_factory=list)
     timeouts: list[dict[str, float | None]] = field(default_factory=list)
     synctex_answers: dict[str, dict[str, Any]] = field(
         default_factory=lambda: {"edit": {"source": None}, "view": {"boxes": []}}
@@ -125,6 +126,14 @@ class FakeCompiler:
             return httpx.Response(200, json=health)
         if request.url.path.startswith("/synctex/"):
             return self.synctex_response(request)
+        if (request.method, request.url.path) == ("POST", "/compile/diff"):
+            self.diff_requests.append(
+                (
+                    CompileRequest(*parse_form(request, "from_archive")),
+                    CompileRequest(*parse_form(request, "to_archive")),
+                )
+            )
+            return self.respond(request) if self.respond is not None else self.build_response()
         assert (request.method, request.url.path) == ("POST", "/compile")
         self.timeouts.append(request.extensions["timeout"])
         self.requests.append(parse_compile_request(request))

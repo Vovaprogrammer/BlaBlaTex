@@ -6,12 +6,21 @@ from uuid import UUID
 from sqlalchemy import select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.vkr_submissions.models import Submission, SubmissionFile, SubmissionPdf
+from app.modules.vkr_submissions.models import (
+    Comparison,
+    ComparisonPdfJob,
+    Submission,
+    SubmissionFile,
+    SubmissionPdf,
+)
 
 _references = union_all(
     select(SubmissionFile.submission_id, SubmissionFile.blob_sha256.label("sha256")),
     select(SubmissionPdf.submission_id, SubmissionPdf.pdf_sha256),
     select(SubmissionPdf.submission_id, SubmissionPdf.synctex_sha256),
+    select(Comparison.from_submission_id, ComparisonPdfJob.pdf_sha256).join(
+        ComparisonPdfJob, ComparisonPdfJob.comparison_id == Comparison.id
+    ),
 ).subquery()
 
 

@@ -11,7 +11,7 @@ from app.core.errors import AppError, ErrorCode, request_error
 from app.modules.auth.models import User
 from app.modules.projects import service as projects
 from app.modules.vkr_outline.schemas import VkrOutline
-from app.modules.vkr_submissions import service
+from app.modules.vkr_submissions import pdf_state, service
 from app.modules.vkr_submissions.chapter_diff import compare_chapters
 from app.modules.vkr_submissions.comparison_schemas import (
     VkrChapterChange,
@@ -88,7 +88,7 @@ async def _lookup(
 
 async def compare(
     session: AsyncSession, project_id: UUID, user: User, data: VkrComparisonRequest
-) -> Comparison:
+) -> tuple[Comparison, UUID | None]:
     await service.check_access(session, project_id, user)
     old_id, new_id = await _select_pair(session, project_id, data)
     before = await service.find_submission(session, project_id, old_id)
@@ -97,7 +97,14 @@ async def compare(
     )
     cached = await _lookup(session, project_id, old_id, new_id)
     if cached is not None:
-        return cached
+        # При смене версии обработки новой попытке нужна отдельная строка.
+        if await pdf_state.get(session, cached.id) is not None or old_id == new_id:
+            return cached, None
+        await projects.lock_snapshot_revision(session, project_id)
+        await service.check_access(session, project_id, user, lock=True)
+        attempt = await pdf_state.initial_attempt(session, cached)
+        await session.commit()
+        return cached, attempt
 
     old_outline = VkrOutline.model_validate(before.outline)
     new_outline = old_outline if old_id == new_id else VkrOutline.model_validate(after.outline)
@@ -128,14 +135,15 @@ async def compare(
         )
         session.add(saved)
         await session.flush()
+    attempt = await pdf_state.initial_attempt(session, saved)
     await session.commit()
-    return saved
+    return saved, attempt
 
 
 async def get(
-    session: AsyncSession, project_id: UUID, comparison_id: UUID, user: User
+    session: AsyncSession, project_id: UUID, comparison_id: UUID, user: User, *, lock: bool = False
 ) -> Comparison:
-    await service.check_access(session, project_id, user)
+    await service.check_access(session, project_id, user, lock=lock)
     saved = await session.scalar(
         select(Comparison).where(
             Comparison.project_id == project_id, Comparison.id == comparison_id
@@ -149,18 +157,12 @@ async def get(
     return saved
 
 
-def output(saved: Comparison) -> VkrComparison:
+def output(saved: Comparison, pdf: VkrComparisonPdf) -> VkrComparison:
     text = ComparisonText.model_validate(saved.result)
     return VkrComparison(
         id=saved.id,
         before=text.before,
         after=text.after,
         items=text.items,
-        pdf=VkrComparisonPdf(
-            status="not_needed" if saved.from_submission_id == saved.to_submission_id else "queued",
-            attempt_id=None,
-            download_url=None,
-            reason=None,
-            message=None,
-        ),
+        pdf=pdf,
     )

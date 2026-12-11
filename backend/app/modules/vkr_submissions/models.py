@@ -1,5 +1,6 @@
 """Замороженные версии, файлы и артефакты ВКР."""
 
+from datetime import datetime
 from uuid import UUID
 
 from pydantic import JsonValue
@@ -7,8 +8,9 @@ from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.db import Base, CreatedAtMixin, UUIDPrimaryKeyMixin
+from app.core.db import Base, CreatedAtMixin, UpdatedAtMixin, UUIDPrimaryKeyMixin
 from app.modules.projects.paths import MAX_PATH_LENGTH
+from app.modules.vkr_submissions.comparison_schemas import PdfStatus
 from app.modules.vkr_submissions.schemas import ReviewDecision, SubmittedDocument
 
 
@@ -111,3 +113,24 @@ class Comparison(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         ForeignKey("vkr_submissions.id", ondelete="CASCADE"), index=True
     )
     result: Mapped[dict[str, JsonValue]] = mapped_column(JSONB)
+
+
+class ComparisonPdfJob(UpdatedAtMixin, Base):
+    __tablename__ = "vkr_comparison_pdf_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'ready', 'error', 'timeout')", name="status"
+        ),
+        CheckConstraint("(status = 'ready') = (pdf_sha256 IS NOT NULL)", name="artifact"),
+    )
+
+    comparison_id: Mapped[UUID] = mapped_column(
+        ForeignKey("vkr_comparisons.id", ondelete="CASCADE"), primary_key=True
+    )
+    render_version: Mapped[int] = mapped_column(primary_key=True)
+    attempt_id: Mapped[UUID] = mapped_column(unique=True)
+    status: Mapped[PdfStatus] = mapped_column(String(16))
+    started_at: Mapped[datetime | None]
+    reason: Mapped[str | None] = mapped_column(String(32))
+    compiler_version: Mapped[str | None] = mapped_column(String(128))
+    pdf_sha256: Mapped[str | None] = mapped_column(String(64), index=True)

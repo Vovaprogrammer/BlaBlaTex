@@ -1,14 +1,18 @@
 """Отправка, чтение и отзыв доступа на реальном Postgres."""
 
 import asyncio
+import hashlib
+import io
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import UUID, uuid4
 
 import pytest
 from cryptography.fernet import Fernet
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
+from pdfminer.high_level import extract_pages, extract_text
+from pdfminer.layout import LTChar, LTTextBox
 from pydantic import SecretStr
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,8 +24,10 @@ from app.modules.builds.dependencies import get_enqueue
 from app.modules.builds.models import Build
 from app.modules.builds.service import run_queued_build
 from app.modules.vkr_submissions import service
+from app.modules.vkr_submissions.comparison_router import get_pdf_enqueue
 from app.modules.vkr_submissions.models import Comparison, Submission, SubmissionFile, SubmissionPdf
 from app.modules.vkr_submissions.prepare import Prepared
+from app.modules.vkr_submissions.tasks import run_pdf
 from tests.fake_compiler import LOG, PDF, FakeCompiler
 from tests.fake_events import FakeEvents
 from tests.helpers import PASSWORD, signed_up_client
@@ -41,6 +47,7 @@ class Scenario:
     teacher: AsyncClient
     project: str
     link: str
+    pdf_attempts: list[UUID] = field(default_factory=list)
 
     @property
     def submissions(self) -> str:
@@ -75,6 +82,11 @@ async def scenario(live_app: FastAPI) -> AsyncIterator[Scenario]:
         project = f"/api/v1/projects/{project_id}"
         link = await bind(owner, project, code)
         scenario = Scenario(owner, teacher, project, link)
+
+        async def enqueue_pdf(attempt_id: UUID) -> None:
+            scenario.pdf_attempts.append(attempt_id)
+
+        live_app.dependency_overrides[get_pdf_enqueue] = lambda: enqueue_pdf
         await scenario.write(_MAIN, "thesis.tex")
         await scenario.write(r"\chapter{First}Original paragraph.")
         yield scenario
@@ -115,6 +127,10 @@ async def submit(app: FastAPI, scenario: Scenario, compiler: CompilerClient) -> 
     response = await scenario.owner.post(scenario.submissions, json=scenario.payload(str(built.id)))
     assert response.status_code == 201, response.text
     return response.json()["id"]
+
+
+async def run_diff(app: FastAPI, attempt_id: UUID, compiler: CompilerClient) -> None:
+    await run_pdf(attempt_id, app.state.db_sessionmaker, app.state.storage, compiler)
 
 
 async def test_comparison_pair_and_access(live_app: FastAPI, scenario: Scenario) -> None:
@@ -251,6 +267,121 @@ async def test_comparison_chapter_matching(live_app: FastAPI, scenario: Scenario
     assert next(
         item for item in reverse_items if item["before"] and item["before"]["title"] == "Addition"
     )["changes"] == ["removed"]
+
+
+@pytest.mark.parametrize(("status", "stage"), [("error", "latexdiff"), ("timeout", "xelatex")])
+async def test_comparison_pdf_retry_preserves_text(
+    live_app: FastAPI, scenario: Scenario, status: str, stage: str
+) -> None:
+    teacher, owner = scenario.teacher, scenario.owner
+    build_compiler = FakeCompiler().client()
+    before = await submit(live_app, scenario, build_compiler)
+    await scenario.write("\\chapter{First}\nEdited text.")
+    after = await submit(live_app, scenario, build_compiler)
+    url = f"{scenario.project}/vkr/comparisons"
+    pair = {"from_submission_id": before, "to_submission_id": after}
+    responses = await asyncio.gather(owner.post(url, json=pair), teacher.post(url, json=pair))
+    assert all(result.status_code == 200 for result in responses)
+    queued = responses[0].json()
+    (attempt,) = scenario.pdf_attempts
+    assert queued["pdf"]["status"] == "queued" and queued["pdf"]["attempt_id"] == str(attempt)
+    assert responses[1].json() == queued
+    detail = f"{url}/{queued['id']}"
+    assert (await teacher.get(f"{detail}/pdf")).status_code == 404
+
+    failed_compiler = FakeCompiler(
+        result={"status": status, "stage": stage, "exit_code": None, "duration_ms": 50},
+        files={"output.log": LOG},
+    )
+    await asyncio.gather(
+        run_diff(live_app, attempt, failed_compiler.client()),
+        run_diff(live_app, attempt, failed_compiler.client()),
+    )
+    (request,) = failed_compiler.diff_requests
+    assert request[0].fields["from_main"] == request[1].fields["to_main"] == "thesis.tex"
+    assert b"Original paragraph." in request[0].files()["chapters/intro.tex"]
+    assert b"Edited text." in request[1].files()["chapters/intro.tex"]
+    failed = (await teacher.get(detail)).json()
+    assert failed["pdf"]["status"] == status
+    assert failed["pdf"]["reason"] == (stage if status == "error" else f"{stage}_timeout")
+    assert failed["items"] == queued["items"]
+    assert (await teacher.post(url, json=pair)).json() == failed
+
+    retry = f"{detail}/pdf/retry"
+    payload = {"attempt_id": str(attempt)}
+    retries = await asyncio.gather(
+        teacher.post(retry, json=payload), owner.post(retry, json=payload)
+    )
+    assert all(result.status_code == 200 for result in retries)
+    original, next_attempt = scenario.pdf_attempts
+    assert original == attempt and next_attempt != attempt
+    assert all(result.json()["pdf"]["attempt_id"] == str(next_attempt) for result in retries)
+    diff_pdf = b"%PDF-1.7 distinct comparison PDF"
+    success_compiler = FakeCompiler(files={"output.pdf": diff_pdf, "output.log": LOG})
+    await run_diff(live_app, next_attempt, success_compiler.client())
+    assert len(success_compiler.diff_requests) == 1
+    ready = (await teacher.get(detail)).json()
+    assert ready["items"] == queued["items"]
+    download = ready["pdf"]["download_url"]
+    assert ready["pdf"]["status"] == "ready" and download == f"{detail}/pdf"
+    assert (await teacher.post(retry, json=payload)).json() == ready
+    assert (await teacher.get(download)).content == diff_pdf
+    sha256 = hashlib.sha256(diff_pdf).hexdigest()
+    assert await live_app.state.storage.exists(sha256)
+    gone = await owner.request("DELETE", "/api/v1/account", json={"password": PASSWORD})
+    assert gone.status_code == 204, gone.text
+    assert (await teacher.get(download)).status_code == 404
+    assert not await live_app.state.storage.exists(sha256)
+
+
+@pytest.mark.compiler
+async def test_real_submission_comparison_pdf(
+    live_app: FastAPI, scenario: Scenario, compiler: CompilerClient
+) -> None:
+    teacher, owner = scenario.teacher, scenario.owner
+    await scenario.write("\\chapter{First}\nA BASELINEWORD is in the text.\n")
+    first = await submit(live_app, scenario, compiler)
+    reviewed = await teacher.put(
+        f"{scenario.submissions}/{first}/review",
+        json={"link_id": scenario.link, "decision": "needs_revision"},
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    await scenario.write("\\chapter{First}\nA TARGETWORD is in the text.\n")
+    second = await submit(live_app, scenario, compiler)
+    url = f"{scenario.project}/vkr/comparisons"
+    result = await teacher.post(url, json={})
+    assert result.status_code == 200, result.text
+    queued = result.json()
+    assert queued["before"]["submission_id"] == first and queued["after"]["submission_id"] == second
+    assert queued["items"][0]["hunks"][0]["after"][0]["text"] == "A TARGETWORD is in the text."
+    await scenario.write("\\chapter{First}\nUnsubmitted DRAFTWORD.\n")
+    (attempt,) = scenario.pdf_attempts
+    await run_diff(live_app, attempt, compiler)
+    detail = f"{url}/{queued['id']}"
+    ready = (await teacher.get(detail)).json()
+    assert ready["pdf"]["status"] == "ready", ready["pdf"]
+    assert ready["items"] == queued["items"]
+    download = ready["pdf"]["download_url"]
+    pdf = await teacher.get(download)
+    assert pdf.status_code == 200 and pdf.headers["content-type"] == "application/pdf"
+    assert pdf.headers["cache-control"] == "private, no-store"
+    text = await asyncio.to_thread(extract_text, io.BytesIO(pdf.content))
+    assert "TARGETWORD" in text and "BASELINEWORD" in text and "DRAFTWORD" not in text
+    colors = {
+        char.graphicstate.ncolor
+        for page in extract_pages(io.BytesIO(pdf.content))
+        for box in page
+        if isinstance(box, LTTextBox)
+        for line in box
+        for char in line
+        if isinstance(char, LTChar)
+    }
+    assert {(1, 0, 0), (0, 0, 1)} <= colors
+    assert (
+        await owner.delete(f"{scenario.project}/vkr/supervisor/{scenario.link}")
+    ).status_code == 204
+    assert (await teacher.get(download)).status_code == 404
+    assert (await owner.get(download)).content == pdf.content
 
 
 async def test_frozen_submission_and_artifacts_survive_draft_changes_and_unlink(

@@ -6,6 +6,7 @@
 import asyncio
 import shutil
 import tempfile
+import time
 from pathlib import Path, PurePosixPath
 from typing import IO, Annotated
 
@@ -19,10 +20,12 @@ from app.archive import (
     MAX_ARCHIVE_BYTES,
     MB,
     ArchiveError,
+    ArchiveTooLargeError,
     extract_project,
     is_safe_relative_path,
     pack_result,
 )
+from app.diff import build_diff
 from app.errors import RequestFieldError, payload_too_large, register_error_handlers
 from app.logging import configure_logging
 from app.runner import (
@@ -48,6 +51,7 @@ MAX_PARALLEL_BUILDS = 2
 # весь файл, а сайт спрашивает позицию курсора часто.
 MAX_PARALLEL_SYNCTEX = 2
 SYNCTEX_PATHS = frozenset({"/synctex/edit", "/synctex/view"})
+DIFF_PATH = "/compile/diff"
 # Предел размера страницы PDF — 200 дюймов, в пунктах (1/72 дюйма).
 MAX_COORDINATE = 14_400
 # В текстовом файле до 2 МБ строк заведомо меньше.
@@ -89,9 +93,10 @@ class BodyLimitMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        max_bytes = self.max_bytes + (MAX_ARCHIVE_BYTES if scope["path"] == DIFF_PATH else 0)
         # Размер известен заранее — отказываем сразу, ничего не читая.
         length = dict(scope["headers"]).get(b"content-length", b"")
-        if length.isdigit() and int(length) > self.max_bytes:
+        if length.isdigit() and int(length) > max_bytes:
             await payload_too_large()(scope, receive, send)
             return
         received = 0
@@ -100,7 +105,7 @@ class BodyLimitMiddleware:
             nonlocal received
             message = await receive()
             received += len(message.get("body", b""))
-            if received > self.max_bytes:
+            if received > max_bytes:
                 # FastAPI пропускает HTTPException из разбора формы как есть.
                 raise HTTPException(413)
             return message
@@ -141,6 +146,43 @@ async def compile_project(
         duration_ms=run.duration_ms,
         response_bytes=len(body),
     )
+    return Response(body, media_type="application/gzip")
+
+
+@router.post(DIFF_PATH, response_class=Response)
+async def compile_diff(
+    from_archive: Annotated[UploadFile, File()],
+    to_archive: Annotated[UploadFile, File()],
+    from_main: Annotated[str, Form()],
+    to_main: Annotated[str, Form()],
+    timeout_s: Annotated[int, Form(ge=1, le=MAX_TIMEOUT_S)] = DEFAULT_TIMEOUT_S,
+) -> Response:
+    """Сравнивает записки в изолированных деревьях и собирает цветной PDF."""
+    for archive in (from_archive, to_archive):
+        if archive.size is not None and archive.size > MAX_ARCHIVE_BYTES:
+            raise ArchiveTooLargeError(f"Архив больше {MAX_ARCHIVE_BYTES // MB} МБ")
+    _check_main_path(from_main, field="from_main")
+    _check_main_path(to_main, field="to_main")
+    job = Path(await asyncio.to_thread(tempfile.mkdtemp, prefix=JOB_PREFIX))
+    started = time.monotonic()
+    before, after = job / "before", job / SOURCE_DIR
+    try:
+        for side, archive, src, main in (
+            ("from", from_archive, before, from_main),
+            ("to", to_archive, after, to_main),
+        ):
+            await asyncio.to_thread(
+                _unpack,
+                archive.file,
+                src,
+                main,
+                archive_field=f"{side}_archive",
+                main_field=f"{side}_main",
+            )
+            await archive.close()
+        body = await build_diff(job, before, after, (from_main, to_main), timeout_s, started)
+    finally:
+        await asyncio.to_thread(shutil.rmtree, job, True)
     return Response(body, media_type="application/gzip")
 
 
@@ -191,28 +233,37 @@ def _check_view_path(path: str) -> None:
         )
 
 
-def _check_main_path(main: str) -> None:
+def _check_main_path(main: str, *, field: str = "main") -> None:
     if not is_valid_main(main):
         raise RequestFieldError(
-            "main",
+            field,
             "invalid_main",
             "main — относительный путь к .tex-файлу внутри архива; "
             "в имени только буквы, цифры, пробел и _ - . /",
         )
 
 
-def _unpack(archive: IO[bytes], src: Path, main: str) -> None:
+def _unpack(
+    archive: IO[bytes],
+    src: Path,
+    main: str,
+    *,
+    archive_field: str = "archive",
+    main_field: str = "main",
+) -> None:
     try:
         extract_project(archive, src)
     except ArchiveError as error:
-        raise RequestFieldError("archive", "invalid_archive", str(error)) from error
+        raise RequestFieldError(archive_field, "invalid_archive", str(error)) from error
     # Иначе старые out/main.pdf и out/main.fdb_latexmk из архива выдавались бы за новую сборку.
     if (src / OUT_DIR).exists():
         raise RequestFieldError(
-            "archive", "reserved_path", f"Папка {OUT_DIR}/ занята: туда пишутся результаты сборки"
+            archive_field,
+            "reserved_path",
+            f"Папка {OUT_DIR}/ занята: туда пишутся результаты сборки",
         )
     if not (src / main).is_file():
-        raise RequestFieldError("main", "main_not_found", f"В архиве нет файла {main}")
+        raise RequestFieldError(main_field, "main_not_found", f"В архиве нет файла {main}")
 
 
 def _pack(run: RunResult, out: Path, main: str, console: Path) -> tuple[bytes, Status]:
@@ -241,7 +292,9 @@ def create_app() -> FastAPI:
     # Добавлены последними — значит, внешние: запрос сначала ждёт слот и только потом читается.
     # У сборок и у SyncTeX очереди свои: подсветка в PDF не ждёт минутную сборку.
     app.add_middleware(SlotsMiddleware, slots=MAX_PARALLEL_SYNCTEX, paths=SYNCTEX_PATHS)
-    app.add_middleware(SlotsMiddleware, slots=MAX_PARALLEL_BUILDS, paths=frozenset({"/compile"}))
+    app.add_middleware(
+        SlotsMiddleware, slots=MAX_PARALLEL_BUILDS, paths=frozenset({"/compile", DIFF_PATH})
+    )
     app.include_router(router)
     return app
 

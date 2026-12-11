@@ -40,6 +40,7 @@ RUN apt-get update \
 # В базовом образе не собран xelatex.fmt (форматы pdflatex и lualatex есть).
 # Без него XeLaTeX пытается собрать формат при каждом запуске и не может: корень только для чтения.
 RUN fmtutil-sys --byengine xetex > /dev/null
+RUN latexdiff --version
 
 # Сборки идут не от root. Домашняя папка нужна под кэши fontconfig и TeX.
 # uid 10001 повторён в tmpfs для /home/compiler в docker-compose.yml — меняются вместе.
@@ -87,7 +88,7 @@ ENV TEXINPUTS=.:/opt/blablatex/tex//: \
 # (architecture.md 6). Поднимайте при любом изменении, от которого может поменяться PDF:
 # базовый образ, шрифты, команда latexmk в app/runner.py. Иначе бэкенд выдаст из кэша PDF,
 # собранный старым окружением. Задана в самом конце — смена не пересобирает слои выше.
-ENV COMPILER_VERSION=2025.2
+ENV COMPILER_VERSION=2025.3
 
 USER compiler
 # Отсюда check-template видит шаблоны по путям templates/<slug>: compose монтирует их в /srv/templates.
