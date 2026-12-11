@@ -7,13 +7,13 @@ from fastapi import APIRouter, Query, Response
 from fastapi.responses import StreamingResponse
 
 from app.core.db import DbSession
-from app.core.errors import AppError, ErrorCode, not_implemented
+from app.core.errors import AppError, ErrorCode
 from app.core.http import content_disposition
 from app.core.storage import BlobNotFoundError, StorageDep
 from app.modules.auth.dependencies import BrowserUser
 from app.modules.projects.dependencies import BrowserOwnedProject
 from app.modules.templates.dependencies import Templates
-from app.modules.vkr_submissions import service
+from app.modules.vkr_submissions import review, service
 from app.modules.vkr_submissions.schemas import (
     SubmittedDocument,
     VkrChapterOkRequest,
@@ -119,10 +119,16 @@ async def get_vkr_submission_report(
 
 @router.put("/{sid}/review")
 async def review_vkr_submission(
-    pid: UUID, sid: UUID, data: VkrReviewRequest, user: BrowserUser, session: DbSession
+    pid: UUID,
+    sid: UUID,
+    data: VkrReviewRequest,
+    user: BrowserUser,
+    session: DbSession,
+    response: Response,
 ) -> VkrSubmissionDecision:
     """Принять отправленную версию или вернуть её на доработку."""
-    raise not_implemented()
+    response.headers["Cache-Control"] = _NO_STORE
+    return await review.decide(session, pid, sid, user, data)
 
 
 @router.put("/{sid}/chapters/{section_id}/ok")
@@ -133,6 +139,8 @@ async def mark_vkr_chapter_ok(
     data: VkrChapterOkRequest,
     user: BrowserUser,
     session: DbSession,
+    response: Response,
 ) -> VkrChapterReview:
     """Поставить отметку «глава ок» на отправленной редакции."""
-    raise not_implemented()
+    response.headers["Cache-Control"] = _NO_STORE
+    return await review.mark_ok(session, pid, sid, section_id, user, data.link_id)
