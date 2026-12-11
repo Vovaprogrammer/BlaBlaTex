@@ -4,8 +4,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Response
 
+from app.core.db import DbSession
 from app.core.errors import ErrorResponse, not_implemented
 from app.modules.auth.dependencies import BrowserUser
+from app.modules.vkr_submissions import comparison
 from app.modules.vkr_submissions.comparison_schemas import (
     VkrComparison,
     VkrComparisonRequest,
@@ -20,16 +22,20 @@ router = APIRouter(prefix="/projects/{pid}/vkr/comparisons", tags=["vkr"])
     responses={409: {"model": ErrorResponse, "description": "Нет пары по умолчанию"}},
 )
 async def compare_vkr_submissions(
-    pid: UUID, data: VkrComparisonRequest, user: BrowserUser
+    pid: UUID, data: VkrComparisonRequest, user: BrowserUser, session: DbSession, response: Response
 ) -> VkrComparison:
     """Сравнить две отправки пояснительной записки."""
-    raise not_implemented()
+    response.headers["Cache-Control"] = comparison.NO_STORE
+    return comparison.output(await comparison.compare(session, pid, user, data))
 
 
 @router.get("/{comparison_id}")
-async def get_vkr_comparison(pid: UUID, comparison_id: UUID, user: BrowserUser) -> VkrComparison:
+async def get_vkr_comparison(
+    pid: UUID, comparison_id: UUID, user: BrowserUser, session: DbSession, response: Response
+) -> VkrComparison:
     """Прочитать сохранённое сравнение и состояние его PDF."""
-    raise not_implemented()
+    response.headers["Cache-Control"] = comparison.NO_STORE
+    return comparison.output(await comparison.get(session, pid, comparison_id, user))
 
 
 @router.get(
