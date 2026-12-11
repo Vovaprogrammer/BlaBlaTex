@@ -25,7 +25,7 @@ def compare_text(value: str) -> str:
 
 def normalize_doi(value: str) -> str | None:
     doi = _DOI_PREFIX.sub("", value.strip()).lower()
-    return doi if re.fullmatch(DOI_PATTERN, doi) else None
+    return doi if doi.isprintable() and re.fullmatch(DOI_PATTERN, doi) else None
 
 
 def _isbn13_check(body: str) -> int:

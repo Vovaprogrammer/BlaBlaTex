@@ -157,6 +157,8 @@ services:
       <<: *backend-env
       # Адрес клиента для лимитов — из X-Forwarded-For, но только от Caddy (architecture.md 13).
       FORWARDED_ALLOW_IPS: ${BBT_EDGE_SUBNET:-10.255.255.0/28}
+      CROSSREF_CONTACT_EMAIL: ${CROSSREF_CONTACT_EMAIL:-}
+      OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
     volumes:
       - storage:/srv/storage
       - secrets:/run/secrets/blablatex:ro
