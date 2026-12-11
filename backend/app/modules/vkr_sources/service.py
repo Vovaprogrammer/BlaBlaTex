@@ -8,12 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, ErrorCode, request_error
 from app.core.events import EventPublisher
-from app.modules.materials import service as materials
-from app.modules.materials.models import MaterialText
 from app.modules.projects import service as projects
 from app.modules.projects.history import ProjectChange, Writer
 from app.modules.projects.models import File, Project
-from app.modules.templates.meta import LIBRARY_BIB_PATH, LIBRARY_META_HOOK
+from app.modules.templates.meta import LIBRARY_BIB_PATH, with_library_hook
 from app.modules.templates.registry import META_FILE
 from app.modules.vkr_sources.bibtex import render_bibliography
 from app.modules.vkr_sources.identifiers import (
@@ -100,16 +98,16 @@ async def get_pdf(
 
 
 def _attachment(
-    row: VkrSource, file: File | None, extracted: MaterialText | None
+    row: VkrSource, files: dict[UUID, projects.PdfMaterialSnapshot]
 ) -> VkrSourcePdf | None:
-    if file is None:
+    file_id = row.pdf_file_id
+    if file_id is None or (file := files.get(file_id)) is None:
         return None
-    status = extracted.status if extracted is not None else "pending"
     return VkrSourcePdf(
-        file_id=file.id,
+        file_id=file_id,
         path=file.path,
         version=file.version,
-        status="stale" if row.pdf_version != file.version else status,
+        status="stale" if row.pdf_version != file.version else file.status,
     )
 
 
@@ -117,12 +115,7 @@ async def _outputs(
     session: AsyncSession, project_id: UUID, rows: Sequence[VkrSource]
 ) -> list[VkrSourceOut]:
     ids = {row.pdf_file_id for row in rows if row.pdf_file_id is not None}
-    files = {
-        file.id: file
-        for file in await projects.find_material_files(session, project_id, ids)
-        if _is_pdf(file)
-    }
-    extracted = await materials.statuses(session, files.keys())
+    files = await projects.pdf_material_snapshots(session, project_id, ids)
     return [
         VkrSourceOut(
             id=row.id,
@@ -131,9 +124,7 @@ async def _outputs(
             external_id=row.external_id,
             needs_review=row.needs_review,
             record=VkrSourceRecord.model_validate(row.record),
-            pdf=_attachment(row, files.get(row.pdf_file_id), extracted.get(row.pdf_file_id))
-            if row.pdf_file_id is not None
-            else None,
+            pdf=_attachment(row, files),
         )
         for row in rows
     ]
@@ -160,6 +151,10 @@ def _signature(record: VkrSourceRecord) -> tuple[object, ...]:
         record.year,
         compare_text(record.publication or ""),
         compare_text(record.publisher or ""),
+        compare_text(record.volume or ""),
+        compare_text(record.issue or ""),
+        compare_text(record.pages or ""),
+        record.url if record.kind == "website" else None,
     )
 
 
@@ -209,15 +204,15 @@ async def _install_library_hook(
     if meta is None or meta.kind != "text" or meta.role != "generated":
         return None
     text = (await projects.read_text_file(session, project_id, META_FILE)).content or ""
-    if LIBRARY_META_HOOK in text:
+    updated = with_library_hook(text)
+    if updated == text:
         return None
-    # Обновляем сохранённый meta.tex проектов, созданных до библиотеки.
     return await projects.write_generated_file(
         session,
         writer,
         project_id,
         META_FILE,
-        text.rstrip() + "\n" + LIBRARY_META_HOOK + "\n",
+        updated,
         enforce_project_limit=True,
     )
 

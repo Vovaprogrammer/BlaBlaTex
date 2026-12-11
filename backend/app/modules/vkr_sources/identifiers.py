@@ -2,11 +2,14 @@
 
 import re
 import unicodedata
+from urllib.parse import unquote, urlsplit
 
 import httpx
 
 DOI_PATTERN = r"10\.[0-9]{4,9}/[^\s{}\\]+"
-_DOI_PREFIX = re.compile(r"^(?:(?:https?://(?:dx\.)?doi\.org/)|(?:doi:\s*))", re.IGNORECASE)
+_DOI_PREFIX = re.compile(r"^doi:\s*", re.IGNORECASE)
+_BAD_PERCENT = re.compile(r"%(?![0-9a-fA-F]{2})")
+_DOI_HOSTS = frozenset({"doi.org", "dx.doi.org"})
 
 
 def clean_text(value: str) -> str:
@@ -24,8 +27,20 @@ def compare_text(value: str) -> str:
 
 
 def normalize_doi(value: str) -> str | None:
-    doi = _DOI_PREFIX.sub("", value.strip()).lower()
-    return doi if doi.isprintable() and re.fullmatch(DOI_PATTERN, doi) else None
+    doi = _DOI_PREFIX.sub("", value.strip())
+    if doi.lower().startswith(("http://", "https://")):
+        if not doi.isprintable() or "\\" in doi:
+            return None
+        try:
+            url = urlsplit(doi)
+            if url.netloc.lower() not in _DOI_HOSTS or _BAD_PERCENT.search(url.path):
+                return None
+            # Экранирование относится только к пути URL. В самом DOI % может быть буквальным.
+            doi = unquote(url.path.removeprefix("/"), encoding="utf-8", errors="strict")
+        except ValueError:
+            return None
+    doi = doi.lower()
+    return doi if len(doi) <= 250 and doi.isprintable() and re.fullmatch(DOI_PATTERN, doi) else None
 
 
 def _isbn13_check(body: str) -> int:

@@ -2,11 +2,13 @@
 
 import re
 from pathlib import PurePosixPath
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
+from app.core.ratelimit import Limit, RateLimiter
 from app.modules.materials import service as materials
 from app.modules.projects.models import Project
 from app.modules.vkr_sources import catalog, website
@@ -22,6 +24,11 @@ from app.modules.vkr_sources.service import get_pdf, require_vkr
 
 _DOI = re.compile(DOI_PATTERN, re.IGNORECASE)
 _MAX_DOI_TEXT = 4000
+SOURCE_LOOKUP_LIMIT = Limit(count=30, period_s=5 * 60)
+
+
+async def check_source_lookup(limiter: RateLimiter, owner_id: UUID) -> None:
+    await limiter.check("vkr_source_lookup", str(owner_id), SOURCE_LOOKUP_LIMIT)
 
 
 def _doi_in_pdf(text: str) -> str | None:
@@ -36,7 +43,11 @@ def _doi_in_pdf(text: str) -> str | None:
 
 
 async def _pdf_source(
-    session: AsyncSession, project: Project, settings: Settings, lookup: VkrPdfSource
+    session: AsyncSession,
+    project: Project,
+    settings: Settings,
+    limiter: RateLimiter,
+    lookup: VkrPdfSource,
 ) -> VkrSourceCandidate:
     file = await get_pdf(session, project.id, lookup.path, lock_for_read=True)
     if file.version != lookup.version:
@@ -52,6 +63,7 @@ async def _pdf_source(
     # Из транзакции чтения выходим перед ожиданием каталога.
     await session.commit()
     if doi:
+        await check_source_lookup(limiter, project.owner_id)
         try:
             async with catalog.http_client() as http:
                 matches = await catalog.CatalogClient(http, settings).search(doi, "doi", 1)
@@ -75,13 +87,18 @@ async def _pdf_source(
 
 
 async def resolve_source(
-    session: AsyncSession, project: Project, settings: Settings, lookup: VkrSourceLookup
+    session: AsyncSession,
+    project: Project,
+    settings: Settings,
+    limiter: RateLimiter,
+    lookup: VkrSourceLookup,
 ) -> VkrSourceCandidate:
     require_vkr(project)
     if isinstance(lookup, VkrPdfSource):
-        return await _pdf_source(session, project, settings, lookup)
+        return await _pdf_source(session, project, settings, limiter, lookup)
     # Право доступа уже проверено в запросе. Сетевой ответ не держит соединение с БД.
     await session.commit()
+    await check_source_lookup(limiter, project.owner_id)
     if isinstance(lookup, VkrCatalogSource):
         async with catalog.http_client() as http:
             return await catalog.CatalogClient(http, settings).resolve(lookup)
