@@ -6602,6 +6602,325 @@
         }
       }
     },
+    "/api/v1/projects/{pid}/vkr/comparisons": {
+      "post": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Compare Vkr Submissions",
+        "description": "Сравнить две отправки пояснительной записки.",
+        "operationId": "compare_vkr_submissions_api_v1_projects__pid__vkr_comparisons_post",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VkrComparisonRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrComparison"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Нет пары по умолчанию",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/comparisons/{comparison_id}": {
+      "get": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Get Vkr Comparison",
+        "description": "Прочитать сохранённое сравнение и состояние его PDF.",
+        "operationId": "get_vkr_comparison_api_v1_projects__pid__vkr_comparisons__comparison_id__get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "comparison_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Comparison Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrComparison"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/comparisons/{comparison_id}/pdf": {
+      "get": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Download Vkr Comparison Pdf",
+        "description": "Скачать PDF сравнения двух отправок.",
+        "operationId": "download_vkr_comparison_pdf_api_v1_projects__pid__vkr_comparisons__comparison_id__pdf_get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "comparison_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Comparison Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF сравнения записки",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "PDF сравнения недоступен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/comparisons/{comparison_id}/pdf/retry": {
+      "post": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Retry Vkr Comparison Pdf",
+        "description": "Повторить сборку PDF после сбоя указанной попытки.",
+        "operationId": "retry_vkr_comparison_pdf_api_v1_projects__pid__vkr_comparisons__comparison_id__pdf_retry_post",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "comparison_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Comparison Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VkrComparisonRetry"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrComparison"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/supervision/profile": {
       "get": {
         "tags": [
@@ -8151,6 +8470,7 @@
           "proposal_conflict",
           "submission_conflict",
           "review_conflict",
+          "comparison_unavailable",
           "file_conflict",
           "payload_too_large",
           "unsupported_file_type",
@@ -11421,6 +11741,65 @@
         ],
         "title": "VkrCatalogSource"
       },
+      "VkrChapterChange": {
+        "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VkrComparisonChapter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VkrComparisonChapter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changes": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "added",
+                "removed",
+                "edited",
+                "renamed",
+                "reordered",
+                "path_changed"
+              ]
+            },
+            "type": "array",
+            "title": "Changes"
+          },
+          "ambiguous_match": {
+            "type": "boolean",
+            "title": "Ambiguous Match"
+          },
+          "hunks": {
+            "items": {
+              "$ref": "#/components/schemas/VkrComparisonHunk"
+            },
+            "type": "array",
+            "title": "Hunks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "before",
+          "after",
+          "changes",
+          "ambiguous_match",
+          "hunks"
+        ],
+        "title": "VkrChapterChange"
+      },
       "VkrChapterOkRequest": {
         "properties": {
           "link_id": {
@@ -11480,6 +11859,277 @@
           "state"
         ],
         "title": "VkrChapterReview"
+      },
+      "VkrComparison": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "before": {
+            "$ref": "#/components/schemas/VkrComparisonSide"
+          },
+          "after": {
+            "$ref": "#/components/schemas/VkrComparisonSide"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VkrChapterChange"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "pdf": {
+            "$ref": "#/components/schemas/VkrComparisonPdf"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "before",
+          "after",
+          "items",
+          "pdf"
+        ],
+        "title": "VkrComparison"
+      },
+      "VkrComparisonChapter": {
+        "properties": {
+          "section_id": {
+            "type": "string",
+            "title": "Section Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "heading": {
+            "$ref": "#/components/schemas/SourceRange"
+          }
+        },
+        "type": "object",
+        "required": [
+          "section_id",
+          "title",
+          "position",
+          "heading"
+        ],
+        "title": "VkrComparisonChapter"
+      },
+      "VkrComparisonFragment": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "start_line": {
+            "type": "integer",
+            "title": "Start Line"
+          },
+          "end_line": {
+            "type": "integer",
+            "title": "End Line"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "start_line",
+          "end_line",
+          "version",
+          "text"
+        ],
+        "title": "VkrComparisonFragment"
+      },
+      "VkrComparisonHunk": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "insert",
+              "delete",
+              "replace"
+            ],
+            "title": "Kind"
+          },
+          "before": {
+            "items": {
+              "$ref": "#/components/schemas/VkrComparisonFragment"
+            },
+            "type": "array",
+            "title": "Before"
+          },
+          "after": {
+            "items": {
+              "$ref": "#/components/schemas/VkrComparisonFragment"
+            },
+            "type": "array",
+            "title": "After"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "before",
+          "after"
+        ],
+        "title": "VkrComparisonHunk"
+      },
+      "VkrComparisonPdf": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "not_needed",
+              "queued",
+              "running",
+              "ready",
+              "error",
+              "timeout"
+            ],
+            "title": "Status"
+          },
+          "attempt_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          },
+          "download_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Download Url"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "attempt_id",
+          "download_url",
+          "reason",
+          "message"
+        ],
+        "title": "VkrComparisonPdf"
+      },
+      "VkrComparisonRequest": {
+        "properties": {
+          "from_submission_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Submission Id"
+          },
+          "to_submission_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Submission Id"
+          }
+        },
+        "type": "object",
+        "title": "VkrComparisonRequest"
+      },
+      "VkrComparisonRetry": {
+        "properties": {
+          "attempt_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Attempt Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "attempt_id"
+        ],
+        "title": "VkrComparisonRetry"
+      },
+      "VkrComparisonSide": {
+        "properties": {
+          "submission_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Submission Id"
+          },
+          "number": {
+            "type": "integer",
+            "title": "Number"
+          },
+          "source_revision": {
+            "type": "string",
+            "title": "Source Revision"
+          },
+          "outline_incomplete": {
+            "type": "boolean",
+            "title": "Outline Incomplete"
+          }
+        },
+        "type": "object",
+        "required": [
+          "submission_id",
+          "number",
+          "source_revision",
+          "outline_incomplete"
+        ],
+        "title": "VkrComparisonSide"
       },
       "VkrConsultant": {
         "properties": {
