@@ -155,6 +155,14 @@ async def lock_user_reference(session: AsyncSession, user_id: uuid.UUID) -> bool
     return current is not None
 
 
+async def lock_user_quota_claim(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Сериализует короткие операции получения прогона для одного пользователя."""
+    current = await session.scalar(
+        select(User.id).where(User.id == user_id).with_for_update(key_share=True)
+    )
+    return current is not None
+
+
 async def delete_user(session: AsyncSession, user_id: uuid.UUID) -> None:
     """Удаляет пользователя. Его сессии, токены, профиль, ключ LLM и проекты со всем
     содержимым база удаляет сама (ON DELETE CASCADE), у расхода usage обнуляет user_id.

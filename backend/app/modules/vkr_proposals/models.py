@@ -28,7 +28,7 @@ class Proposal(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     started_at: Mapped[datetime | None]
     finished_at: Mapped[datetime | None]
     request_text: Mapped[str | None] = mapped_column(Text, deferred=True)
-    # Снимок нужен воркеру. По завершении остаются только базы файлов с фрагментами.
+    # Метаданные снимка. Содержимое хранится по файлам в ProposalSnapshotFile.
     snapshot: Mapped[dict[str, JsonValue] | None] = mapped_column(
         JSONB(none_as_null=True), deferred=True
     )
@@ -38,6 +38,18 @@ class Proposal(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     hunks: Mapped[list[dict[str, JsonValue]]] = mapped_column(JSONB, default=list, deferred=True)
     # Приватный PDF ограничен штатным MAX_PDF_BYTES и удаляется каскадом вместе с проектом.
     preview: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+
+
+class ProposalSnapshotFile(Base):
+    """Один файл базового снимка, включая извлечённый контекст материала."""
+
+    __tablename__ = "vkr_proposal_snapshot_files"
+
+    proposal_id: Mapped[UUID] = mapped_column(
+        ForeignKey("vkr_proposals.id", ondelete="CASCADE"), primary_key=True
+    )
+    path: Mapped[str] = mapped_column(String(255), primary_key=True)
+    data: Mapped[dict[str, JsonValue]] = mapped_column(JSONB)
 
 
 class ProposalBlob(Base):

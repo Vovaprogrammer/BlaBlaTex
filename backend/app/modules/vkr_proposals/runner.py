@@ -15,14 +15,14 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.events import EventPublisher
 from app.core.storage import Storage
-from app.modules.agent.contract import HistoryMessage, RunAgent, RunRequest, RunResult
+from app.modules.agent.contract import HistoryMessage, ModelUsage, RunAgent, RunRequest, RunResult
 from app.modules.auth import service as auth
 from app.modules.builds.compiler import CompilerClient
 from app.modules.llm import service as llm
 from app.modules.projects import service as projects
 from app.modules.projects.tools import ToolContext
 from app.modules.vkr_outline.search import find_section
-from app.modules.vkr_proposals import references, service
+from app.modules.vkr_proposals import references, service, snapshot_store
 from app.modules.vkr_proposals.models import Proposal
 from app.modules.vkr_proposals.schemas import VkrProposalBuild, VkrProposalHunk
 from app.modules.vkr_proposals.snapshot import Snapshot, diff_files
@@ -62,21 +62,10 @@ async def execute(
     settings: Settings,
 ) -> None:
     async with sessionmaker() as session:
-        claimed = await session.scalar(
-            select(Proposal)
-            .where(Proposal.id == proposal_id, Proposal.status == "queued")
-            .options(undefer(Proposal.snapshot), undefer(Proposal.request_text))
-            .with_for_update()
-        )
-        if claimed is None:
-            return
-        project = await projects.get_project(session, claimed.project_id)
-        if project is None:
-            return
-        owner_id = project.owner_id
-        claimed.status = "running"
-        claimed.started_at = datetime.now(UTC)
-        await session.commit()
+        claim = await _claim(session, proposal_id)
+    if claim is None:
+        return
+    claimed, owner_id = claim
     await service.publish(events, claimed.project_id, proposal_id, "running")
 
     context = ToolContext(
@@ -101,7 +90,8 @@ async def execute(
             async with sessionmaker() as session:
                 await llm.ensure_quota(session, owner_id, settings)
                 user_key = await llm.usable_key(session, owner_id, settings)
-            snapshot = Snapshot.model_validate(claimed.snapshot)
+                snapshot = Snapshot.model_validate(claimed.snapshot)
+                snapshot.files = await snapshot_store.load(session, proposal_id)
             tools = ProposalTools(proposal_id, snapshot, storage, compiler)
             request = RunRequest(
                 run_id=proposal_id,
@@ -114,6 +104,8 @@ async def execute(
                 user_key=user_key,
             )
             outcome = await run_agent(request)
+            if user_key is None:
+                await _meter(sessionmaker, owner_id, proposal_id, outcome.usage)
             if outcome.status == "done":
                 compiled = await tools.compile()
                 preview = tools.preview
@@ -124,17 +116,7 @@ async def execute(
                     has_pdf=preview is not None,
                 )
                 hunks = await asyncio.to_thread(diff_files, snapshot.files, tools.files)
-                remaining = snapshot.model_copy(
-                    update={
-                        "files": {
-                            hunk.path: snapshot.files[hunk.path]
-                            for hunk in hunks
-                            if hunk.path in snapshot.files
-                        },
-                        "guide": None,
-                        "profile": None,
-                    }
-                )
+                remaining = snapshot
             else:
                 error_message = outcome.error or FAILED_MESSAGE
     except AppError as error:
@@ -158,11 +140,6 @@ async def execute(
         await asyncio.gather(watcher, return_exceptions=True)
 
     async with sessionmaker() as session:
-        # Удаление аккаунта блокирует users до каскадного удаления предложения.
-        # Берём такую же последовательность перед записью usage со ссылкой на users.
-        if outcome is not None and user_key is None:
-            if not await auth.lock_user_reference(session, owner_id):
-                return
         row = await session.scalar(
             select(Proposal)
             .where(Proposal.id == proposal_id, Proposal.status == "running")
@@ -170,23 +147,87 @@ async def execute(
         )
         if row is None:
             return
-        if outcome is not None and user_key is None:
-            usage = outcome.usage
-            await llm.record_usage(
-                session, owner_id, proposal_id, usage.tokens_in, usage.tokens_out, usage.cost
-            )
         row.status = "done" if error_message is None else "failed"
         row.finished_at = datetime.now(UTC)
         row.request_text = None
-        row.snapshot = remaining.model_dump(mode="json") if remaining is not None else None
+        row.snapshot = (
+            remaining.model_dump(mode="json", exclude={"files", "profile", "guide"})
+            if remaining is not None
+            else None
+        )
         row.summary = outcome.text if outcome is not None else ""
         row.error = error_message
         row.build = build.model_dump(mode="json") if build is not None else None
         row.hunks = [hunk.model_dump(mode="json") for hunk in hunks]
         row.preview = preview
+        await snapshot_store.discard(
+            session, [proposal_id], keep_paths={hunk.path for hunk in hunks}
+        )
         await references.release_blobs(session, [proposal_id])
         await session.commit()
     await service.publish(events, claimed.project_id, proposal_id, row.status)
+
+
+async def _claim(session: AsyncSession, proposal_id: UUID) -> tuple[Proposal, UUID] | None:
+    project_id = await session.scalar(
+        select(Proposal.project_id).where(Proposal.id == proposal_id, Proposal.status == "queued")
+    )
+    if project_id is None:
+        return None
+    project = await projects.get_project(session, project_id)
+    if project is None or not await auth.lock_user_quota_claim(session, project.owner_id):
+        return None
+    owner_id = project.owner_id
+    owner_projects = await projects.owner_project_ids(session, owner_id)
+    busy = await session.scalar(
+        select(Proposal.id)
+        .where(Proposal.project_id.in_(owner_projects), Proposal.status == "running")
+        .limit(1)
+    )
+    if busy is not None:
+        # Задание останется в очереди; повтор сделает фоновая проверка.
+        return None
+    claimed = await session.scalar(
+        select(Proposal)
+        .where(Proposal.id == proposal_id, Proposal.status == "queued")
+        .options(undefer(Proposal.snapshot), undefer(Proposal.request_text))
+        .with_for_update()
+    )
+    if claimed is None:
+        return None
+    claimed.status = "running"
+    claimed.started_at = datetime.now(UTC)
+    await session.commit()
+    return claimed, owner_id
+
+
+async def _meter(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    owner_id: UUID,
+    proposal_id: UUID,
+    usage: ModelUsage,
+) -> None:
+    """Сохраняет уже понесённый расход, даже если отменяется черновая сборка."""
+    recorded = asyncio.create_task(_record_usage(sessionmaker, owner_id, proposal_id, usage))
+    try:
+        await asyncio.shield(recorded)
+    except asyncio.CancelledError:
+        await asyncio.shield(recorded)
+        raise
+
+
+async def _record_usage(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    owner_id: UUID,
+    proposal_id: UUID,
+    usage: ModelUsage,
+) -> None:
+    async with sessionmaker() as session:
+        if await auth.lock_user_reference(session, owner_id):
+            await llm.record_usage(
+                session, owner_id, proposal_id, usage.tokens_in, usage.tokens_out, usage.cost
+            )
+            await session.commit()
 
 
 async def _watch_proposal(
@@ -244,6 +285,7 @@ async def _interrupt(
             _fail_running().where(Proposal.id == proposal_id).returning(Proposal.id)
         )
         if closed is not None:
+            await snapshot_store.discard(session, [closed])
             await references.release_blobs(session, [closed])
         await session.commit()
     if closed is not None:
@@ -280,7 +322,9 @@ async def sweep(
                 .returning(Proposal.id)
             )
         ).all()
-        await references.release_blobs(session, [proposal_id for proposal_id, _ in closed])
+        abandoned = [proposal_id for proposal_id, _ in closed]
+        await snapshot_store.discard(session, abandoned)
+        await references.release_blobs(session, abandoned)
         await session.commit()
     for proposal_id, project_id in closed:
         await service.publish(events, project_id, proposal_id, "failed")
