@@ -158,8 +158,10 @@ vkr_submissions       id, project_id, number, request_id, request jsonb, snapsho
                       outline, report, created_at   unique(project_id, number|request_id)
 vkr_submission_files submission_id, path, contents or blob_sha256   primary key(submission_id, path)
 vkr_submission_pdfs  submission_id, document, build_id, pdf_sha256, synctex_sha256, filename, pages
-vkr_submission_reviews submission_id (pk), decision, reviewed_at
-vkr_chapter_reviews  submission_id, section_id   primary key(submission_id, section_id)
+vkr_submission_reviews submission_id (pk), link_id, decision, created_at
+vkr_chapter_reviews  submission_id, section_id, link_id, identity, digest
+                     primary key(submission_id, section_id)
+vkr_work_reviews     project_id (pk), latest_submitted_id, latest_reviewed_id, accepted_submission_id
 -- ВКР: review_comments
 ```
 

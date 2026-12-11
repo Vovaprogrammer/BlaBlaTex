@@ -20,11 +20,17 @@ from app.modules.projects.models import File, Project
 from app.modules.projects.paths import SLIDES_PATH
 from app.modules.templates.registry import Registry
 from app.modules.vkr_outline.schemas import VkrOutline
-from app.modules.vkr_submissions.models import Submission, SubmissionFile, SubmissionPdf
+from app.modules.vkr_submissions import review_state
+from app.modules.vkr_submissions.models import (
+    Submission,
+    SubmissionFile,
+    SubmissionPdf,
+    SubmissionReview,
+)
 from app.modules.vkr_submissions.prepare import Document, Prepared, conflict, prepare
 from app.modules.vkr_submissions.schemas import (
+    ReviewDecision,
     SubmittedDocument,
-    VkrChapterReview,
     VkrReviewSummary,
     VkrSubmission,
     VkrSubmissionInfo,
@@ -149,11 +155,16 @@ async def create_submission(
         snapshot=project_info,
         outline=prepared.outline.model_dump(mode="json"),
         report=prepared.report.model_dump(mode="json"),
+        chapter_revisions={
+            section_id: chapter.model_dump(mode="json")
+            for section_id, chapter in prepared.chapters.items()
+        },
     )
     session.add(submission)
     await session.flush()
     pdfs = [_pdf(submission.id, document) for document in documents]
     await _save_artifacts(session, storage, submission.id, prepared, pdfs)
+    await review_state.note_submission(session, submission)
     result = await _detail(session, submission, pdfs)
     await session.commit()
     return result, True
@@ -245,7 +256,9 @@ async def _pdfs(
     return result
 
 
-def _info(submission: Submission, pdfs: list[SubmissionPdf]) -> VkrSubmissionInfo:
+def _info(
+    submission: Submission, pdfs: list[SubmissionPdf], decision: ReviewDecision | None = None
+) -> VkrSubmissionInfo:
     data = VkrSubmissionRequest.model_validate(submission.request)
     return VkrSubmissionInfo(
         id=submission.id,
@@ -253,6 +266,7 @@ def _info(submission: Submission, pdfs: list[SubmissionPdf]) -> VkrSubmissionInf
         created_at=submission.created_at,
         message=data.message,
         pdfs=[VkrSubmittedPdf.model_validate(pdf, from_attributes=True) for pdf in pdfs],
+        decision=decision,
     )
 
 
@@ -263,14 +277,12 @@ async def _detail(
         pdfs = (await _pdfs(session, [submission.id]))[submission.id]
     outline = VkrOutline.model_validate(submission.outline)
     data = VkrSubmissionRequest.model_validate(submission.request)
+    reviewed = await session.get(SubmissionReview, submission.id)
     return VkrSubmission(
-        **_info(submission, pdfs).model_dump(),
+        **_info(submission, pdfs, reviewed.decision if reviewed else None).model_dump(),
         outline=outline,
         focus_section_ids=data.focus_section_ids,
-        chapters=[
-            VkrChapterReview(section_id=chapter.section_id, state="unreviewed")
-            for chapter in outline.sections
-        ],
+        chapters=await review_state.chapter_states(session, submission, outline),
     )
 
 
@@ -318,18 +330,17 @@ async def list_submissions(
         await session.scalars(statement.order_by(Submission.number.desc()).limit(limit + 1))
     )
     page = rows[:limit]
-    pdfs = await _pdfs(session, [item.id for item in page])
-    latest = page[0] if page and before is None else await latest_submission(session, project_id)
-    review = VkrReviewSummary()
-    if latest is not None:
-        review = VkrReviewSummary(
-            status="in_review",
-            latest_submitted_id=latest.id,
-            latest_submitted_at=latest.created_at,
-            has_unreviewed_submission=True,
+    ids = [item.id for item in page]
+    pdfs = await _pdfs(session, ids)
+    reviewed = await session.execute(
+        select(SubmissionReview.submission_id, SubmissionReview.decision).where(
+            SubmissionReview.submission_id.in_(ids)
         )
+    )
+    decisions = {sid: decision for sid, decision in reviewed}
+    summaries = await review_state.summaries(session, [project_id])
     return VkrSubmissions(
-        items=[_info(item, pdfs[item.id]) for item in page],
+        items=[_info(item, pdfs[item.id], decisions.get(item.id)) for item in page],
         has_more=len(rows) > limit,
-        review=review,
+        review=summaries.get(project_id, VkrReviewSummary()),
     )

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, CreatedAtMixin, UUIDPrimaryKeyMixin
 from app.modules.projects.paths import MAX_PATH_LENGTH
-from app.modules.vkr_submissions.schemas import SubmittedDocument
+from app.modules.vkr_submissions.schemas import ReviewDecision, SubmittedDocument
 
 
 class Submission(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
@@ -27,6 +27,7 @@ class Submission(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     snapshot: Mapped[dict[str, JsonValue]] = mapped_column(JSONB)
     outline: Mapped[dict[str, JsonValue]] = mapped_column(JSONB)
     report: Mapped[dict[str, JsonValue]] = mapped_column(JSONB)
+    chapter_revisions: Mapped[dict[str, JsonValue] | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class SubmissionFile(Base):
@@ -54,3 +55,45 @@ class SubmissionPdf(Base):
     pages: Mapped[int | None]
     pdf_sha256: Mapped[str] = mapped_column(String(64), index=True)
     synctex_sha256: Mapped[str | None] = mapped_column(String(64), index=True)
+
+
+class SubmissionReview(CreatedAtMixin, Base):
+    __tablename__ = "vkr_submission_reviews"
+    __table_args__ = (
+        CheckConstraint("decision IN ('needs_revision', 'accepted')", name="decision"),
+    )
+
+    submission_id: Mapped[UUID] = mapped_column(
+        ForeignKey("vkr_submissions.id", ondelete="CASCADE"), primary_key=True
+    )
+    link_id: Mapped[UUID]
+    decision: Mapped[ReviewDecision] = mapped_column(String(16))
+
+
+class ChapterReview(Base):
+    __tablename__ = "vkr_chapter_reviews"
+
+    submission_id: Mapped[UUID] = mapped_column(
+        ForeignKey("vkr_submissions.id", ondelete="CASCADE"), primary_key=True
+    )
+    section_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    link_id: Mapped[UUID]
+    identity: Mapped[str | None] = mapped_column(String(64), index=True)
+    digest: Mapped[str] = mapped_column(String(64))
+
+
+class WorkReview(Base):
+    __tablename__ = "vkr_work_reviews"
+
+    project_id: Mapped[UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    latest_submitted_id: Mapped[UUID] = mapped_column(
+        ForeignKey("vkr_submissions.id", ondelete="CASCADE")
+    )
+    latest_reviewed_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("vkr_submissions.id", ondelete="SET NULL")
+    )
+    accepted_submission_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("vkr_submissions.id", ondelete="SET NULL")
+    )

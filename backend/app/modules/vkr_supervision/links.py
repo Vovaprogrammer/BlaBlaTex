@@ -11,6 +11,8 @@ from app.modules.auth.models import User
 from app.modules.profiles import service as profiles
 from app.modules.projects import service as projects
 from app.modules.projects.models import Project
+from app.modules.vkr_submissions import review_state
+from app.modules.vkr_submissions.schemas import VkrReviewSummary
 from app.modules.vkr_supervision.models import Link, Preview, Supervisor
 from app.modules.vkr_supervision.schemas import (
     SupervisedProject,
@@ -154,7 +156,9 @@ async def list_projects(
         )
     )
     page = rows[:limit]
-    metadata = await projects.get_project_metadata(session, {link.project_id for link in page})
+    project_ids = {link.project_id for link in page}
+    metadata = await projects.get_project_metadata(session, project_ids)
+    summaries = await review_state.summaries(session, project_ids)
     people = await profiles.get_profiles(session, {item.owner_id for item in metadata.values()})
     items: list[SupervisedProject] = []
     for link in page:
@@ -178,6 +182,7 @@ async def list_projects(
                 title=project.title,
                 student_full_name=full_name,
                 student_group=profile.group_name if profile else "",
+                **summaries.get(link.project_id, VkrReviewSummary()).model_dump(),
             )
         )
     return SupervisedProjects(items=items, has_more=len(rows) > limit)

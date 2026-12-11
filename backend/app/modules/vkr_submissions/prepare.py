@@ -25,6 +25,7 @@ from app.modules.vkr_outline.index import (
 )
 from app.modules.vkr_outline.schemas import VkrOutline
 from app.modules.vkr_proposals.snapshot import SnapshotFile
+from app.modules.vkr_submissions.chapters import ChapterRevision, chapter_revisions
 from app.modules.vkr_submissions.schemas import (
     SubmittedDocument,
     VkrSubmissionFinding,
@@ -56,6 +57,7 @@ class Prepared:
     files: dict[str, SnapshotFile]
     outline: VkrOutline
     report: VkrSubmissionReport
+    chapters: dict[str, ChapterRevision]
 
 
 def conflict(message: str, reason: str, *, build_id: UUID | None = None) -> AppError:
@@ -141,7 +143,10 @@ def _prepare(
             )
         valid.remove(section_id)
     return Prepared(
-        files, outline, VkrSubmissionReport(source_revision=source_revision, documents=reports)
+        files,
+        outline,
+        VkrSubmissionReport(source_revision=source_revision, documents=reports),
+        chapter_revisions(outline, {file.path: files[file.path] for file in main.files}),
     )
 
 

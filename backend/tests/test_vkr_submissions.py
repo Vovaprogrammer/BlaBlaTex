@@ -25,7 +25,7 @@ from app.modules.vkr_submissions.prepare import Prepared
 from tests.fake_compiler import LOG, PDF, FakeCompiler
 from tests.fake_events import FakeEvents
 from tests.helpers import PASSWORD, signed_up_client
-from tests.test_vkr_supervision import make_teacher, new_project, preview
+from tests.test_vkr_supervision import CARDS, make_teacher, new_project, preview
 
 _MAIN = r"""\documentclass{report}
 \begin{document}
@@ -317,3 +317,106 @@ async def test_bibliography_revision_and_owner_deletion(
         assert await session.get(Submission, UUID(sid)) is None
         assert await session.get(SubmissionFile, (UUID(sid), "archive.bib")) is None
     assert not await live_app.state.storage.exists(fresh.pdf_sha256)
+
+
+async def test_review_pointers_and_chapter_revisions(live_app: FastAPI, scenario: Scenario) -> None:
+    owner, teacher, url = scenario.owner, scenario.teacher, scenario.submissions
+    fake = FakeCompiler()
+    await scenario.write("\\chapter{First}Original paragraph.\n\\chapter{Second}Keep this.")
+    initial = await build(live_app, scenario, fake.client())
+    first = await owner.post(url, json=scenario.payload(str(initial.id)))
+    assert first.status_code == 201, first.text
+    first_id = first.json()["id"]
+    first_sections = first.json()["outline"]["sections"]
+    chapters = [chapter["section_id"] for chapter in first_sections]
+    accepted = {"link_id": scenario.link, "decision": "accepted"}
+    link = {"link_id": scenario.link}
+
+    assert (await owner.put(f"{url}/{first_id}/review", json=accepted)).status_code == 404
+    for chapter in chapters:
+        mark_url = f"{url}/{first_id}/chapters/{chapter}/ok"
+        saved = await teacher.put(mark_url, json=link)
+        assert saved.status_code == 200 and saved.json()["reviewed_section_id"] == chapter
+        assert (await teacher.put(mark_url, json=link)).json() == saved.json()
+
+    first_review = await teacher.put(f"{url}/{first_id}/review", json=accepted)
+    assert first_review.status_code == 200, first_review.text
+    first_state = (await teacher.get(url)).json()["review"]
+    assert first_state["status"] == "accepted"
+    assert first_state["latest_submitted_id"] == first_state["latest_reviewed_id"] == first_id
+    assert first_state["accepted_submission_id"] == first_id
+    assert not first_state["has_unreviewed_submission"]
+
+    # Глава с прежним текстом переехала на другие строки. У второй изменился текст.
+    await scenario.write(
+        "% shift by one line\n\\chapter{First}Original paragraph.\n\\chapter{Second}Edited text."
+    )
+    edited = await build(live_app, scenario, fake.client())
+    second = await owner.post(url, json=scenario.payload(str(edited.id)))
+    assert second.status_code == 201, second.text
+    second_id = second.json()["id"]
+    current = (await teacher.get(f"{url}/{second_id}")).json()["chapters"]
+    assert [chapter["state"] for chapter in current] == ["ok", "changed"]
+    assert [chapter["reviewed_section_id"] for chapter in current] == chapters
+    assert all(chapter["reviewed_submission_id"] == first_id for chapter in current)
+    assert current[0]["section_id"] != chapters[0]
+
+    card = (await teacher.get(CARDS)).json()["items"][0]
+    assert card["status"] == "accepted" and card["has_unreviewed_submission"]
+    assert card["accepted_submission_id"] == card["latest_reviewed_id"] == first_id
+    assert card["latest_submitted_id"] == second_id
+
+    # Повторная отправка разрешена, пока предыдущая ожидает решения.
+    third = await owner.post(url, json=scenario.payload(str(edited.id)))
+    assert third.status_code == 201, third.text
+    third_id = third.json()["id"]
+    stale = await teacher.put(f"{url}/{second_id}/review", json=accepted)
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "review_conflict"
+    assert (
+        await teacher.put(f"{url}/{first_id}/review", json=accepted)
+    ).json() == first_review.json()
+    rejected = {**accepted, "decision": "needs_revision"}
+    assert (await teacher.put(f"{url}/{first_id}/review", json=rejected)).status_code == 409
+    assert (await teacher.put(f"{url}/{third_id}/review", json=rejected)).status_code == 200
+    state = (await owner.get(url)).json()["review"]
+    assert state["status"] == "needs_revision"
+    assert state["latest_reviewed_id"] == third_id and state["accepted_submission_id"] == first_id
+    assert not state["has_unreviewed_submission"]
+
+    fourth = await owner.post(url, json=scenario.payload(str(edited.id)))
+    assert fourth.status_code == 201, fourth.text
+    fourth_id = fourth.json()["id"]
+    state = (await owner.get(url)).json()["review"]
+    assert state["status"] == "in_review" and state["has_unreviewed_submission"]
+    assert state["accepted_submission_id"] == first_id
+    assert (await teacher.put(f"{url}/{fourth_id}/review", json=accepted)).status_code == 200
+    state = (await teacher.get(url)).json()["review"]
+    assert state["accepted_submission_id"] == state["latest_reviewed_id"] == fourth_id
+    assert state["status"] == "accepted" and not state["has_unreviewed_submission"]
+
+
+async def test_review_races_with_new_submission(live_app: FastAPI, scenario: Scenario) -> None:
+    owner, teacher, url = scenario.owner, scenario.teacher, scenario.submissions
+    result = await build(live_app, scenario, FakeCompiler().client())
+    first = await owner.post(url, json=scenario.payload(str(result.id)))
+    assert first.status_code == 201, first.text
+    first_id = first.json()["id"]
+    decision = {"link_id": scenario.link, "decision": "accepted"}
+
+    publish, review = await asyncio.gather(
+        owner.post(url, json=scenario.payload(str(result.id))),
+        teacher.put(f"{url}/{first_id}/review", json=decision),
+    )
+    assert publish.status_code == 201, publish.text
+    second_id = publish.json()["id"]
+    state = (await teacher.get(url)).json()["review"]
+    assert state["latest_submitted_id"] == second_id and state["has_unreviewed_submission"]
+    assert state["latest_reviewed_id"] != second_id
+    assert (await teacher.get(f"{url}/{second_id}")).json()["decision"] is None
+    if review.status_code == 200:
+        assert state["status"] == "accepted"
+        assert state["accepted_submission_id"] == state["latest_reviewed_id"] == first_id
+    else:
+        assert review.status_code == 409 and review.json()["error"]["code"] == "review_conflict"
+        assert state["status"] == "in_review"
+        assert state["accepted_submission_id"] is None and state["latest_reviewed_id"] is None
