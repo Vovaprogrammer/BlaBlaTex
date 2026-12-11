@@ -182,15 +182,45 @@ services:
       compiler:
         condition: service_healthy
 
+  docx-converter:
+    image: ${BBT_REGISTRY:-ghcr.io/vovaprogrammer}/blablatex-docx-converter:${BBT_VERSION:-edge}
+    platform: linux/amd64
+    logging: *logging
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=96m,mode=1777,noexec,nosuid,nodev
+    volumes:
+      - docx-socket:/run/docx
+    mem_limit: 1g
+    cpus: 1
+    pids_limit: 32
+    init: true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect('/run/docx/converter.sock')
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
   # Сборки, прогоны агента, текст материалов, ночная уборка хранилища.
   worker:
     <<: *backend
     environment: *backend-env
     volumes:
+      - docx-socket:/run/docx:ro
       - storage:/srv/storage
       - secrets:/run/secrets/blablatex:ro
     networks: [egress, data, compiler]
     depends_on:
+      docx-converter:
+        condition: service_healthy
       migrate:
         condition: service_completed_successfully
       redis:
@@ -257,3 +287,4 @@ volumes:
   secrets:
   caddy-data:
   caddy-config:
+  docx-socket:
