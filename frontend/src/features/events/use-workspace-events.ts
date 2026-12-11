@@ -11,6 +11,7 @@ import { buildKeys } from '@/features/pdf/pdf-queries';
 import { workspaceKeys } from '@/features/workspace/workspace-queries';
 import type { FileChange } from '@/features/workspace/file-actions';
 import { vkrOutlineKey } from '@/features/vkr/vkr-queries';
+import { sourcesKey } from '@/features/vkr/sources/source-queries';
 import { usageKey } from '@/features/settings/usage-query';
 import { useProjectEvents } from './use-project-events';
 
@@ -59,6 +60,7 @@ export function useWorkspaceEvents(
       void invalidate(workspaceKeys.project(id), true);
       void invalidate(buildKeys.project(id));
       void invalidate(vkrOutlineKey(id), true);
+      void invalidate(sourcesKey(id), true);
       void invalidate(usageKey, true);
       for (const [, build] of client.getQueriesData<components['schemas']['BuildOut'] | null>({
         queryKey: buildKeys.project(id),
@@ -84,6 +86,8 @@ export function useWorkspaceEvents(
           void invalidate(workspaceKeys.tree(id), true);
           void invalidate(vkrOutlineKey(id), true);
           if (pathIsMaterial(event)) void invalidate(planKey(id), true);
+          if (pathIsMaterial(event) || event.data.path === 'vkr/library.bib')
+            void invalidate(sourcesKey(id), true);
           break;
         case 'file.deleted':
         case 'file.moved': {
@@ -102,6 +106,7 @@ export function useWorkspaceEvents(
           void invalidate(workspaceKeys.tree(id), true);
           void invalidate(vkrOutlineKey(id), true);
           if (pathIsMaterial(event)) void invalidate(planKey(id), true);
+          if (pathIsMaterial(event)) void invalidate(sourcesKey(id), true);
           break;
         }
         case 'build.started':
@@ -120,6 +125,7 @@ export function useWorkspaceEvents(
           break;
         case 'material.ready':
           void invalidate(planKey(id), true);
+          void invalidate(sourcesKey(id), true);
           void invalidate(['projects', id, 'material-text', event.data.path]);
           void invalidate(usageKey, true);
           break;

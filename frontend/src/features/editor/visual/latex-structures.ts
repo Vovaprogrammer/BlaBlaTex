@@ -14,7 +14,7 @@ export type LatexStructure = SourceRange &
     | { kind: 'table'; caption: string; label: string; rows: string[][] }
     | { kind: 'list'; numbered: boolean; items: string[] }
     | { kind: 'quote'; text: string }
-    | { kind: 'reference'; command: string; text: string }
+    | { kind: 'reference'; command: string; text: string; pages?: string }
     | { kind: 'math'; expression: string; display: boolean; label?: string }
   );
 
@@ -82,8 +82,18 @@ export function structureAt(source: string, control: Control): LatexStructure | 
     const first = argumentAt(source, to, '[', ']');
     const second = first && argumentAt(source, first.to, '[', ']');
     const data = argumentsFrom(source, second?.to ?? first?.to ?? to, 1);
-    if (data?.values[0])
-      return { kind: 'reference', from, to: data.to, command: name, text: data.values[0] };
+    if (data?.values[0]) {
+      const postnote = second ?? first;
+      const pages = postnote && plainLatexText(sourceText(source, postnote.value));
+      return {
+        kind: 'reference',
+        from,
+        to: data.to,
+        command: name,
+        text: data.values[0],
+        pages: pages?.replace(/--/g, '–'),
+      };
+    }
   }
   if (name !== 'begin') return;
   const environment = argumentAt(source, to);

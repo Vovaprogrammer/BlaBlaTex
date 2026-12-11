@@ -139,6 +139,7 @@ export function FileEditor({
             </Button>
             {draft && (
               <LatexToolbar
+                projectId={id}
                 value={draft.text}
                 files={files}
                 disabled={editorReadOnly}
