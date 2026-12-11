@@ -150,6 +150,10 @@ class Settings(BaseSettings):
     # сохранённые (app/scripts/rotate_llm_keys.py). Пусто — свой ключ сохранить нельзя.
     app_encryption_key: Annotated[SecretStr | None, Field(repr=False)] = None
 
+    # Необязательные параметры внешних библиографических каталогов ВКР.
+    crossref_contact_email: str | None = None
+    openalex_api_key: Annotated[SecretStr | None, Field(repr=False)] = None
+
     # Пустая конфигурация не мешает API и заглушке агента работать без LLM.
     llm_providers: dict[str, LLMProviderSettings] = Field(default_factory=dict, repr=False)
     llm_default_provider: str | None = None

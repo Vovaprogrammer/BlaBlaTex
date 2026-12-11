@@ -1,7 +1,7 @@
 """Черновые предложения ВКР.
 
 Revision ID: ca430f5e942d
-Revises: 7ba9887e2a41
+Revises: 335f19c84b54
 Create Date: 2026-12-11 09:47:00
 """
 
@@ -12,7 +12,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision: str = "ca430f5e942d"
-down_revision: str | Sequence[str] | None = "7ba9887e2a41"
+down_revision: str | Sequence[str] | None = "335f19c84b54"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

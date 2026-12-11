@@ -78,6 +78,7 @@ from app.modules.projects.schemas import (
     ProjectUpdate,
     RevertConflictReason,
 )
+from app.modules.projects.tools import MaterialStatus
 from app.modules.projects.vkr_schemas import VkrData, VkrDataPatch
 
 logger = structlog.get_logger(__name__)
@@ -213,6 +214,7 @@ async def write_generated_file(
     *,
     require_text: bool = False,
     enforce_project_limit: bool = False,
+    preserve_source: bool = False,
 ) -> ProjectChange | None:
     """Пишет файл role=generated (meta.tex): создаёт его или заменяет текст.
 
@@ -237,6 +239,8 @@ async def write_generated_file(
     file = await session.scalar(
         select(File).where(File.project_id == project_id, File.path == path)
     )
+    if preserve_source and file is not None and file.role != "generated":
+        raise _path_taken()
     if enforce_project_limit and (file is None or file.kind == "text"):
         await ensure_project_capacity(session, project_id, size - (file.size if file else 0))
     if file is None:
@@ -777,9 +781,49 @@ async def read_text_file(session: AsyncSession, project_id: uuid.UUID, path: str
     return file
 
 
-async def find_file(session: AsyncSession, project_id: uuid.UUID, path: str) -> File | None:
-    """Файл или папка по пути, без содержимого, или None."""
-    return await _find(session, project_id, validate_path(path))
+async def find_file(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    path: str,
+    *,
+    fresh: bool = False,
+    lock_for_read: bool = False,
+) -> File | None:
+    """Файл или папка по пути без содержимого. Блокировку чтения держит транзакция."""
+    statement = _select_file(project_id, validate_path(path))
+    if lock_for_read:
+        statement = statement.with_for_update(read=True)
+    return await session.scalar(statement.execution_options(populate_existing=fresh))
+
+
+@dataclass(frozen=True)
+class PdfMaterialSnapshot:
+    path: str
+    version: int
+    status: MaterialStatus
+
+
+async def pdf_material_snapshots(
+    session: AsyncSession, project_id: uuid.UUID, file_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, PdfMaterialSnapshot]:
+    """Версии и статусы доступных PDF из материалов на один момент времени."""
+    if not file_ids:
+        return {}
+    rows = await session.execute(
+        select(
+            File.id, File.path, File.version, materials_service.extraction_status(File.id)
+        ).where(
+            File.project_id == project_id,
+            File.id.in_(file_ids),
+            File.role == "material",
+            File.kind == "binary",
+            File.mime == "application/pdf",
+        )
+    )
+    return {
+        file_id: PdfMaterialSnapshot(path, version, status or "pending")
+        for file_id, path, version, status in rows
+    }
 
 
 async def list_material_files(session: AsyncSession, project_id: uuid.UUID) -> list[File]:

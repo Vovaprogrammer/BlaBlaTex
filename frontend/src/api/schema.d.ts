@@ -1187,6 +1187,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{pid}/vkr/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Sources
+         * @description Библиотека проекта.
+         */
+        get: operations["list_sources_api_v1_projects__pid__vkr_sources_get"];
+        put?: never;
+        /**
+         * Add Source
+         * @description Добавляет подтверждённую запись или возвращает существующую.
+         */
+        post: operations["add_source_api_v1_projects__pid__vkr_sources_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/sources/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Sources
+         * @description Поиск в Crossref и OpenAlex по DOI, ISBN или названию.
+         */
+        get: operations["search_sources_api_v1_projects__pid__vkr_sources_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/sources/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Source
+         * @description Предпросмотр записи из каталога, с сайта или из PDF.
+         */
+        post: operations["resolve_source_api_v1_projects__pid__vkr_sources_resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/sources/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Source
+         * @description Запись библиотеки по идентификатору.
+         */
+        get: operations["get_source_api_v1_projects__pid__vkr_sources__source_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Source
+         * @description Удаляет запись библиотеки.
+         */
+        delete: operations["delete_source_api_v1_projects__pid__vkr_sources__source_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Source
+         * @description Заменяет библиографические поля или связь с PDF.
+         */
+        patch: operations["update_source_api_v1_projects__pid__vkr_sources__source_id__patch"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2958,6 +3050,23 @@ export interface components {
             /** Due Date */
             due_date?: string | null;
         };
+        /** VkrCatalogResult */
+        VkrCatalogResult: {
+            /** Items */
+            items: components["schemas"]["VkrSourceCandidate"][];
+            /** Unavailable */
+            unavailable: ("crossref" | "openalex")[];
+        };
+        /** VkrCatalogSource */
+        VkrCatalogSource: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            method: "crossref" | "openalex";
+            /** External Id */
+            external_id: string;
+        };
         /** VkrConsultant */
         VkrConsultant: {
             /** Full Name */
@@ -2977,6 +3086,15 @@ export interface components {
         VkrDataPatch: {
             title?: components["schemas"]["VkrTitle"] | null;
             assignment?: components["schemas"]["VkrAssignment"] | null;
+        };
+        /** VkrManualSource */
+        VkrManualSource: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            method: "manual";
+            record: components["schemas"]["VkrSourceRecord"];
         };
         /** VkrOutline */
         VkrOutline: {
@@ -3010,6 +3128,18 @@ export interface components {
             status: "mapped" | "stale" | "unavailable";
             /** First Page */
             first_page?: number | null;
+        };
+        /** VkrPdfSource */
+        VkrPdfSource: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            method: "pdf";
+            /** Path */
+            path: string;
+            /** Version */
+            version: number;
         };
         /** VkrProposal */
         VkrProposal: {
@@ -3200,6 +3330,110 @@ export interface components {
             /** Items */
             items: components["schemas"]["VkrSearchHit"][];
         };
+        /** VkrSourceCandidate */
+        VkrSourceCandidate: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "manual" | "crossref" | "openalex" | "website" | "pdf";
+            /** External Id */
+            external_id?: string | null;
+            record: components["schemas"]["VkrSourceRecord"];
+            /** Needs Review */
+            needs_review: boolean;
+        };
+        /** VkrSourceCreate */
+        VkrSourceCreate: {
+            /** Source */
+            source: components["schemas"]["VkrManualSource"] | components["schemas"]["VkrCatalogSource"] | components["schemas"]["VkrWebsiteSource"] | components["schemas"]["VkrPdfSource"];
+            /** Pdf Path */
+            pdf_path?: string | null;
+        };
+        /** VkrSourceList */
+        VkrSourceList: {
+            /** Items */
+            items: components["schemas"]["VkrSourceOut"][];
+        };
+        /** VkrSourceOut */
+        VkrSourceOut: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "manual" | "crossref" | "openalex" | "website" | "pdf";
+            /** External Id */
+            external_id?: string | null;
+            record: components["schemas"]["VkrSourceRecord"];
+            /** Needs Review */
+            needs_review: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Cite Key */
+            cite_key: string;
+            pdf?: components["schemas"]["VkrSourcePdf"] | null;
+        };
+        /** VkrSourcePatch */
+        VkrSourcePatch: {
+            record?: components["schemas"]["VkrSourceRecord"] | null;
+            /** Pdf Path */
+            pdf_path?: string | null;
+        };
+        /** VkrSourcePdf */
+        VkrSourcePdf: {
+            /**
+             * File Id
+             * Format: uuid
+             */
+            file_id: string;
+            /** Path */
+            path: string;
+            /** Version */
+            version: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "ready" | "failed" | "stale";
+        };
+        /**
+         * VkrSourceRecord
+         * @description Библиографические поля: неизвестные поля можно оставить пустыми.
+         */
+        VkrSourceRecord: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "book" | "article" | "standard" | "law" | "thesis" | "website";
+            /** Title */
+            title: string;
+            /** Authors */
+            authors?: string[];
+            /** Year */
+            year?: number | null;
+            /** Publication */
+            publication?: string | null;
+            /** Publisher */
+            publisher?: string | null;
+            /** Volume */
+            volume?: string | null;
+            /** Issue */
+            issue?: string | null;
+            /** Pages */
+            pages?: string | null;
+            /** Doi */
+            doi?: string | null;
+            /** Isbn */
+            isbn?: string | null;
+            /** Url */
+            url?: string | null;
+            /** Accessed On */
+            accessed_on?: string | null;
+        };
         /** VkrTitle */
         VkrTitle: {
             /** Topic */
@@ -3222,6 +3456,16 @@ export interface components {
             admitted_on?: string | null;
             /** Consultants */
             consultants?: components["schemas"]["VkrConsultant"][];
+        };
+        /** VkrWebsiteSource */
+        VkrWebsiteSource: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            method: "website";
+            /** Url */
+            url: string;
         };
     };
     responses: never;
@@ -6183,6 +6427,330 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsageOut"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_sources_api_v1_projects__pid__vkr_sources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrSourceList"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    add_source_api_v1_projects__pid__vkr_sources_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrSourceCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrSourceOut"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Сетевой источник недоступен */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    search_sources_api_v1_projects__pid__vkr_sources_catalog_get: {
+        parameters: {
+            query: {
+                query: string;
+                by?: "doi" | "isbn" | "title";
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrCatalogResult"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Сетевой источник недоступен */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resolve_source_api_v1_projects__pid__vkr_sources_resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrCatalogSource"] | components["schemas"]["VkrWebsiteSource"] | components["schemas"]["VkrPdfSource"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrSourceCandidate"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Сетевой источник недоступен */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_source_api_v1_projects__pid__vkr_sources__source_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrSourceOut"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_source_api_v1_projects__pid__vkr_sources__source_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_source_api_v1_projects__pid__vkr_sources__source_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrSourcePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrSourceOut"];
                 };
             };
             /** @description Неверные данные запроса */
