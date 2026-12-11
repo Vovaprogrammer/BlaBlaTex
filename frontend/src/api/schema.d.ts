@@ -1503,6 +1503,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{pid}/vkr/comparisons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare Vkr Submissions
+         * @description Сравнить две отправки пояснительной записки.
+         */
+        post: operations["compare_vkr_submissions_api_v1_projects__pid__vkr_comparisons_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/comparisons/{comparison_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Comparison
+         * @description Прочитать сохранённое сравнение и состояние его PDF.
+         */
+        get: operations["get_vkr_comparison_api_v1_projects__pid__vkr_comparisons__comparison_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/comparisons/{comparison_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Vkr Comparison Pdf
+         * @description Скачать PDF сравнения двух отправок.
+         */
+        get: operations["download_vkr_comparison_pdf_api_v1_projects__pid__vkr_comparisons__comparison_id__pdf_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/comparisons/{comparison_id}/pdf/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Vkr Comparison Pdf
+         * @description Повторить сборку PDF после сбоя указанной попытки.
+         */
+        post: operations["retry_vkr_comparison_pdf_api_v1_projects__pid__vkr_comparisons__comparison_id__pdf_retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/supervision/profile": {
         parameters: {
             query?: never;
@@ -2109,7 +2189,7 @@ export interface components {
          * @description Коды ошибок из таблицы architecture.md 9.2.
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "already_exists" | "revert_conflict" | "proposal_conflict" | "submission_conflict" | "review_conflict" | "file_conflict" | "payload_too_large" | "unsupported_file_type" | "project_locked" | "quota_exceeded" | "rate_limited" | "internal" | "not_implemented";
+        ErrorCode: "validation_error" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "already_exists" | "revert_conflict" | "proposal_conflict" | "submission_conflict" | "review_conflict" | "comparison_unavailable" | "file_conflict" | "payload_too_large" | "unsupported_file_type" | "project_locked" | "quota_exceeded" | "rate_limited" | "internal" | "not_implemented";
         /** ErrorPart */
         ErrorPart: {
             /**
@@ -3552,6 +3632,17 @@ export interface components {
             /** External Id */
             external_id: string;
         };
+        /** VkrChapterChange */
+        VkrChapterChange: {
+            before: components["schemas"]["VkrComparisonChapter"] | null;
+            after: components["schemas"]["VkrComparisonChapter"] | null;
+            /** Changes */
+            changes: ("added" | "removed" | "edited" | "renamed" | "reordered" | "path_changed")[];
+            /** Ambiguous Match */
+            ambiguous_match: boolean;
+            /** Hunks */
+            hunks: components["schemas"]["VkrComparisonHunk"][];
+        };
         /** VkrChapterOkRequest */
         VkrChapterOkRequest: {
             /**
@@ -3573,6 +3664,99 @@ export interface components {
             reviewed_submission_id?: string | null;
             /** Reviewed Section Id */
             reviewed_section_id?: string | null;
+        };
+        /** VkrComparison */
+        VkrComparison: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            before: components["schemas"]["VkrComparisonSide"];
+            after: components["schemas"]["VkrComparisonSide"];
+            /** Items */
+            items: components["schemas"]["VkrChapterChange"][];
+            pdf: components["schemas"]["VkrComparisonPdf"];
+        };
+        /** VkrComparisonChapter */
+        VkrComparisonChapter: {
+            /** Section Id */
+            section_id: string;
+            /** Title */
+            title: string;
+            /** Position */
+            position: number;
+            heading: components["schemas"]["SourceRange"];
+        };
+        /** VkrComparisonFragment */
+        VkrComparisonFragment: {
+            /** Path */
+            path: string;
+            /** Start Line */
+            start_line: number;
+            /** End Line */
+            end_line: number;
+            /** Version */
+            version: number;
+            /** Text */
+            text: string;
+        };
+        /** VkrComparisonHunk */
+        VkrComparisonHunk: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "insert" | "delete" | "replace";
+            /** Before */
+            before: components["schemas"]["VkrComparisonFragment"][];
+            /** After */
+            after: components["schemas"]["VkrComparisonFragment"][];
+        };
+        /** VkrComparisonPdf */
+        VkrComparisonPdf: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "not_needed" | "queued" | "running" | "ready" | "error" | "timeout";
+            /** Attempt Id */
+            attempt_id: string | null;
+            /** Download Url */
+            download_url: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Message */
+            message: string | null;
+        };
+        /** VkrComparisonRequest */
+        VkrComparisonRequest: {
+            /** From Submission Id */
+            from_submission_id?: string | null;
+            /** To Submission Id */
+            to_submission_id?: string | null;
+        };
+        /** VkrComparisonRetry */
+        VkrComparisonRetry: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+        };
+        /** VkrComparisonSide */
+        VkrComparisonSide: {
+            /**
+             * Submission Id
+             * Format: uuid
+             */
+            submission_id: string;
+            /** Number */
+            number: number;
+            /** Source Revision */
+            source_revision: string;
+            /** Outline Incomplete */
+            outline_incomplete: boolean;
         };
         /** VkrConsultant */
         VkrConsultant: {
@@ -8183,6 +8367,195 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VkrChapterReview"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    compare_vkr_submissions_api_v1_projects__pid__vkr_comparisons_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrComparisonRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrComparison"];
+                };
+            };
+            /** @description Нет пары по умолчанию */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_comparison_api_v1_projects__pid__vkr_comparisons__comparison_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                comparison_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrComparison"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    download_vkr_comparison_pdf_api_v1_projects__pid__vkr_comparisons__comparison_id__pdf_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                comparison_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PDF сравнения записки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description PDF сравнения недоступен */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    retry_vkr_comparison_pdf_api_v1_projects__pid__vkr_comparisons__comparison_id__pdf_retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                comparison_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrComparisonRetry"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrComparison"];
                 };
             };
             /** @description Неверные данные запроса */
