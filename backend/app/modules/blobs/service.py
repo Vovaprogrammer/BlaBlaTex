@@ -22,6 +22,7 @@ from app.modules.builds import service as builds_service
 from app.modules.projects import service as projects_service
 from app.modules.vkr_imports import references as import_references
 from app.modules.vkr_proposals import references as proposal_references
+from app.modules.vkr_submissions import references as submission_references
 
 logger = structlog.get_logger(__name__)
 
@@ -55,7 +56,8 @@ async def referenced(session: AsyncSession, sha256s: Collection[str]) -> set[str
     in_builds = await builds_service.referenced_blobs(session, sha256s)
     in_proposals = await proposal_references.referenced_blobs(session, sha256s)
     in_imports = await import_references.referenced_blobs(session, sha256s)
-    return in_projects | in_builds | in_proposals | in_imports
+    in_submissions = await submission_references.referenced_blobs(session, sha256s)
+    return in_projects | in_builds | in_proposals | in_imports | in_submissions
 
 
 async def delete_unreferenced(

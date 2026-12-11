@@ -1,0 +1,319 @@
+"""Отправка, чтение и отзыв доступа на реальном Postgres."""
+
+import asyncio
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from uuid import UUID, uuid4
+
+import pytest
+from cryptography.fernet import Fernet
+from fastapi import FastAPI
+from httpx import AsyncClient, Response
+from pydantic import SecretStr
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import AppError, ErrorCode
+from app.core.storage import Storage
+from app.modules.builds.compiler import CompilerClient
+from app.modules.builds.dependencies import get_enqueue
+from app.modules.builds.models import Build
+from app.modules.builds.service import run_queued_build
+from app.modules.vkr_submissions import service
+from app.modules.vkr_submissions.models import Submission, SubmissionFile, SubmissionPdf
+from app.modules.vkr_submissions.prepare import Prepared
+from tests.fake_compiler import LOG, PDF, FakeCompiler
+from tests.fake_events import FakeEvents
+from tests.helpers import PASSWORD, signed_up_client
+from tests.test_vkr_supervision import make_teacher, new_project, preview
+
+_MAIN = r"""\documentclass{report}
+\begin{document}
+\input{chapters/intro}
+\end{document}
+"""
+_WARNING = b"LaTeX Warning: Label(s) may have changed. Rerun to get cross-references right.\n"
+
+
+@dataclass(frozen=True)
+class Scenario:
+    owner: AsyncClient
+    teacher: AsyncClient
+    project: str
+    link: str
+
+    @property
+    def submissions(self) -> str:
+        return f"{self.project}/vkr/submissions"
+
+    def payload(self, build_id: str) -> dict[str, str]:
+        return {"request_id": str(uuid4()), "link_id": self.link, "build_id": build_id}
+
+    async def write(self, text: str, path: str = "chapters/intro.tex") -> None:
+        url = f"{self.project}/files/{path}"
+        response = await self.owner.get(url)
+        precondition = (
+            {"If-Match": response.headers["etag"]}
+            if response.is_success
+            else {"If-None-Match": "*"}
+        )
+        saved = await self.owner.put(
+            url, content=text, headers={"Content-Type": "text/plain", **precondition}
+        )
+        assert saved.is_success, saved.text
+
+
+@pytest.fixture
+async def scenario(live_app: FastAPI) -> AsyncIterator[Scenario]:
+    live_app.state.settings.app_encryption_key = SecretStr(Fernet.generate_key().decode())
+    async with (
+        signed_up_client(live_app, "submit-owner") as owner,
+        signed_up_client(live_app, "submit-teacher") as teacher,
+    ):
+        code = await make_teacher(live_app, teacher, "Иванов Иван Иванович")
+        project_id = await new_project(owner, "Синтетическая ВКР")
+        project = f"/api/v1/projects/{project_id}"
+        link = await bind(owner, project, code)
+        scenario = Scenario(owner, teacher, project, link)
+        await scenario.write(_MAIN, "thesis.tex")
+        await scenario.write(r"\chapter{First}Original paragraph.")
+        yield scenario
+
+
+async def bind(owner: AsyncClient, project: str, code: str) -> str:
+    url = f"{project}/vkr/supervisor"
+    saved = await owner.put(url, json=await preview(owner, url, code))
+    assert saved.status_code == 200, saved.text
+    return saved.json()["link_id"]
+
+
+async def build(
+    app: FastAPI, scenario: Scenario, compiler: CompilerClient, document: str = "main"
+) -> Build:
+    async def enqueue(_: UUID) -> None:
+        pass
+
+    app.dependency_overrides[get_enqueue] = lambda: enqueue
+    queued = await scenario.owner.post(f"{scenario.project}/builds", params={"document": document})
+    assert queued.status_code == 202, queued.text
+    async with app.state.db_sessionmaker() as session:
+        result = await run_queued_build(
+            session, app.state.storage, compiler, FakeEvents(), UUID(queued.json()["id"])
+        )
+    assert result is not None
+    return result
+
+
+def error(response: Response, reason: str) -> None:
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["details"]["reason"] == reason
+
+
+async def test_frozen_submission_and_artifacts_survive_draft_changes_and_unlink(
+    live_app: FastAPI, scenario: Scenario
+) -> None:
+    owner, teacher, url = scenario.owner, scenario.teacher, scenario.submissions
+    assert (await teacher.get(url)).json()["items"] == []
+    fake = FakeCompiler()
+    fake.files["output.log"] = _WARNING + LOG
+    first_build = await build(live_app, scenario, fake.client())
+    outline = (await owner.get(f"{scenario.project}/vkr/outline")).json()
+    payload = {
+        **scenario.payload(str(first_build.id)),
+        "message": "Посмотрите введение",
+        "focus_section_ids": [outline["sections"][0]["section_id"]],
+    }
+    created = await owner.post(url, json=payload)
+    assert created.status_code == 201, created.text
+    frozen = created.json()
+    detail_url = f"{url}/{frozen['id']}"
+    old_pdf = await teacher.get(f"{detail_url}/pdf")
+    assert old_pdf.content == PDF
+    assert old_pdf.headers["cache-control"] == "private, no-store"
+    old_report = (await teacher.get(f"{detail_url}/report")).json()
+    assert old_report["source_revision"] == outline["source_revision"]
+    assert old_report["documents"][0]["build_id"] == str(first_build.id)
+    assert any(item["level"] == "warning" for item in old_report["documents"][0]["findings"])
+    assert (await teacher.get(f"{scenario.project}/files/thesis.tex")).status_code == 404
+    assert (await teacher.get(f"/api/v1/builds/{first_build.id}/pdf")).status_code == 404
+
+    await scenario.write(r"\chapter{First}Changed paragraph.")
+    error(await owner.post(url, json={**payload, "request_id": str(uuid4())}), "stale_build")
+    replay = await owner.post(url, json=payload)
+    assert replay.status_code == 200 and replay.json() == frozen
+    error(
+        await owner.post(url, json={**payload, "message": "Другое сообщение"}), "request_conflict"
+    )
+
+    fake.files["output.pdf"] = b"%PDF-1.7 second"
+    second = await build(live_app, scenario, fake.client())
+    response = await owner.post(url, json=scenario.payload(str(second.id)))
+    assert response.status_code == 201, response.text
+    assert response.json()["number"] == 2
+    latest_page = (await teacher.get(url, params={"limit": 1})).json()
+    assert latest_page["has_more"]
+    assert latest_page["items"][0]["id"] == response.json()["id"]
+    older = (await teacher.get(url, params={"before": response.json()["id"]})).json()
+    assert [item["id"] for item in older["items"]] == [frozen["id"]]
+
+    async with live_app.state.db_sessionmaker() as session:
+        saved_file = await session.get(SubmissionFile, (UUID(frozen["id"]), "chapters/intro.tex"))
+        assert saved_file is not None and "Original paragraph" in saved_file.data["content"]
+        await session.execute(delete(Build).where(Build.id == first_build.id))
+        await session.commit()
+    assert (await teacher.get(detail_url)).json() == frozen
+    assert (await teacher.get(f"{detail_url}/pdf")).content == old_pdf.content
+    assert (await teacher.get(f"{detail_url}/report")).json() == old_report
+
+    assert (
+        await owner.delete(f"{scenario.project}/vkr/supervisor/{scenario.link}")
+    ).status_code == 204
+    for revoked_url in (url, detail_url, f"{detail_url}/pdf", f"{detail_url}/report"):
+        assert (await teacher.get(revoked_url)).status_code == 404
+    assert (await owner.get(f"{detail_url}/pdf")).content == PDF
+
+    async with signed_up_client(live_app, "new-teacher") as replacement:
+        code = await make_teacher(live_app, replacement, "Сидоров Сидор Сидорович")
+        await bind(owner, scenario.project, code)
+        assert (await replacement.get(f"{detail_url}/pdf")).content == PDF
+        removed = await replacement.request(
+            "DELETE", "/api/v1/account", json={"password": PASSWORD}
+        )
+        assert removed.status_code == 204, removed.text
+        assert (await replacement.get(f"{detail_url}/pdf")).status_code == 401
+    assert (await owner.get(detail_url)).status_code == 200
+
+    assert (await owner.delete(scenario.project)).status_code == 204
+    async with live_app.state.db_sessionmaker() as session:
+        assert await session.get(Submission, UUID(frozen["id"])) is None
+        assert await session.get(SubmissionPdf, (UUID(frozen["id"]), "main")) is None
+    assert not await live_app.state.storage.exists(first_build.pdf_sha256)
+
+
+@pytest.mark.parametrize(
+    ("failed", "log", "reason"),
+    [
+        (True, LOG, "build_unavailable"),
+        (
+            False,
+            b"LaTeX Warning: Reference " + b"'fig:missing' undefined on input line 2.\n" + LOG,
+            "unresolved_references",
+        ),
+        (
+            False,
+            b"Package biblatex Warning: Citation 'missing' on page 1 undefined.\n" + LOG,
+            "unresolved_references",
+        ),
+    ],
+)
+async def test_build_failure_and_unresolved_references_are_blocking(
+    live_app: FastAPI, scenario: Scenario, failed: bool, log: bytes, reason: str
+) -> None:
+    fake = FakeCompiler()
+    fake.files["output.log"] = log
+    if failed:
+        fake.result.update(status="error", exit_code=1)
+    result = await build(live_app, scenario, fake.client())
+    url = scenario.submissions
+    error(await scenario.owner.post(url, json=scenario.payload(str(result.id))), reason)
+    assert (await scenario.teacher.get(url)).json()["items"] == []
+
+
+async def test_retry_after_rollback_and_concurrent_duplicate(
+    live_app: FastAPI, scenario: Scenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = await build(live_app, scenario, FakeCompiler().client())
+    payload = scenario.payload(str(result.id))
+    save = service._save_artifacts
+
+    async def fail_after_writing(
+        session: AsyncSession,
+        storage: Storage,
+        submission_id: UUID,
+        prepared: Prepared,
+        pdfs: list[SubmissionPdf],
+    ) -> None:
+        await save(session, storage, submission_id, prepared, pdfs)
+        raise AppError(ErrorCode.INTERNAL, "Временный сбой", 503)
+
+    owner, url = scenario.owner, scenario.submissions
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "_save_artifacts", fail_after_writing)
+        assert (await owner.post(url, json=payload)).status_code == 503
+    async with live_app.state.db_sessionmaker() as session:
+        assert not list(await session.scalars(select(Submission.id)))
+        assert not list(await session.scalars(select(SubmissionFile.path)))
+        assert not list(await session.scalars(select(SubmissionPdf.document)))
+    first, second = await asyncio.gather(
+        owner.post(url, json=payload), owner.post(url, json=payload)
+    )
+    assert sorted([first.status_code, second.status_code]) == [200, 201], (first.text, second.text)
+    assert first.json() == second.json()
+
+
+async def test_existing_presentation_requires_the_matching_build(
+    live_app: FastAPI, scenario: Scenario
+) -> None:
+    owner, url = scenario.owner, scenario.submissions
+    fake = FakeCompiler()
+    note = await build(live_app, scenario, fake.client())
+    response = await owner.post(f"{scenario.project}/vkr/defense", json={})
+    assert response.is_success, response.text
+    slide_path = response.json()["slide_content"]
+    error(await owner.post(url, json=scenario.payload(str(note.id))), "slides_required")
+    fake.files["output.pdf"] = b"%PDF-1.7 slides"
+    slides = await build(live_app, scenario, fake.client(), "slides")
+    await scenario.write(r"\begin{frame}Edited\end{frame}", slide_path)
+    payload = {**scenario.payload(str(note.id)), "slides_build_id": str(slides.id)}
+    error(await owner.post(url, json=payload), "stale_build")
+    fresh = await build(live_app, scenario, fake.client(), "slides")
+    sent = await owner.post(url, json={**payload, "slides_build_id": str(fresh.id)})
+    assert sent.status_code == 201, sent.text
+    detail = sent.json()
+    assert [entry["document"] for entry in detail["pdfs"]] == ["main", "slides"]
+    pdf = await scenario.teacher.get(f"{url}/{detail['id']}/pdf", params={"document": "slides"})
+    assert pdf.content == fake.files["output.pdf"]
+
+
+@pytest.mark.compiler
+async def test_real_thesis_build_and_submission(
+    live_app: FastAPI, scenario: Scenario, compiler: CompilerClient
+) -> None:
+    owner, teacher, url = scenario.owner, scenario.teacher, scenario.submissions
+    result = await build(live_app, scenario, compiler)
+    assert result.status == "ok", result.errors
+    sent = await owner.post(url, json=scenario.payload(str(result.id)))
+    assert sent.status_code == 201, sent.text
+    sid = sent.json()["id"]
+    pdf = await teacher.get(f"{url}/{sid}/pdf")
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-")
+    report = (await teacher.get(f"{url}/{sid}/report")).json()
+    assert report["documents"][0]["build_id"] == str(result.id)
+    await scenario.write(r"\chapter{First}Reference: \ref{undefined-label}.")
+    unresolved = await build(live_app, scenario, compiler)
+    assert unresolved.status == "ok", unresolved.errors
+    error(await owner.post(url, json=scenario.payload(str(unresolved.id))), "unresolved_references")
+    assert (await teacher.get(f"{url}/{sid}/pdf")).content == pdf.content
+
+
+async def test_bibliography_revision_and_owner_deletion(
+    live_app: FastAPI, scenario: Scenario
+) -> None:
+    owner, teacher, url = scenario.owner, scenario.teacher, scenario.submissions
+    await scenario.write("@misc{before, title={Original}}", "archive.bib")
+    old = await build(live_app, scenario, FakeCompiler().client())
+    await scenario.write("@misc{after, title={Updated}}", "archive.bib")
+    fresh = await build(live_app, scenario, FakeCompiler().client())
+    assert old.vkr_source_revision == fresh.vkr_source_revision
+    assert old.vkr_inputs_digest != fresh.vkr_inputs_digest
+    error(await owner.post(url, json=scenario.payload(str(old.id))), "stale_build")
+    sent = await owner.post(url, json=scenario.payload(str(fresh.id)))
+    assert sent.status_code == 201, sent.text
+    sid = sent.json()["id"]
+    gone = await owner.request("DELETE", "/api/v1/account", json={"password": PASSWORD})
+    assert gone.status_code == 204, gone.text
+    assert (await teacher.get(f"{url}/{sid}/report")).status_code == 404
+    async with live_app.state.db_sessionmaker() as session:
+        assert await session.get(Submission, UUID(sid)) is None
+        assert await session.get(SubmissionFile, (UUID(sid), "archive.bib")) is None
+    assert not await live_app.state.storage.exists(fresh.pdf_sha256)

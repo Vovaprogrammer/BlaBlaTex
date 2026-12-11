@@ -23,6 +23,7 @@ from app.modules.projects import history
 from app.modules.projects import service as projects_service
 from app.modules.vkr_imports import references as import_references
 from app.modules.vkr_proposals import references as proposal_references
+from app.modules.vkr_submissions import references as submission_references
 
 logger = structlog.get_logger(__name__)
 
@@ -88,6 +89,7 @@ async def delete_account(
     project_ids = [project.id for project in projects]
     blobs |= await proposal_references.project_blobs(session, project_ids)
     blobs |= await import_references.project_blobs(session, project_ids)
+    blobs |= await submission_references.project_blobs(session, project_ids)
     await service.delete_user(session, user_id)
     await session.commit()
 

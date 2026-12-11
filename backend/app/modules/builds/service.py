@@ -130,6 +130,7 @@ _RESULT_FIELDS = (
     "engine",
     "inputs_hash",
     "vkr_source_revision",
+    "vkr_inputs_digest",
     "pdf_sha256",
     "log_sha256",
     "synctex_sha256",
@@ -483,6 +484,15 @@ def files_key(files: list[File], *, engine: Engine, main: str, version: str) -> 
     return inputs_hash(inputs, engine=engine, main=main, version=version)
 
 
+def vkr_files_digest(
+    files: list[File], *, engine: Engine, main: str, document: BuildDocument
+) -> str:
+    """Отпечаток входов документа для отправки, независимо от версии компилятора."""
+    return inputs_hash(
+        _build_inputs(files, []), engine=engine, main=main, version="", document=document
+    )
+
+
 async def finished_build(session: AsyncSession, project_id: uuid.UUID, key: str) -> Build | None:
     """Последняя законченная сборка проекта с ключом кэша key, с любым итогом: по её итогу
     и логу проверки читают PDF текущих файлов (9.1)."""
@@ -618,6 +628,11 @@ async def _produce(
     version = await compiler.version()
     key = inputs_hash(inputs, engine=engine, main=main, version=version, document=document)
 
+    digest = (
+        inputs_hash(inputs, engine=engine, main=main, version="", document=document)
+        if project.kind == "vkr" and document in ("main", "slides")
+        else None
+    )
     source_revision = None
     if project.kind == "vkr" and document in ("main", "electronic"):
         outline_paths = {
@@ -638,6 +653,7 @@ async def _produce(
             engine=engine,
             inputs_hash=key,
             vkr_source_revision=source_revision,
+            vkr_inputs_digest=digest,
             pdf_sha256=cached.pdf_sha256,
             log_sha256=cached.log_sha256,
             synctex_sha256=cached.synctex_sha256,
@@ -665,6 +681,7 @@ async def _produce(
     build.engine = engine
     build.inputs_hash = key
     build.vkr_source_revision = source_revision
+    build.vkr_inputs_digest = digest
     build.pdf_name = pdf_name
     return build, False, artifacts
 
