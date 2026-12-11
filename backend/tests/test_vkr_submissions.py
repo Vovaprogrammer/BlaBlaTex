@@ -260,12 +260,18 @@ async def test_existing_presentation_requires_the_matching_build(
     response = await owner.post(f"{scenario.project}/vkr/defense", json={})
     assert response.is_success, response.text
     slide_path = response.json()["slide_content"]
+    slides_main = response.json()["slides"]
     error(await owner.post(url, json=scenario.payload(str(note.id))), "slides_required")
     fake.files["output.pdf"] = b"%PDF-1.7 slides"
     slides = await build(live_app, scenario, fake.client(), "slides")
     await scenario.write(r"\begin{frame}Edited\end{frame}", slide_path)
     payload = {**scenario.payload(str(note.id)), "slides_build_id": str(slides.id)}
     error(await owner.post(url, json=payload), "stale_build")
+    fake.files["output.log"] = (
+        f"(./{slides_main}\n".encode()
+        + b"Overfull \\hbox (10.0pt too wide) in paragraph at lines 4--5\n)\n"
+        + LOG
+    )
     fresh = await build(live_app, scenario, fake.client(), "slides")
     sent = await owner.post(url, json={**payload, "slides_build_id": str(fresh.id)})
     assert sent.status_code == 201, sent.text
@@ -273,6 +279,9 @@ async def test_existing_presentation_requires_the_matching_build(
     assert [entry["document"] for entry in detail["pdfs"]] == ["main", "slides"]
     pdf = await scenario.teacher.get(f"{url}/{detail['id']}/pdf", params={"document": "slides"})
     assert pdf.content == fake.files["output.pdf"]
+    report = (await scenario.teacher.get(f"{url}/{detail['id']}/report")).json()
+    warnings = report["documents"][1]["findings"]
+    assert any(item["code"] == "text-overflow" and item["level"] == "warning" for item in warnings)
 
 
 @pytest.mark.compiler
@@ -280,6 +289,7 @@ async def test_real_thesis_build_and_submission(
     live_app: FastAPI, scenario: Scenario, compiler: CompilerClient
 ) -> None:
     owner, teacher, url = scenario.owner, scenario.teacher, scenario.submissions
+    await scenario.write(r"\chapter{First}Literal ?? in the text.")
     result = await build(live_app, scenario, compiler)
     assert result.status == "ok", result.errors
     sent = await owner.post(url, json=scenario.payload(str(result.id)))
