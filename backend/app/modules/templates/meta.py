@@ -22,6 +22,12 @@ HEADER = (
     "% Создаётся автоматически из профиля и полей проекта. Не редактируйте: изменения пропадут."
 )
 
+LIBRARY_BIB_PATH = "vkr/library.bib"
+LIBRARY_META_HOOK = (
+    rf"\ifdefined\addbibresource\IfFileExists{{{LIBRARY_BIB_PATH}}}"
+    rf"{{\addbibresource{{{LIBRARY_BIB_PATH}}}}}{{}}\fi"
+)
+
 # Спецсимволы TeX из 9.6 и их запись текстом. Один проход translate: замены не задевают
 # друг друга (обратная косая из \& не экранируется повторно).
 _ESCAPES = str.maketrans(
@@ -182,4 +188,5 @@ def render_meta(
     lines = [HEADER, *(f"\\def\\bbt{name}{{{value}}}" for name, value in macros.items())]
     if vkr is not None or manifest.kind == "vkr":
         lines.extend(_vkr_meta(profile, vkr or VkrData()))
+        lines.append(LIBRARY_META_HOOK)
     return "\n".join(lines) + "\n"

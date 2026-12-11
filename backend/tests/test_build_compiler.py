@@ -38,7 +38,7 @@ from app.modules.profiles.models import Profile
 from app.modules.projects import service as projects_service
 from app.modules.projects.models import File, Project
 from app.modules.projects.paths import HANDOUT_PATH, SLIDE_CONTENT_PATH, SLIDES_PATH
-from app.modules.templates.meta import render_meta
+from app.modules.templates.meta import LIBRARY_META_HOOK, render_meta
 from app.modules.templates.registry import META_FILE, Template, load_templates
 from app.modules.templates.service import CLASS_MACROS
 from app.modules.vkr_outline.pdf import resolve_page
@@ -272,6 +272,65 @@ async def _document_pdf(
     pdf = await client.get(f"{url}/pdf")
     assert pdf.status_code == 200, pdf.text
     return pdf.content
+
+
+async def test_mtuci_vkr_builds_library_with_saved_manual_bibliography(
+    app: FastAPI, user_client: AsyncClient, build_worker: BuildWorker, compiler: CompilerClient
+) -> None:
+    app.state.templates = load_templates(TEMPLATES_DIR)
+    build_worker.compiler = compiler
+    response = await user_client.post(
+        "/api/v1/projects",
+        json={"title": "Черновик с библиотекой", "template_slug": "mtuci-vkr", "fields": {}},
+    )
+    assert response.status_code == 201, response.text
+    project_id = uuid.UUID(response.json()["id"])
+    project = f"/api/v1/projects/{project_id}"
+
+    # У сохранённого до B5.4 проекта T5.3 был только references.bib.
+    meta = await projects_service.read_text_file(build_worker.session, project_id, META_FILE)
+    assert meta.content is not None
+    await projects_service.write_generated_file(
+        build_worker.session,
+        writer(),
+        project_id,
+        META_FILE,
+        meta.content.replace(LIBRARY_META_HOOK + "\n", ""),
+    )
+    await build_worker.session.commit()
+    assert LIBRARY_META_HOOK not in (await user_client.get(f"{project}/files/meta.tex")).text
+
+    bibliographic_text = b"@book{old, title={Existing bibliography entry}, date={2021}}\n"
+    old = await user_client.put(
+        f"{project}/files/references.bib",
+        content=bibliographic_text,
+        headers={"Content-Type": "text/plain"},
+    )
+    assert old.status_code == 200, old.text
+
+    created = await user_client.post(
+        f"{project}/vkr/sources",
+        json={
+            "source": {
+                "method": "manual",
+                "record": {"kind": "book", "title": "Library bibliography entry", "year": 2025},
+            }
+        },
+    )
+    assert created.status_code == 200, created.text
+    key = created.json()["cite_key"]
+    citations = await user_client.put(
+        f"{project}/files/sections/analysis.tex",
+        content=rf"\section{{Анализ предметной области}} Ссылки \cite{{{key}}} и \cite{{old}}.",
+        headers={"Content-Type": "text/plain"},
+    )
+    assert citations.status_code == 200, citations.text
+    pdf = await _document_pdf(user_client, build_worker, project, "main")
+    text = " ".join(extract_text(io.BytesIO(pdf)).split())
+    assert "[1]" in text and "[2]" in text
+    assert "Existing bibliography entry" in text
+    assert "Library bibliography entry" in text
+    assert (await user_client.get(f"{project}/files/references.bib")).content == bibliographic_text
 
 
 async def test_mtuci_vkr_builds_an_empty_draft(

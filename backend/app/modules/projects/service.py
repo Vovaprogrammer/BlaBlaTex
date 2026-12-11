@@ -213,6 +213,7 @@ async def write_generated_file(
     *,
     require_text: bool = False,
     enforce_project_limit: bool = False,
+    preserve_source: bool = False,
 ) -> ProjectChange | None:
     """Пишет файл role=generated (meta.tex): создаёт его или заменяет текст.
 
@@ -237,6 +238,8 @@ async def write_generated_file(
     file = await session.scalar(
         select(File).where(File.project_id == project_id, File.path == path)
     )
+    if preserve_source and file is not None and file.role != "generated":
+        raise _path_taken()
     if enforce_project_limit and (file is None or file.kind == "text"):
         await ensure_project_capacity(session, project_id, size - (file.size if file else 0))
     if file is None:
@@ -755,6 +758,20 @@ async def read_text_file(session: AsyncSession, project_id: uuid.UUID, path: str
 async def find_file(session: AsyncSession, project_id: uuid.UUID, path: str) -> File | None:
     """Файл или папка по пути, без содержимого, или None."""
     return await _find(session, project_id, validate_path(path))
+
+
+async def find_material_files(
+    session: AsyncSession, project_id: uuid.UUID, file_ids: Collection[uuid.UUID]
+) -> list[File]:
+    """Доступные материалы проекта по идентификаторам, без содержимого."""
+    if not file_ids:
+        return []
+    result = await session.scalars(
+        select(File)
+        .where(File.project_id == project_id, File.role == "material", File.id.in_(file_ids))
+        .options(defer(File.content, raiseload=True))
+    )
+    return list(result)
 
 
 async def list_material_files(session: AsyncSession, project_id: uuid.UUID) -> list[File]:
