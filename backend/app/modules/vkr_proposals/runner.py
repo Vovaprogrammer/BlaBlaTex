@@ -7,6 +7,7 @@ from uuid import UUID
 import structlog
 from pydantic import SecretStr
 from sqlalchemy import Update, func, select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import undefer
 
@@ -15,12 +16,11 @@ from app.core.errors import AppError
 from app.core.events import EventPublisher
 from app.core.storage import Storage
 from app.modules.agent.contract import HistoryMessage, RunAgent, RunRequest, RunResult
+from app.modules.auth import service as auth
 from app.modules.builds.compiler import CompilerClient
 from app.modules.llm import service as llm
 from app.modules.projects import service as projects
-from app.modules.projects.service_tools import ServiceProjectTools
 from app.modules.projects.tools import ToolContext
-from app.modules.templates.registry import Registry
 from app.modules.vkr_outline.search import find_section
 from app.modules.vkr_proposals import references, service
 from app.modules.vkr_proposals.models import Proposal
@@ -31,6 +31,9 @@ from app.modules.vkr_proposals.tools import ProposalTools
 logger = structlog.get_logger(__name__)
 
 RUN_TIMEOUT_S = 20 * 60
+STATE_POLL_S = 1.0
+REQUEUE_AFTER = timedelta(minutes=2)
+REQUEUE_BATCH = 32
 INTERRUPTED_MESSAGE = "Прогон предложения прерван. Запустите его ещё раз."
 FAILED_MESSAGE = "Не удалось подготовить предложение. Попробуйте ещё раз."
 
@@ -54,7 +57,6 @@ async def execute(
     sessionmaker: async_sessionmaker[AsyncSession],
     storage: Storage,
     events: EventPublisher,
-    templates: Registry,
     compiler: CompilerClient,
     run_agent: RunAgent,
     settings: Settings,
@@ -88,26 +90,19 @@ async def execute(
     preview: bytes | None = None
     error_message: str | None = None
     cancel = asyncio.Event()
+    disappeared = asyncio.Event()
+    active = asyncio.current_task()
+    assert active is not None
+    watcher = asyncio.create_task(
+        _watch_proposal(sessionmaker, proposal_id, active, disappeared, cancel)
+    )
     try:
         async with asyncio.timeout(RUN_TIMEOUT_S):
             async with sessionmaker() as session:
                 await llm.ensure_quota(session, owner_id, settings)
                 user_key = await llm.usable_key(session, owner_id, settings)
             snapshot = Snapshot.model_validate(claimed.snapshot)
-            tools = ProposalTools(
-                proposal_id,
-                snapshot,
-                ServiceProjectTools(
-                    context,
-                    sessionmaker=sessionmaker,
-                    storage=storage,
-                    events=events,
-                    templates=templates,
-                    compiler=compiler,
-                ),
-                storage,
-                compiler,
-            )
+            tools = ProposalTools(proposal_id, snapshot, storage, compiler)
             request = RunRequest(
                 run_id=proposal_id,
                 context=context,
@@ -136,6 +131,8 @@ async def execute(
                             for hunk in hunks
                             if hunk.path in snapshot.files
                         },
+                        "guide": None,
+                        "profile": None,
                     }
                 )
             else:
@@ -147,6 +144,8 @@ async def execute(
         error_message = INTERRUPTED_MESSAGE
     except asyncio.CancelledError:
         cancel.set()
+        if disappeared.is_set():
+            return
         await asyncio.shield(_interrupt(sessionmaker, events, proposal_id, claimed.project_id))
         raise
     except Exception as error:
@@ -154,8 +153,16 @@ async def execute(
             "vkr_proposal_failed", proposal_id=str(proposal_id), error_type=type(error).__name__
         )
         error_message = FAILED_MESSAGE
+    finally:
+        watcher.cancel()
+        await asyncio.gather(watcher, return_exceptions=True)
 
     async with sessionmaker() as session:
+        # Удаление аккаунта блокирует users до каскадного удаления предложения.
+        # Берём такую же последовательность перед записью usage со ссылкой на users.
+        if outcome is not None and user_key is None:
+            if not await auth.lock_user_reference(session, owner_id):
+                return
         row = await session.scalar(
             select(Proposal)
             .where(Proposal.id == proposal_id, Proposal.status == "running")
@@ -180,6 +187,31 @@ async def execute(
         await references.release_blobs(session, [proposal_id])
         await session.commit()
     await service.publish(events, claimed.project_id, proposal_id, row.status)
+
+
+async def _watch_proposal(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    proposal_id: UUID,
+    active: asyncio.Task[None],
+    disappeared: asyncio.Event,
+    cancel: asyncio.Event,
+) -> None:
+    """Прерывает работу по снимку, если проект удалён или прогон уже закрыт."""
+    while True:
+        await asyncio.sleep(STATE_POLL_S)
+        try:
+            async with sessionmaker() as session:
+                status = await session.scalar(
+                    select(Proposal.status).where(Proposal.id == proposal_id)
+                )
+        except SQLAlchemyError as error:
+            logger.warning("vkr_proposal_state_failed", error_type=type(error).__name__)
+            continue
+        if status != "running":
+            disappeared.set()
+            cancel.set()
+            active.cancel()
+            return
 
 
 async def _instruction(tools: ProposalTools, section_id: str | None, text: str) -> HistoryMessage:
@@ -230,14 +262,22 @@ async def sweep(
                 .returning(Proposal.id, Proposal.project_id)
             )
         ).all()
+        eligible = (
+            select(Proposal.id)
+            .where(
+                Proposal.status == "queued",
+                Proposal.last_enqueued_at < func.now() - REQUEUE_AFTER,
+            )
+            .order_by(Proposal.last_enqueued_at)
+            .limit(REQUEUE_BATCH)
+            .with_for_update(skip_locked=True)
+        )
         lost = (
             await session.scalars(
-                select(Proposal.id)
-                .where(
-                    Proposal.status == "queued",
-                    Proposal.created_at < func.now() - timedelta(seconds=30),
-                )
-                .order_by(Proposal.created_at)
+                update(Proposal)
+                .where(Proposal.id.in_(eligible))
+                .values(last_enqueued_at=func.now())
+                .returning(Proposal.id)
             )
         ).all()
         await references.release_blobs(session, [proposal_id for proposal_id, _ in closed])

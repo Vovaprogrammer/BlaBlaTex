@@ -108,6 +108,7 @@ import uvicorn
 from app.core.config import Settings
 from app.core.events import get_events
 from app.main import create_app
+from app.modules.auth.dependencies import get_principal
 from app.modules.projects.dependencies import get_owned_project
 
 
@@ -122,6 +123,7 @@ class QuietBus:
 
 app = create_app(Settings(app_env="test"))
 app.dependency_overrides[get_owned_project] = lambda: SimpleNamespace(id=UUID(sys.argv[2]))
+app.dependency_overrides[get_principal] = lambda: SimpleNamespace(via="session")
 app.dependency_overrides[get_events] = QuietBus
 
 
