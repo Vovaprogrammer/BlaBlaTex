@@ -3,15 +3,17 @@
 import asyncio
 import hashlib
 import re
+from collections import Counter
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, ErrorCode, request_error
 from app.core.storage import Storage
+from app.modules.checks.report import outline_include_targets
 from app.modules.projects import service as projects
 from app.modules.projects.history import Writer
 from app.modules.projects.models import File, Project
@@ -38,7 +40,7 @@ from app.modules.vkr_imports.schemas import (
     VkrImportText,
 )
 from app.modules.vkr_outline import service as outline_service
-from app.modules.vkr_outline.schemas import OutlineSection
+from app.modules.vkr_outline.schemas import OutlineSection, SourceRange
 from app.modules.vkr_proposals.schemas import VkrProposalHunk
 from app.modules.vkr_proposals.snapshot import apply_hunk
 from app.modules.vkr_sources import service as sources
@@ -98,7 +100,7 @@ class StoredPreview(BaseModel):
     image_names: list[str]
     citations: list[VkrImportCitation]
     whole_revision: str | None = None
-    attached_path: str | None = None
+    attached_paths: set[str] = Field(default_factory=set)
 
 
 async def paste(session: AsyncSession, project: Project, data: VkrImportText) -> VkrImportInfo:
@@ -273,44 +275,124 @@ def _includes(
     return [_edit(main, lines, start, end, replacement), *files]
 
 
-def _change_chapter(
-    file: File,
-    section: OutlineSection,
-    roots: list[OutlineSection],
-    chapter: ImportedChapter,
-    replace: bool,
-) -> StoredEdit:
+def _chapter_body(section: OutlineSection, chapter: ImportedChapter) -> str:
+    text = chapter.content
+    if not text:
+        raise request_error(["body", "source_chapter_id"], "В выбранной главе нет текста.")
+    if section.kind == "chapter":
+        return text.replace(r"\subsection{", r"\section{").replace(
+            r"\subsubsection{", r"\subsection{"
+        )
+    return text
+
+
+def _check_attached(outlines: outline_service.OutlineSources, paths: set[str]) -> None:
+    if paths - outlines.files.keys():
+        raise service.conflict("Исходная глава больше не подключена к работе.")
+    counts: Counter[str] = Counter()
+    for file in outlines.files.values():
+        counts.update(target for target in outline_include_targets(file.content) if target in paths)
+    if any(count > 1 for count in counts.values()):
+        raise service.conflict("Глава использует файл, подключённый в нескольких местах.")
+
+
+def _merged_ranges(
+    file: File, ranges: list[SourceRange], lines: list[str]
+) -> list[tuple[int, int]]:
+    intervals: list[tuple[int, int]] = []
+    for span in sorted(ranges, key=lambda span: span.start_line):
+        start, end = span.start_line - 1, span.end_line
+        if not 0 <= start < end <= len(lines) or file.version != span.version:
+            raise service.conflict("Диапазон главы изменился.")
+        if intervals and start < intervals[-1][1]:
+            previous_start, previous_end = intervals[-1]
+            # Карта включает физическую строку с \input в обе части, между которыми
+            # развёрнут дочерний исходник. Прочие пересечения неоднозначны.
+            if start != previous_end - 1 or not _DIRECT_INCLUDE.match(lines[start]):
+                raise service.conflict("Диапазоны главы пересекаются в исходном файле.")
+            intervals[-1] = (previous_start, max(previous_end, end))
+        else:
+            intervals.append((start, end))
+    return intervals
+
+
+def _append_chapter(file: File, section: OutlineSection, text: str) -> StoredEdit:
     if file.content is None or not section.ranges:
         raise service.conflict("Диапазон главы недоступен.")
     lines = _lines(file.content)
     last = section.ranges[-1]
     end = last.end_line
-    text = chapter.content
-    if not text:
-        raise request_error(["body", "source_chapter_id"], "В выбранной главе нет текста.")
-    if section.kind == "chapter":
-        text = text.replace(r"\subsection{", r"\section{").replace(
-            r"\subsubsection{", r"\subsection{"
-        )
-    start = section.heading.start_line - 1 if replace else end - 1
-    if not 0 <= start < end <= len(lines):
+    if last.version != file.version or not 1 <= end <= len(lines):
         raise service.conflict("Диапазон главы изменился.")
-    overlap = any(
-        item.path == file.path and item.start_line <= end and item.end_line > start
-        for root in roots
-        if root.section_id != section.section_id
-        for item in root.ranges
-    )
-    if overlap:
-        raise service.conflict("Главы пересекаются в исходном файле.")
-    if not replace:
-        anchor = lines[start].rstrip("\n")
-        return _edit(file, lines, start, end, f"{anchor}\n\n{text}\n")
-    if len(section.ranges) != 1 or not _HEADING.match(lines[start]):
-        raise service.conflict(
-            "Замена требует отдельного заголовка и непрерывного диапазона главы."
-        )
-    return _edit(file, lines, start, end, f"{lines[start].rstrip()}\n\n{text}\n")
+    anchor = lines[end - 1].rstrip("\n")
+    return _edit(file, lines, end - 1, end, f"{anchor}\n\n{text}\n")
+
+
+def _replace_chapter_file(
+    file: File,
+    ranges: list[SourceRange],
+    heading: SourceRange,
+    text: str,
+) -> StoredEdit:
+    if file.content is None:
+        raise service.conflict("Диапазон главы недоступен.")
+    lines = _lines(file.content)
+    intervals = _merged_ranges(file, ranges, lines)
+    start, end = intervals[0][0], intervals[-1][1]
+    if file.path == heading.path and (
+        heading.start_line - 1 != start or not _HEADING.match(lines[start])
+    ):
+        raise service.conflict("Заголовок главы должен занимать отдельную строку.")
+    output: list[str] = []
+    previous_end = start
+    for first, last in intervals:
+        output.extend(lines[previous_end:first])
+        for number in range(first, last):
+            line = lines[number]
+            if file.path == heading.path and number == start:
+                output.append(f"{line.rstrip()}\n\n{text}\n")
+            elif _DIRECT_INCLUDE.match(line):
+                output.append(line)
+            elif (r"\input" in line or r"\include" in line) and outline_include_targets(line):
+                raise service.conflict("Подключение раздела должно занимать отдельную строку.")
+        previous_end = last
+    return _edit(file, lines, start, end, "".join(output))
+
+
+async def _change_chapter(
+    session: AsyncSession,
+    project: Project,
+    source_data: outline_service.OutlineSources,
+    section: OutlineSection,
+    roots: list[OutlineSection],
+    chapter: ImportedChapter,
+    replace: bool,
+) -> tuple[list[StoredEdit], set[str]]:
+    text = _chapter_body(section, chapter)
+    ranges: dict[str, list[SourceRange]] = {}
+    selected = section.ranges if replace else [section.ranges[-1]]
+    for span in selected:
+        ranges.setdefault(span.path, []).append(span)
+    paths = set(ranges)
+    await asyncio.to_thread(_check_attached, source_data, paths)
+    for root in roots:
+        if root.section_id == section.section_id:
+            continue
+        if any(
+            span.start_line <= target.end_line and target.start_line <= span.end_line
+            for span in root.ranges
+            for target in ranges.get(span.path, ())
+        ):
+            raise service.conflict("Главы пересекаются в исходном файле.")
+    edits: list[StoredEdit] = []
+    for path, spans in ranges.items():
+        file = await projects.read_file(session, project.id, path)
+        if replace:
+            edit = _replace_chapter_file(file, spans, section.heading, text)
+        else:
+            edit = _append_chapter(file, section, text)
+        edits.append(edit)
+    return edits, paths
 
 
 async def _images(session: AsyncSession, import_id: UUID) -> dict[str, VkrImportImage]:
@@ -371,7 +453,7 @@ async def preview(
         )
         for chapter in chapters
     ]
-    attached_path = None
+    attached_paths: set[str] = set()
     if targeted:
         section = next(
             (section for section in outline.sections if section.section_id == data.section_id), None
@@ -379,9 +461,9 @@ async def preview(
         if section is None or not section.ranges:
             raise request_error(["body", "section_id"], "Выберите главу верхнего уровня ВКР.")
         replace = data.mode == "replace_chapter"
-        attached_path = section.heading.path if replace else section.ranges[-1].path
-        file = await projects.read_file(session, project.id, attached_path)
-        edits = [_change_chapter(file, section, outline.sections, prepared[0], replace)]
+        edits, attached_paths = await _change_chapter(
+            session, project, source_data, section, outline.sections, prepared[0], replace
+        )
     else:
         main = await projects.read_file(session, project.id, project.main_file)
         edits = _includes(main, outline.sections, prepared, directory, whole)
@@ -393,7 +475,7 @@ async def preview(
         image_names=sorted(image_names),
         citations=citations,
         whole_revision=outline.source_revision if whole else None,
-        attached_path=attached_path,
+        attached_paths=attached_paths,
     )
     row.preview_id = uuid4()
     row.preview = stored.model_dump(mode="json")
@@ -435,8 +517,8 @@ async def apply(
     outlines = await outline_service.load_sources(session, project)
     if stored.whole_revision is not None and stored.whole_revision != outlines.revision:
         raise service.conflict("Исходный текст работы изменился. Откройте новый предпросмотр.")
-    if stored.attached_path is not None and stored.attached_path not in outlines.files:
-        raise service.conflict("Исходная глава больше не подключена к работе.")
+    if stored.attached_paths:
+        await asyncio.to_thread(_check_attached, outlines, stored.attached_paths)
     keys = {item.cite_key for item in stored.citations if item.cite_key}
     if keys:
         available = {item.cite_key for item in (await sources.list_sources(session, project)).items}
