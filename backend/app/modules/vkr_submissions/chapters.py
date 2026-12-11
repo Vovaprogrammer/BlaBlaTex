@@ -21,14 +21,16 @@ def _digest(value: object) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()
 
 
+def chapter_identity(file: SnapshotFile, title: str) -> str:
+    return _digest([str(file.file_id), " ".join(title.casefold().split())])
+
+
 def chapter_revisions(
     outline: VkrOutline,
     files: Mapping[str, SnapshotFile],
 ) -> dict[str, ChapterRevision]:
     keys = {
-        section.section_id: _digest(
-            [str(files[section.heading.path].file_id), " ".join(section.title.casefold().split())]
-        )
+        section.section_id: chapter_identity(files[section.heading.path], section.title)
         for section in outline.sections
     }
     counts = Counter(keys.values())

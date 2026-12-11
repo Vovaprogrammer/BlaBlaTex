@@ -45,14 +45,16 @@ def not_found() -> AppError:
     return AppError(ErrorCode.NOT_FOUND, "Отправка ВКР не найдена", 404)
 
 
-async def _check_access(session: AsyncSession, project_id: UUID, user: User) -> None:
+async def check_access(
+    session: AsyncSession, project_id: UUID, user: User, *, lock: bool = False
+) -> None:
     project = await projects.get_project(session, project_id)
     if project is None or project.kind != "vkr":
         raise not_found()
     if project.owner_id == user.id:
         return
     if user.role == "teacher":
-        link = await active_link(session, project_id)
+        link = await active_link(session, project_id, lock=lock)
         if link is not None and link.supervisor_id == user.id:
             return
     raise not_found()
@@ -298,7 +300,7 @@ async def find_submission(session: AsyncSession, project_id: UUID, sid: UUID) ->
 async def get_submission(
     session: AsyncSession, project_id: UUID, sid: UUID, user: User
 ) -> Submission:
-    await _check_access(session, project_id, user)
+    await check_access(session, project_id, user)
     return await find_submission(session, project_id, sid)
 
 
@@ -321,7 +323,7 @@ async def get_pdf(
 async def list_submissions(
     session: AsyncSession, project_id: UUID, user: User, before: UUID | None, limit: int
 ) -> VkrSubmissions:
-    await _check_access(session, project_id, user)
+    await check_access(session, project_id, user)
     statement = select(Submission).where(Submission.project_id == project_id)
     if before is not None:
         anchor = await find_submission(session, project_id, before)

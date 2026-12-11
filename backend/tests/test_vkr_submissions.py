@@ -20,7 +20,7 @@ from app.modules.builds.dependencies import get_enqueue
 from app.modules.builds.models import Build
 from app.modules.builds.service import run_queued_build
 from app.modules.vkr_submissions import service
-from app.modules.vkr_submissions.models import Submission, SubmissionFile, SubmissionPdf
+from app.modules.vkr_submissions.models import Comparison, Submission, SubmissionFile, SubmissionPdf
 from app.modules.vkr_submissions.prepare import Prepared
 from tests.fake_compiler import LOG, PDF, FakeCompiler
 from tests.fake_events import FakeEvents
@@ -107,6 +107,150 @@ async def build(
 def error(response: Response, reason: str) -> None:
     assert response.status_code == 409, response.text
     assert response.json()["error"]["details"]["reason"] == reason
+
+
+async def submit(app: FastAPI, scenario: Scenario, compiler: CompilerClient) -> str:
+    built = await build(app, scenario, compiler)
+    assert built.status == "ok", built.errors
+    response = await scenario.owner.post(scenario.submissions, json=scenario.payload(str(built.id)))
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+async def test_comparison_pair_and_access(live_app: FastAPI, scenario: Scenario) -> None:
+    owner, teacher = scenario.owner, scenario.teacher
+    url = f"{scenario.project}/vkr/comparisons"
+    compiler = FakeCompiler().client()
+    error(await teacher.post(url, json={}), "no_submissions")
+    await scenario.write("\\chapter{First}\nOriginal paragraph.\n")
+    first = await submit(live_app, scenario, compiler)
+    error(await teacher.post(url, json={}), "no_reviewed_submission")
+    assert (await teacher.post(url, json={"from_submission_id": first})).status_code == 422
+
+    reviewed = await teacher.put(
+        f"{scenario.submissions}/{first}/review",
+        json={"link_id": scenario.link, "decision": "needs_revision"},
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    same = (await teacher.post(url, json={})).json()
+    assert same["before"]["submission_id"] == same["after"]["submission_id"] == first
+    assert same["items"] == [] and same["pdf"]["status"] == "not_needed"
+
+    await scenario.write("% shifted\n\\chapter{First}\nEdited paragraph.\n")
+    second = await submit(live_app, scenario, compiler)
+    pair = {"from_submission_id": first, "to_submission_id": second}
+    responses = await asyncio.gather(owner.post(url, json=pair), teacher.post(url, json={}))
+    assert all(result.status_code == 200 for result in responses)
+    assert responses[0].json() == responses[1].json()
+    comparison = responses[0].json()
+    assert comparison["before"]["submission_id"] == first
+    assert comparison["after"]["submission_id"] == second
+    (chapter,) = comparison["items"]
+    assert chapter["changes"] == ["edited"]
+    (hunk,) = chapter["hunks"]
+    assert hunk["kind"] == "replace"
+    assert hunk["before"][0] | {"version": None} == {
+        "path": "chapters/intro.tex",
+        "start_line": 2,
+        "end_line": 2,
+        "version": None,
+        "text": "Original paragraph.",
+    }
+    assert hunk["after"][0]["start_line"] == hunk["after"][0]["end_line"] == 3
+    assert hunk["after"][0]["text"] == "Edited paragraph."
+    assert chapter["before"]["section_id"] != chapter["after"]["section_id"]
+
+    await scenario.write("\\chapter{First}\nA third submission.\n")
+    third = await submit(live_app, scenario, compiler)
+    assert (await teacher.post(url, json={})).json()["after"]["submission_id"] == third
+    reversed_pair = await teacher.post(
+        url, json={"from_submission_id": second, "to_submission_id": first}
+    )
+    assert reversed_pair.status_code == 200, reversed_pair.text
+    assert reversed_pair.json()["id"] != comparison["id"]
+    (reverse_hunk,) = reversed_pair.json()["items"][0]["hunks"]
+    assert reverse_hunk["before"] == hunk["after"] and reverse_hunk["after"] == hunk["before"]
+    invalid_pair = await teacher.post(url, json={**pair, "to_submission_id": str(uuid4())})
+    assert invalid_pair.status_code == 404
+
+    await scenario.write("\\chapter{First}\nDraft outside the comparison.\n")
+    saved_url = f"{url}/{comparison['id']}"
+    saved = await teacher.get(saved_url)
+    assert saved.json() == comparison
+    assert saved.headers["Cache-Control"] == "private, no-store"
+    assert (await teacher.post(url, json=pair)).json() == comparison
+    assert (
+        await owner.delete(f"{scenario.project}/vkr/supervisor/{scenario.link}")
+    ).status_code == 204
+    assert (await teacher.get(saved_url)).status_code == 404
+    assert (await teacher.post(url, json=pair)).status_code == 404
+    assert (await owner.get(saved_url)).json() == comparison
+    async with signed_up_client(live_app, "comparison-replacement") as replacement:
+        code = await make_teacher(live_app, replacement, "Сидоров Сидор Сидорович")
+        await bind(owner, scenario.project, code)
+        assert (await replacement.get(saved_url)).json() == comparison
+        removed = await replacement.request(
+            "DELETE", "/api/v1/account", json={"password": PASSWORD}
+        )
+        assert removed.status_code == 204, removed.text
+        assert (await replacement.get(saved_url)).status_code == 401
+    assert (await owner.delete(scenario.project)).status_code == 204
+    async with live_app.state.db_sessionmaker() as session:
+        assert await session.get(Comparison, UUID(comparison["id"])) is None
+
+
+async def test_comparison_chapter_matching(live_app: FastAPI, scenario: Scenario) -> None:
+    compiler = FakeCompiler().client()
+
+    async def set_order(*chapters: str) -> None:
+        inputs = "".join(f"\\input{{chapters/{name}}}\n" for name in chapters)
+        await scenario.write(_MAIN.replace(r"\input{chapters/intro}", inputs), "thesis.tex")
+
+    await scenario.write("\\chapter{One}\nKeep this.\n")
+    await scenario.write("\\chapter{Rename me}\nBefore.\n", "chapters/rename.tex")
+    await scenario.write("\\chapter{Remove me}\nDeleted.\n", "chapters/remove.tex")
+    await scenario.write(
+        "\\chapter{Duplicate}\nFirst duplicate.\n\\chapter{Duplicate}\nSecond duplicate.\n",
+        "chapters/duplicates.tex",
+    )
+    await set_order("intro", "rename", "remove", "duplicates")
+    first = await submit(live_app, scenario, compiler)
+    moved = await scenario.owner.post(
+        f"{scenario.project}/move",
+        json={"from": "chapters/intro.tex", "to": "chapters/moved.tex"},
+    )
+    assert moved.is_success, moved.text
+    await scenario.write("\\chapter{Renamed}\nAfter.\n", "chapters/rename.tex")
+    await scenario.write("\\chapter{Addition}\nAdded.\n", "chapters/addition.tex")
+    await set_order("addition", "rename", "moved", "duplicates")
+    second = await submit(live_app, scenario, compiler)
+    url = f"{scenario.project}/vkr/comparisons"
+    forward = await scenario.teacher.post(
+        url, json={"from_submission_id": first, "to_submission_id": second}
+    )
+    assert forward.status_code == 200, forward.text
+    items = forward.json()["items"]
+    added, renamed, moved, *unmatched = items
+    assert added["before"] is None and added["changes"] == ["added"]
+    assert renamed["before"]["title"] == "Rename me" and renamed["after"]["title"] == "Renamed"
+    assert renamed["changes"] == ["edited", "renamed", "reordered"]
+    assert moved["changes"] == ["reordered", "path_changed"] and not moved["hunks"]
+    assert sum(item["ambiguous_match"] for item in unmatched) == 4
+    deleted = next(item for item in unmatched if not item["ambiguous_match"])
+    assert deleted["before"]["title"] == "Remove me" and deleted["changes"] == ["removed"]
+    assert deleted["after"] is None
+
+    backward = await scenario.teacher.post(
+        url, json={"from_submission_id": second, "to_submission_id": first}
+    )
+    assert backward.status_code == 200, backward.text
+    reverse_items = backward.json()["items"]
+    assert next(
+        item for item in reverse_items if item["after"] and item["after"]["title"] == "Remove me"
+    )["changes"] == ["added"]
+    assert next(
+        item for item in reverse_items if item["before"] and item["before"]["title"] == "Addition"
+    )["changes"] == ["removed"]
 
 
 async def test_frozen_submission_and_artifacts_survive_draft_changes_and_unlink(

@@ -97,3 +97,17 @@ class WorkReview(Base):
     accepted_submission_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("vkr_submissions.id", ondelete="SET NULL")
     )
+
+
+class Comparison(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+    __tablename__ = "vkr_comparisons"
+    __table_args__ = (UniqueConstraint("project_id", "from_submission_id", "to_submission_id"),)
+
+    project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    from_submission_id: Mapped[UUID] = mapped_column(
+        ForeignKey("vkr_submissions.id", ondelete="CASCADE"), index=True
+    )
+    to_submission_id: Mapped[UUID] = mapped_column(
+        ForeignKey("vkr_submissions.id", ondelete="CASCADE"), index=True
+    )
+    result: Mapped[dict[str, JsonValue]] = mapped_column(JSONB)

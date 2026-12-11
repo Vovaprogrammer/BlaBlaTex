@@ -7,18 +7,16 @@ from uuid import UUID
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.projects.paths import DEFENSE_PATHS
 from app.modules.vkr_outline.schemas import VkrOutline
-from app.modules.vkr_proposals.snapshot import SnapshotFile
 from app.modules.vkr_submissions.chapters import ChapterRevision, chapter_revisions
 from app.modules.vkr_submissions.models import (
     ChapterReview,
     Submission,
-    SubmissionFile,
     SubmissionReview,
     WorkReview,
 )
 from app.modules.vkr_submissions.schemas import VkrChapterReview, VkrReviewSummary, WorkStatus
+from app.modules.vkr_submissions.snapshot_files import thesis_files
 
 
 async def note_submission(session: AsyncSession, submission: Submission) -> None:
@@ -71,13 +69,7 @@ async def revisions(
             for section_id, data in submission.chapter_revisions.items()
         }
     # Отправки до миграции результатов проверки. Исходники читаем из самой отправки.
-    rows = await session.execute(
-        select(SubmissionFile.path, SubmissionFile.data).where(
-            SubmissionFile.submission_id == submission.id,
-            SubmissionFile.path.not_in(DEFENSE_PATHS),
-        )
-    )
-    files = {path: SnapshotFile.model_validate(data) for path, data in rows}
+    files = await thesis_files(session, submission.id)
     return await asyncio.to_thread(chapter_revisions, outline, files)
 
 
