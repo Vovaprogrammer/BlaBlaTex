@@ -28,19 +28,19 @@ export const vkrKey = (id: string) => ['projects', id, 'vkr'] as const;
 export const vkrScansKey = (id: string) => [...vkrKey(id), 'scans'] as const;
 export const vkrOutlineKey = (id: string) => [...vkrKey(id), 'outline'] as const;
 
+export async function fetchVkrOutline(pid: string, signal?: AbortSignal) {
+  const { data } = await api.GET('/api/v1/projects/{pid}/vkr/outline', {
+    params: { path: { pid } },
+    signal,
+  });
+  if (!data) throw new ApiError(0, 'invalid_response', 'Не удалось прочитать оглавление.');
+  return data;
+}
+
 export function useVkrOutline(pid: string, enabled: boolean) {
   return useQuery({
     queryKey: vkrOutlineKey(pid),
-    queryFn: enabled
-      ? async ({ signal }) => {
-          const { data } = await api.GET('/api/v1/projects/{pid}/vkr/outline', {
-            params: { path: { pid } },
-            signal,
-          });
-          if (!data) throw new ApiError(0, 'invalid_response', 'Не удалось прочитать оглавление.');
-          return data;
-        }
-      : skipToken,
+    queryFn: enabled ? ({ signal }) => fetchVkrOutline(pid, signal) : skipToken,
   });
 }
 

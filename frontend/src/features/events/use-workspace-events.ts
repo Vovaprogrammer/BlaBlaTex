@@ -12,6 +12,7 @@ import { workspaceKeys } from '@/features/workspace/workspace-queries';
 import type { FileChange } from '@/features/workspace/file-actions';
 import { vkrOutlineKey } from '@/features/vkr/vkr-queries';
 import { sourcesKey } from '@/features/vkr/sources/source-queries';
+import { proposalKeys } from '@/features/vkr/proposals/proposal-queries';
 import { usageKey } from '@/features/settings/usage-query';
 import { useProjectEvents } from './use-project-events';
 
@@ -61,6 +62,7 @@ export function useWorkspaceEvents(
       void invalidate(buildKeys.project(id));
       void invalidate(vkrOutlineKey(id), true);
       void invalidate(sourcesKey(id), true);
+      void invalidate(proposalKeys.list(id));
       void invalidate(usageKey, true);
       for (const [, build] of client.getQueriesData<components['schemas']['BuildOut'] | null>({
         queryKey: buildKeys.project(id),
@@ -122,6 +124,10 @@ export function useWorkspaceEvents(
           break;
         case 'plan.updated':
           void invalidate(planKey(id), true);
+          break;
+        case 'vkr.proposal.updated':
+          void invalidate(proposalKeys.list(id), true);
+          void invalidate(proposalKeys.detail(id, event.data.proposal_id), true);
           break;
         case 'material.ready':
           void invalidate(planKey(id), true);

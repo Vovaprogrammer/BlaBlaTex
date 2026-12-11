@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { FolderOpen, ListTree, LockKeyhole, MessageSquare } from 'lucide-react';
+import { FolderOpen, ListTree, LockKeyhole, MessageSquare, Sparkles } from 'lucide-react';
 import type { components } from '@/api/schema';
 import { AppHeader } from '@/components/app-header';
 import { Button } from '@/components/ui/button';
@@ -39,6 +39,14 @@ import { VkrOutline } from '@/features/vkr/vkr-outline';
 import { SourceLibrary } from '@/features/vkr/sources/source-library';
 import { VkrDocuments } from '@/features/vkr/vkr-documents';
 import { VkrDefense } from '@/features/vkr/vkr-defense';
+import { ProposalPanel } from '@/features/vkr/proposals/proposal-panel';
+import {
+  currentProposalSection,
+  proposalSections,
+  useProposals,
+  type ProposalRequest,
+  type ProposalSection,
+} from '@/features/vkr/proposals/proposal-queries';
 import {
   defensePaths,
   useVkrOutline,
@@ -95,6 +103,21 @@ function WorkspaceProject({ id }: { id: string }) {
   const build = useBuild(id, document);
   const highlights = useSynctexView(build.shownPdf?.id, tabs.cursor);
   const outline = useVkrOutline(id, isVkr);
+  const [proposalOpen, setProposalOpen] = useState(false);
+  const [selectedProposal, setSelectedProposal] = useState<string>();
+  const [proposalSection, setProposalSection] = useState<ProposalSection>();
+  const [proposalRequests, setProposalRequests] = useState<Record<string, ProposalRequest>>({});
+  const proposalList = useProposals(id, isVkr);
+  const proposals = proposalList.data?.pages.flatMap((page) => page.items) ?? [];
+  const sections = proposalSections(outline.data?.sections ?? []);
+  const recentBySection = new Map<string, string>();
+  for (const proposal of proposals) {
+    const saved = proposalRequests[proposal.id]?.section;
+    const sectionId = saved
+      ? currentProposalSection(sections, saved)?.section_id
+      : proposal.section_id;
+    if (sectionId && !recentBySection.has(sectionId)) recentBySection.set(sectionId, proposal.id);
+  }
   const [heading, setHeading] = useState<VkrHeading>();
   const activeHeading = heading?.revision === outline.data?.source_revision ? heading : undefined;
   const page = useVkrPage(
@@ -122,6 +145,7 @@ function WorkspaceProject({ id }: { id: string }) {
   );
   const [params, setParams] = useSearchParams();
   const showChat = useCallback(() => {
+    setProposalOpen(false);
     setShowPlan(false);
     setSection('chat');
   }, []);
@@ -138,6 +162,11 @@ function WorkspaceProject({ id }: { id: string }) {
     setDocument(value);
     dispatch({ kind: 'select', path: null });
     setSection('document');
+  }
+  function showProposals(proposalId?: string) {
+    if (proposalId) setSelectedProposal(proposalId);
+    setProposalOpen(true);
+    setSection('chat');
   }
   useEffect(() => {
     const path = params.get('file');
@@ -225,7 +254,7 @@ function WorkspaceProject({ id }: { id: string }) {
           <WorkspaceLayout
             section={mobileSection ?? (isVkr ? 'files' : 'chat')}
             onSectionChange={setSection}
-            companion={isVkr && tabs.active !== null ? pdf : undefined}
+            companion={isVkr && tabs.active !== null && !proposalOpen ? pdf : undefined}
             files={
               <section
                 aria-label="Файлы и чаты проекта"
@@ -247,6 +276,17 @@ function WorkspaceProject({ id }: { id: string }) {
                       <span className="min-w-0 truncate">{label}</span>
                     </button>
                   ))}
+                  {isVkr && (
+                    <Button
+                      className="col-span-2"
+                      size="sm"
+                      variant={proposalOpen ? 'secondary' : 'ghost'}
+                      aria-pressed={proposalOpen}
+                      onClick={() => showProposals()}
+                    >
+                      <Sparkles aria-hidden="true" /> Предложения ИИ
+                    </Button>
+                  )}
                 </div>
                 <h2
                   className="truncate border-b px-4 pb-4 font-semibold"
@@ -258,8 +298,11 @@ function WorkspaceProject({ id }: { id: string }) {
                   <VkrOutline
                     query={outline}
                     selected={activeHeading?.sectionId}
+                    proposals={recentBySection}
+                    onProposal={showProposals}
                     onSelect={(section, revision) => {
                       openFileAtLine(section.heading.path, section.heading.start_line);
+                      setProposalSection(section);
                       setHeading({ sectionId: section.section_id, revision });
                       if (document !== 'main' && document !== 'electronic') setDocument('main');
                     }}
@@ -290,6 +333,35 @@ function WorkspaceProject({ id }: { id: string }) {
             }
             chat={
               <div className="flex h-full min-h-0 flex-col">
+                {isVkr && proposalOpen && (
+                  <>
+                    <div className="shrink-0 border-b p-2">
+                      <Button size="sm" variant="ghost" onClick={showChat}>
+                        Вернуться в чат
+                      </Button>
+                    </div>
+                    <div className="min-h-0 flex-1">
+                      <ProposalPanel
+                        id={id}
+                        list={proposalList}
+                        items={proposals}
+                        sections={sections}
+                        activeSection={proposalSection}
+                        selected={selectedProposal}
+                        locked={Boolean(lockedRun)}
+                        onSelect={setSelectedProposal}
+                        savedRequests={proposalRequests}
+                        onCreated={(proposalId, request) => {
+                          setSelectedProposal(proposalId);
+                          setProposalRequests((previous) => ({
+                            ...previous,
+                            [proposalId]: request,
+                          }));
+                        }}
+                      />
+                    </div>
+                  </>
+                )}
                 {!isPresentation && !isVkr && (
                   <div
                     role="group"
@@ -314,7 +386,7 @@ function WorkspaceProject({ id }: { id: string }) {
                     </Button>
                   </div>
                 )}
-                <div hidden={showPlan} className="min-h-0 flex-1">
+                <div hidden={showPlan || proposalOpen} className="min-h-0 flex-1">
                   <ProjectChat
                     project={id}
                     templateSlug={project.data?.template_slug ?? ''}
