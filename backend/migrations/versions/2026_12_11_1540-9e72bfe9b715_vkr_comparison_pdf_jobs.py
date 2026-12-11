@@ -30,7 +30,7 @@ def upgrade() -> None:
             "updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
         ),
         sa.ForeignKeyConstraint(["comparison_id"], ["vkr_comparisons.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("comparison_id", "render_version"),
+        sa.PrimaryKeyConstraint("comparison_id"),
         sa.UniqueConstraint("attempt_id"),
         sa.CheckConstraint(
             "status IN ('queued', 'running', 'ready', 'error', 'timeout')",

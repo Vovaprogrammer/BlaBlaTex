@@ -128,6 +128,7 @@ class CompilerClient:
     def __init__(self, http: httpx.AsyncClient) -> None:
         self.http = http
         self._compile_slots = asyncio.Semaphore(MAX_PARALLEL_COMPILES)
+        self.diff_preparation = asyncio.Semaphore(MAX_PARALLEL_COMPILES)
 
     async def version(self) -> str:
         """Версия сборочного окружения из GET /health — часть ключа кэша сборок."""

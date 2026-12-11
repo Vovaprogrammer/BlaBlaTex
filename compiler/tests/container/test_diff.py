@@ -46,6 +46,11 @@ def test_diff_mtuci_thesis_with_figures_and_bibliography(compiler: Compiler) -> 
         if path.suffix in {".tex", ".sty", ".bib"}
     }
     old["meta.tex"] = old.pop("meta.sample.tex")
+    old["main.tex"] = (
+        (template / "main.tex")
+        .read_text(encoding="utf-8")
+        .replace(r"\input{meta}", "\\graphicspath{{figures/}}\n\\input{meta}")
+    )
     old["mtuci-report.cls"] = (templates / "_shared" / "mtuci-report.cls").read_bytes()
     graphic = (templates / "_shared" / "mtuci-brand" / "mtuci-pattern-light.pdf").read_bytes()
     old["figures/common.pdf"] = graphic
@@ -53,15 +58,15 @@ def test_diff_mtuci_thesis_with_figures_and_bibliography(compiler: Compiler) -> 
     old["sections/analysis.tex"] = (
         "\\section{Анализ предметной области}\n"
         "\\input{sections/part}\n"
-        "\\includegraphics[width=1cm]{figures/common}\n"
-        "\\includegraphics[width=1cm]{figures/removed}\n"
+        "\\includegraphics[width=1cm]{common}\n"
+        "\\includegraphics[width=1cm]{removed}\n"
     )
     old["sections/part.tex"] = r"Исходное описание. Источник \cite{source}."
     old["references.bib"] = "@book{source, title={Old reference}, author={D. Example}, year={2020}}"
     new = {
         **old,
         "sections/analysis.tex": str(old["sections/analysis.tex"]).replace(
-            "\\includegraphics[width=1cm]{figures/removed}\n", ""
+            "\\includegraphics[width=1cm]{removed}\n", ""
         ),
         "sections/part.tex": r"Уточнённое описание. Источник \cite{source}.",
         "references.bib": "@book{source, title={New reference}, author={D. Example}, year={2026}}",
@@ -90,3 +95,14 @@ def test_diff_distinguishes_invalid_request_and_failed_preparation(compiler: Com
     result, files = _result(_diff(compiler, valid, undefined))
     assert result["status"] == "error" and result["stage"] == "xelatex"
     assert "output.pdf" not in files
+
+
+def test_diff_respects_includeonly_in_each_snapshot(compiler: Compiler) -> None:
+    main = SIMPLE_DOC.replace(
+        r"\begin{document}", "\\includeonly{included}\n\\begin{document}"
+    ).replace("Hello", "\\include{included}\n\\include{excluded}")
+    old = {"main.tex": main, "included.tex": "Before."}
+    new = {"main.tex": main, "included.tex": "After."}
+    result, files = _result(_diff(compiler, old, new))
+    assert result["status"] == "ok", files["output.log"].decode(errors="replace")[-3000:]
+    assert files["output.pdf"].startswith(b"%PDF-")

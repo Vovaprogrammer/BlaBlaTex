@@ -97,7 +97,7 @@ async def compare(
     )
     cached = await _lookup(session, project_id, old_id, new_id)
     if cached is not None:
-        # При смене версии обработки новой попытке нужна отдельная строка.
+        # Готовый PDF остаётся артефактом пары после обновления компилятора.
         if await pdf_state.get(session, cached.id) is not None or old_id == new_id:
             return cached, None
         await projects.lock_snapshot_revision(session, project_id)

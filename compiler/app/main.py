@@ -21,11 +21,12 @@ from app.archive import (
     MB,
     ArchiveError,
     ArchiveTooLargeError,
+    DeadlineExceeded,
     extract_project,
     is_safe_relative_path,
     pack_result,
 )
-from app.diff import build_diff
+from app.diff import build_diff, pack_diff
 from app.errors import RequestFieldError, payload_too_large, register_error_handlers
 from app.logging import configure_logging
 from app.runner import (
@@ -178,9 +179,14 @@ async def compile_diff(
                 main,
                 archive_field=f"{side}_archive",
                 main_field=f"{side}_main",
+                deadline=started + timeout_s,
             )
             await archive.close()
         body = await build_diff(job, before, after, (from_main, to_main), timeout_s, started)
+    except DeadlineExceeded:
+        body = await asyncio.to_thread(
+            pack_diff, RunResult("timeout", None, 0), "latexdiff", started, job / "latexdiff.log"
+        )
     finally:
         await asyncio.to_thread(shutil.rmtree, job, True)
     return Response(body, media_type="application/gzip")
@@ -250,9 +256,10 @@ def _unpack(
     *,
     archive_field: str = "archive",
     main_field: str = "main",
+    deadline: float | None = None,
 ) -> None:
     try:
-        extract_project(archive, src)
+        extract_project(archive, src, deadline=deadline)
     except ArchiveError as error:
         raise RequestFieldError(archive_field, "invalid_archive", str(error)) from error
     # Иначе старые out/main.pdf и out/main.fdb_latexmk из архива выдавались бы за новую сборку.
