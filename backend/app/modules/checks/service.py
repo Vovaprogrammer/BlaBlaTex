@@ -40,7 +40,7 @@ from app.modules.materials import service as materials_service
 from app.modules.profiles import service as profiles_service
 from app.modules.projects import history as projects_history
 from app.modules.projects import service as projects_service
-from app.modules.projects.models import File
+from app.modules.projects.models import File, Project
 from app.modules.projects.schemas import Engine
 from app.modules.templates import service as templates_service
 from app.modules.templates.registry import Registry
@@ -61,7 +61,7 @@ type Guard = Callable[[Awaitable[Build | None]], Awaitable[Build | None]]
 
 
 @dataclass(frozen=True)
-class _Project:
+class ProjectCheckInput:
     """Снимок проекта и то, что нужно для сборки текущих файлов."""
 
     snapshot: Snapshot
@@ -135,36 +135,45 @@ async def run_checks(
 
 async def _snapshot(
     sessionmaker: async_sessionmaker[AsyncSession], templates: Registry, project_id: uuid.UUID
-) -> _Project:
+) -> ProjectCheckInput:
     """Файлы, материалы, профиль и поля проекта — одной транзакцией: проект на один момент."""
     async with sessionmaker() as session:
         project = await projects_service.get_project(session, project_id)
         if project is None:
             raise AppError(ErrorCode.NOT_FOUND, projects_service.PROJECT_NOT_FOUND_MESSAGE, 404)
-        template = templates.get(project.template_slug)
-        if template is None:
-            raise AppError(ErrorCode.NOT_FOUND, templates_service.TEMPLATE_GONE_MESSAGE, 404)
         rows = await projects_service.list_snapshot_files(session, project_id)
-        contents = {file.path: file.content for file, _ in rows if file.content is not None}
-        listed_code: dict[Listed, str] = {}
-        # Вид файла кода из истории нужен только file-missing.
-        if "file-missing" in template.manifest.checks:
-            listed_code = await _listed_code(
-                session, project.main_file, contents, {file.path: file for file, _ in rows}
-            )
-        materials = [file for file, _ in rows if file.role == "material"]
-        texts = await materials_service.statuses(session, [file.id for file in materials])
-        profile = await profiles_service.get_profile(session, project.owner_id)
-        fields = dict(project.fields)
-        engine, main_file, kind = project.engine, project.main_file, project.kind
-        profile_values = [
-            profile.last_name,
-            profile.first_name,
-            profile.middle_name,
-            profile.group_name,
-            profile.faculty,
-            profile.department,
-        ]
+        return await snapshot_for_files(session, templates, project, rows)
+
+
+async def snapshot_for_files(
+    session: AsyncSession,
+    templates: Registry,
+    project: Project,
+    rows: list[tuple[File, bool]],
+) -> ProjectCheckInput:
+    """Дополняет уже прочитанные файлы данными для правил текущего шаблона."""
+    template = templates.get(project.template_slug)
+    if template is None:
+        raise AppError(ErrorCode.NOT_FOUND, templates_service.TEMPLATE_GONE_MESSAGE, 404)
+    contents = {file.path: file.content for file, _ in rows if file.content is not None}
+    listed_code: dict[Listed, str] = {}
+    if "file-missing" in template.manifest.checks:
+        listed_code = await _listed_code(
+            session, project.main_file, contents, {file.path: file for file, _ in rows}
+        )
+    materials = [file for file, _ in rows if file.role == "material"]
+    texts = await materials_service.statuses(session, [file.id for file in materials])
+    profile = await profiles_service.get_profile(session, project.owner_id)
+    fields = dict(project.fields)
+    engine, main_file, kind = project.engine, project.main_file, project.kind
+    profile_values = [
+        profile.last_name,
+        profile.first_name,
+        profile.middle_name,
+        profile.group_name,
+        profile.faculty,
+        profile.department,
+    ]
     manifest = template.manifest
     sources = []
     for file in materials:
@@ -194,7 +203,7 @@ async def _snapshot(
         engine=engine,
         listed_code=listed_code,
     )
-    return _Project(
+    return ProjectCheckInput(
         snapshot=snapshot,
         checks=list(manifest.checks),
         build_files=vkr_builds.build_files(
@@ -311,7 +320,7 @@ class _BuildWaiter:
         self._guard = guard
 
     async def current_build(
-        self, compiler: CompilerClient | None, project: _Project
+        self, compiler: CompilerClient | None, project: ProjectCheckInput
     ) -> tuple[Build, bool]:
         """Сборка и признак «законченная сборка текущих файлов»: только тогда по её итогу
         и логу проверяется PDF.
@@ -370,7 +379,7 @@ class _BuildWaiter:
         return await (self._guard(waiting) if self._guard is not None else waiting)
 
 
-async def _files_key(compiler: CompilerClient | None, project: _Project) -> str | None:
+async def _files_key(compiler: CompilerClient | None, project: ProjectCheckInput) -> str | None:
     """Ключ кэша текущих файлов, как его посчитает воркер (раздел 6), или None.
 
     Версию компилятора спрашиваем у него самого, как воркер; не ответил — ключа нет.

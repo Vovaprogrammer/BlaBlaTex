@@ -61,6 +61,7 @@ class Build(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     inputs_hash: Mapped[str | None] = mapped_column(String(SHA256_LENGTH))
     # Отпечаток редактируемых исходников карты на момент подготовки входов ВКР.
     vkr_source_revision: Mapped[str | None] = mapped_column(String(SHA256_LENGTH))
+    vkr_inputs_digest: Mapped[str | None] = mapped_column(String(SHA256_LENGTH))
     pdf_sha256: Mapped[str | None] = mapped_column(String(SHA256_LENGTH))
     log_sha256: Mapped[str | None] = mapped_column(String(SHA256_LENGTH))
     synctex_sha256: Mapped[str | None] = mapped_column(String(SHA256_LENGTH))

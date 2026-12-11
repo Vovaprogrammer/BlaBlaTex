@@ -709,6 +709,18 @@ async def list_snapshot_files(
     return [(file, file.kind != "folder" and bool(in_build)) for file, in_build in result]
 
 
+async def snapshot_file_versions(
+    session: AsyncSession, project_id: uuid.UUID
+) -> list[tuple[str, uuid.UUID, int]]:
+    """Состав и редакции снимка без чтения содержимого. Видит также переносы и удаления."""
+    rows = await session.execute(
+        select(File.path, File.id, File.version)
+        .where(File.project_id == project_id, File.kind != "folder")
+        .order_by(File.path)
+    )
+    return [(path, file_id, version) for path, file_id, version in rows]
+
+
 async def lock_snapshot_revision(session: AsyncSession, project_id: uuid.UUID) -> int:
     """Фиксирует редакцию под тем же замком строки, который используют правки файлов."""
     project = await session.scalar(

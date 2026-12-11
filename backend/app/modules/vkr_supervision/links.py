@@ -28,8 +28,16 @@ def _require_thesis(project: Project) -> None:
         raise AppError(ErrorCode.VALIDATION_ERROR, "Руководитель доступен только для ВКР", 422)
 
 
-async def _project_link(session: AsyncSession, project_id: UUID) -> Link | None:
-    return await session.scalar(select(Link).where(Link.project_id == project_id))
+async def active_link(
+    session: AsyncSession, project_id: UUID, *, lock: bool = False
+) -> Link | None:
+    """Действующая связь. Для записи защищает её от каскадного удаления аккаунта."""
+    statement = (
+        select(Link).where(Link.project_id == project_id).execution_options(populate_existing=True)
+    )
+    if lock:
+        statement = statement.with_for_update(read=True)
+    return await session.scalar(statement)
 
 
 def _link_not_found() -> AppError:
@@ -54,7 +62,7 @@ async def preview(session: AsyncSession, project: Project, code: str) -> Supervi
         raise AppError(ErrorCode.NOT_FOUND, "Руководитель по этому коду не найден", 404)
 
     now = datetime.now(UTC)
-    current = await _project_link(session, project.id)
+    current = await active_link(session, project.id)
     same_pair = (Preview.project_id == project.id, Preview.supervisor_id == supervisor.user_id)
     unused = Preview.confirmed_link_id.is_(None)
     eligible = unused if current is None else or_(unused, Preview.confirmed_link_id == current.id)
@@ -109,7 +117,7 @@ async def confirm(session: AsyncSession, project: Project, preview_id: UUID) -> 
     )
     if supervisor is None:
         raise _preview_conflict()
-    current = await _project_link(session, project.id)
+    current = await active_link(session, project.id)
     if saved.confirmed_link_id is not None:
         if current is None or current.id != saved.confirmed_link_id:
             raise _preview_conflict()
