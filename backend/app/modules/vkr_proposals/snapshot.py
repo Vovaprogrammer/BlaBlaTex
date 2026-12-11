@@ -1,9 +1,10 @@
 """Текст и входы сборки, зафиксированные до начала чернового прогона."""
 
+from collections.abc import Iterable
 from difflib import SequenceMatcher
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.core.errors import AppError, ErrorCode
 from app.modules.profiles.schemas import ProfileOut
@@ -53,7 +54,8 @@ class SnapshotFile(BaseModel):
 class Snapshot(BaseModel):
     main: str
     engine: Engine
-    files: dict[str, SnapshotFile]
+    total_bytes: int
+    files: dict[str, SnapshotFile] = Field(default_factory=dict)
     profile: ProfileOut | None = None
     guide: TemplateGuide | None = None
 
@@ -99,30 +101,57 @@ def apply_hunk(hunk: VkrProposalHunk, base: str | None, current: str | None) -> 
     end = start + len(_lines(hunk.before))
     if "".join(original[start:end]) != hunk.before:
         raise _stale()
-    position = start
-    if base != current:
-        position = _aligned_position(original, edited, start, end)
-        # При повторах сравнение с другого конца выявляет неоднозначный перенос.
-        same_width = end - start
-        from_end = _aligned_position(
-            original[::-1], edited[::-1], len(original) - end, len(original) - start
-        )
-        if position != len(edited) - from_end - same_width:
-            raise _stale()
-    return "".join(edited[:position]) + hunk.after + "".join(edited[position + end - start :])
+    position = start if base == current else _aligned_position(original, edited, start, end)
+    finish = position + end - start
+    if (
+        position < 0
+        or finish > len(edited)
+        or "".join(edited[position:finish]) != hunk.before
+        or (finish < len(edited) and hunk.after and not hunk.after.endswith("\n"))
+    ):
+        raise _stale()
+    return "".join(edited[:position]) + hunk.after + "".join(edited[finish:])
 
 
 def _aligned_position(base: list[str], current: list[str], start: int, end: int) -> int:
-    positions: set[int] = set()
-    for tag, a, b, x, _ in SequenceMatcher(None, base, current).get_opcodes():
-        if tag == "insert" and start == end == a:
-            # Студент уже вставил свои строки в ту же позицию.
-            raise _stale()
-        if tag == "equal" and a <= start <= end <= b:
-            positions.add(x + start - a)
-    if len(positions) != 1:
+    if start < end and base[:end] == current[:end]:
+        # От начала файла до фрагмента всё совпало. Правки ниже не сдвинули этот текст.
+        return start
+    # Работает за линейное время под замком проекта. Ближайшие уникальные
+    # строки слева и справа должны согласиться, где остался исходный фрагмент.
+    old_positions = _unique_positions(base)
+    new_positions = _unique_positions(current)
+
+    def anchor(indices: Iterable[int]) -> int | None:
+        for index in indices:
+            line = base[index]
+            other = new_positions.get(line, -1)
+            if old_positions[line] == index and other >= 0:
+                return other - index
+        return None
+
+    left = anchor(range(start - 1, -1, -1))
+    right = anchor(range(end, len(base)))
+    before = left if left is not None else 0
+    after = right if right is not None else len(current) - len(base)
+    if before != after:
         raise _stale()
-    return positions.pop()
+    if (
+        left is None
+        and right is None
+        and base[:end] != current[:end]
+        and base[start:] != current[start:]
+    ):
+        # У повторяющихся строк без ориентиров должен сохраниться контекст от края файла.
+        raise _stale()
+    return start + before
+
+
+def _unique_positions(lines: list[str]) -> dict[str, int]:
+    positions: dict[str, int] = {}
+    for index, line in enumerate(lines):
+        positions[line] = -1 if line in positions else index
+    return positions
 
 
 def _stale() -> AppError:

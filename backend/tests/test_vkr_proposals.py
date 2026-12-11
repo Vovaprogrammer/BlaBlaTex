@@ -8,14 +8,19 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
 from fastapi import FastAPI
-from httpx import AsyncClient
+from httpx import AsyncClient, Request, Response
 from pdfminer.high_level import extract_text
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 from taskiq.exceptions import SendTaskError
 
-from app.core.config import Settings
+from app.core.config import BACKEND_DIR, Settings
 from app.core.db import get_db_sessionmaker
 from app.core.errors import AppError, ErrorCode
 from app.core.events import EventType
@@ -26,9 +31,11 @@ from app.modules.llm.models import Usage
 from app.modules.materials import service as materials
 from app.modules.projects import service as projects
 from app.modules.projects.history import ProjectChange
-from app.modules.vkr_proposals import runner
-from app.modules.vkr_proposals.models import Proposal
+from app.modules.projects.tools import ToolError, ToolErrorCode
+from app.modules.vkr_proposals import runner, snapshot
+from app.modules.vkr_proposals.models import Proposal, ProposalSnapshotFile
 from app.modules.vkr_proposals.router import get_enqueue_proposal
+from app.modules.vkr_proposals.schemas import VkrProposalHunk
 from tests.build_worker import BuildWorker
 from tests.fake_compiler import PDF, FakeCompiler
 from tests.fake_events import FakeEvents
@@ -141,6 +148,13 @@ async def test_proposal_builds_a_snapshot_while_editor_remains_available(
     proposal_id = proposal_queue[0]
     detail_url = f"{url}/{proposal_id}"
     assert (await user_client.get(f"{detail_url}/preview")).status_code == 404
+    metadata = await db_session.scalar(select(Proposal.snapshot).where(Proposal.id == proposal_id))
+    assert metadata is not None and "files" not in metadata
+    material_snapshot = await db_session.get(
+        ProposalSnapshotFile, (proposal_id, "materials/probe.png")
+    )
+    assert material_snapshot is not None
+    assert material_snapshot.data["sha256"] == material.blob_sha256
 
     # Вход исчез из рабочих файлов в том же changeset. Ссылка снимка держит blob.
     assert (await user_client.delete(f"{project_url}/files/materials/probe.png")).status_code == 204
@@ -187,6 +201,10 @@ async def test_proposal_builds_a_snapshot_while_editor_remains_available(
     assert preview.content == PDF
     assert preview.headers["content-type"] == "application/pdf"
     assert not await blobs.referenced(db_session, [material.blob_sha256])
+    retained = await db_session.scalars(
+        select(ProposalSnapshotFile.path).where(ProposalSnapshotFile.proposal_id == proposal_id)
+    )
+    assert list(retained) == [CHAPTER]
     token = await issue_token(user_client)
     bearer = {"Authorization": f"Bearer {token['token']}"}
     assert (await user_client.get(detail_url, headers=bearer)).status_code == 403
@@ -481,6 +499,255 @@ async def test_removing_project_interrupts_proposal_model(
     assert not fake.requests
     assert events.types == [EventType.VKR_PROPOSAL_UPDATED]
     assert (await live_client.get(f"{url}/{proposal_id}")).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("base", "after", "current"),
+    [
+        ("A\nB\nA\n", "Y\n", "A\nX\nA\nB\n"),
+        ("A\nB\n", "Proposed", "A\nB\nStudent\n"),
+    ],
+)
+def test_rebase_rejects_replaced_occurrence_or_removed_newline(
+    base: str, after: str, current: str
+) -> None:
+    hunk = VkrProposalHunk(
+        id=uuid4(),
+        path=CHAPTER,
+        start_line=2,
+        before="B\n",
+        after=after,
+        status="pending",
+        changeset_id=None,
+    )
+    with pytest.raises(AppError) as error:
+        snapshot.apply_hunk(hunk, base, current)
+    assert error.value.code == ErrorCode.PROPOSAL_CONFLICT
+
+
+def test_rebase_preserves_an_independent_append_with_line_boundary() -> None:
+    hunk = VkrProposalHunk(
+        id=uuid4(),
+        path=CHAPTER,
+        start_line=2,
+        before="B\n",
+        after="Proposed\n",
+        status="pending",
+        changeset_id=None,
+    )
+    base = "A\nB\n"
+    current = base + "Student\n"
+    assert snapshot.apply_hunk(hunk, base, current) == "A\nProposed\nStudent\n"
+
+
+def test_rebase_of_repetitive_text_preserves_independent_edit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_quadratic_comparison(*args: object) -> None:
+        pytest.fail("При применении фрагмента нужен линейный поиск.")
+
+    monkeypatch.setattr(snapshot, "SequenceMatcher", no_quadratic_comparison)
+    base = "".join(f"{index:03d}\n" for index in range(200)) * 2000
+    current = "Студент\n" + base[4:]
+    hunk = VkrProposalHunk(
+        id=uuid4(),
+        path=CHAPTER,
+        start_line=2,
+        before="001\n",
+        after="Новая строка\n",
+        status="pending",
+        changeset_id=None,
+    )
+    assert snapshot.apply_hunk(hunk, base, current) == current.replace("001\n", "Новая строка\n", 1)
+
+
+async def test_snapshot_migration_restores_files_and_scan_capacity(
+    user_client: AsyncClient, project_url: str, proposal_queue: list[UUID], db_session: AsyncSession
+) -> None:
+    await write_chapter(user_client, project_url, BASE_TEXT)
+    scan = await user_client.put(
+        f"{project_url}/vkr/scans/title", files={"file": ("title.pdf", PDF)}
+    )
+    assert scan.status_code == 200, scan.text
+    created = await user_client.post(
+        f"{project_url}/vkr/proposals", json={"text": "Исправь фразу."}
+    )
+    assert created.status_code == 202, created.text
+    proposal_id = proposal_queue[0]
+    project_id = UUID(project_url.rsplit("/", 1)[-1])
+    expected_size = await projects.project_size(db_session, project_id)
+
+    config = Config(toml_file=BACKEND_DIR / "pyproject.toml")
+    revision = ScriptDirectory.from_config(config).get_revision("3c971bda6ec8")
+    assert revision is not None
+
+    def round_trip(session: Session) -> None:
+        context = MigrationContext.configure(session.connection())
+        with Operations.context(context):
+            revision.module.downgrade()
+            legacy = session.scalar(select(Proposal.snapshot).where(Proposal.id == proposal_id))
+            assert legacy is not None and "files" in legacy and "total_bytes" not in legacy
+            revision.module.upgrade()
+
+    await db_session.run_sync(round_trip)
+    current = await db_session.scalar(select(Proposal.snapshot).where(Proposal.id == proposal_id))
+    assert current is not None and current["total_bytes"] == expected_size
+    assert "files" not in current
+    file = await db_session.get(ProposalSnapshotFile, (proposal_id, CHAPTER))
+    assert file is not None and file.data["content"] == BASE_TEXT
+
+
+async def test_draft_capacity_counts_signed_scans(
+    user_client: AsyncClient,
+    project_url: str,
+    proposal_queue: list[UUID],
+    execute_proposal: Callable[[UUID, RunAgent, FakeCompiler], Awaitable[None]],
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scan = await user_client.put(
+        f"{project_url}/vkr/scans/title", files={"file": ("title.pdf", PDF)}
+    )
+    assert scan.status_code == 200, scan.text
+    project_id = UUID(project_url.rsplit("/", 1)[-1])
+    limit = await projects.project_size(db_session, project_id)
+    monkeypatch.setattr(projects, "PROJECT_MAX_BYTES", limit)
+    created = await user_client.post(
+        f"{project_url}/vkr/proposals", json={"text": "Исправь фразу."}
+    )
+    assert created.status_code == 202, created.text
+
+    async def model(request: RunRequest) -> RunResult:
+        with pytest.raises(ToolError) as error:
+            await request.tools.write_file("a.tex", "1")
+        assert error.value.code == ToolErrorCode.PAYLOAD_TOO_LARGE
+        await request.tools.delete_file(CHAPTER)
+        await request.tools.write_file("a.tex", "1")
+        return model_result()
+
+    await execute_proposal(proposal_queue[0], model, FakeCompiler())
+    url = f"{project_url}/vkr/proposals/{proposal_queue[0]}"
+    detail = (await user_client.get(url)).json()
+    assert detail["status"] == "done", detail
+    assert [hunk["path"] for hunk in detail["hunks"]] == ["a.tex", CHAPTER]
+
+
+async def test_one_owner_cannot_spend_quota_on_concurrent_proposals(
+    live_app: FastAPI, live_client: AsyncClient, db_settings: Settings, live_project_url: str
+) -> None:
+    other = await live_client.post(
+        PROJECTS,
+        json={
+            "title": "Другая ВКР",
+            "template_slug": "test-vkr",
+            "fields": TEST_TEMPLATES["test-vkr"],
+        },
+    )
+    assert other.status_code == 201, other.text
+    other_url = f"{PROJECTS}/{other.json()['id']}"
+    proposals: list[tuple[str, UUID]] = []
+    for project_url in (live_project_url, other_url):
+        url = f"{project_url}/vkr/proposals"
+        created = await live_client.post(url, json={"text": "Исправь фразу."})
+        assert created.status_code == 202, created.text
+        proposals.append((url, UUID(created.json()["id"])))
+    started, release = asyncio.Event(), asyncio.Event()
+    calls = 0
+
+    async def model(request: RunRequest) -> RunResult:
+        nonlocal calls
+        calls += 1
+        started.set()
+        await release.wait()
+        return model_result()
+
+    settings = db_settings.model_copy(update={"llm_daily_token_limit": 2})
+    compiler = FakeCompiler().client()
+
+    async def run(proposal_id: UUID) -> None:
+        await runner.execute(
+            proposal_id,
+            sessionmaker=live_app.state.db_sessionmaker,
+            storage=live_app.state.storage,
+            events=FakeEvents(),
+            compiler=compiler,
+            run_agent=model,
+            settings=settings,
+        )
+
+    async with compiler.http:
+        jobs = {asyncio.create_task(run(pid)): (url, pid) for url, pid in proposals}
+        try:
+            await asyncio.wait_for(started.wait(), timeout=3)
+            done, _ = await asyncio.wait(jobs, timeout=3, return_when=asyncio.FIRST_COMPLETED)
+            assert len(done) == 1
+            blocked_url, blocked = jobs[next(iter(done))]
+            assert (await live_client.get(f"{blocked_url}/{blocked}")).json()["status"] == "queued"
+            await write_chapter(live_client, live_project_url, EDITOR_TEXT)
+        finally:
+            release.set()
+            await asyncio.wait_for(asyncio.gather(*jobs), timeout=3)
+        await run(blocked)
+    failed = (await live_client.get(f"{blocked_url}/{blocked}")).json()
+    assert failed["status"] == "failed"
+    assert "лимит" in failed["error"].lower()
+    assert calls == 1
+
+
+async def test_usage_survives_project_deletion_during_proposal_preview(
+    live_app: FastAPI,
+    live_client: AsyncClient,
+    db_settings: Settings,
+    live_project_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runner, "STATE_POLL_S", 0.02)
+    me = (await live_client.get("/api/v1/auth/me")).json()
+    owner_id = UUID(me["user"]["id"])
+    url = f"{live_project_url}/vkr/proposals"
+    created = await live_client.post(url, json={"text": "Исправь фразу."})
+    assert created.status_code == 202, created.text
+    proposal_id = UUID(created.json()["id"])
+    compilation_started = asyncio.Event()
+
+    async def model(request: RunRequest) -> RunResult:
+        return model_result()
+
+    async def compiler_reply(request: Request) -> Response:
+        compilation_started.set()
+        await asyncio.Event().wait()
+        return Response(500)
+
+    fake = FakeCompiler(respond=compiler_reply)
+    compiler = fake.client()
+    async with compiler.http:
+        job = asyncio.create_task(
+            runner.execute(
+                proposal_id,
+                sessionmaker=live_app.state.db_sessionmaker,
+                storage=live_app.state.storage,
+                events=FakeEvents(),
+                compiler=compiler,
+                run_agent=model,
+                settings=db_settings,
+            )
+        )
+        try:
+            await asyncio.wait_for(compilation_started.wait(), timeout=3)
+            assert (await live_client.delete(live_project_url)).status_code == 204
+            await asyncio.wait_for(job, timeout=3)
+        finally:
+            if not job.done():
+                job.cancel()
+                await asyncio.gather(job, return_exceptions=True)
+    async with live_app.state.db_sessionmaker() as session:
+        charged = await session.scalar(select(Usage).where(Usage.user_id == owner_id))
+        assert charged is not None and (charged.tokens_in, charged.tokens_out, charged.runs) == (
+            1,
+            1,
+            1,
+        )
+        assert not await session.get(Proposal, proposal_id)
 
 
 @pytest.mark.compiler

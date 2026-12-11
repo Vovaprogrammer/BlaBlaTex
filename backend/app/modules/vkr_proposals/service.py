@@ -22,6 +22,7 @@ from app.modules.projects.history import ProjectChange, Writer
 from app.modules.projects.models import Project
 from app.modules.templates import service as template_service
 from app.modules.templates.registry import Registry
+from app.modules.vkr_proposals import snapshot_store
 from app.modules.vkr_proposals.models import Proposal, ProposalBlob
 from app.modules.vkr_proposals.schemas import (
     VkrProposal,
@@ -79,7 +80,7 @@ async def create(
     snapshot = Snapshot(
         main=project.main_file,
         engine=project.engine,
-        files=files,
+        total_bytes=await projects.project_size(session, project.id),
         profile=ProfileOut.model_validate(profile, from_attributes=True),
         guide=template_service.template_guide(template.manifest, project.fields)
         if template
@@ -91,10 +92,11 @@ async def create(
         request_text=text,
         section_id=data.section_id,
         status="queued",
-        snapshot=snapshot.model_dump(mode="json"),
+        snapshot=snapshot.model_dump(mode="json", exclude={"files"}),
     )
     session.add(row)
     await session.flush()
+    await snapshot_store.save(session, row.id, files)
     hashes = {file.sha256 for file in files.values() if file.sha256 is not None}
     session.add_all(ProposalBlob(proposal_id=row.id, sha256=sha256) for sha256 in hashes)
     await session.commit()
@@ -187,7 +189,7 @@ async def decide_hunk(
     row = await session.scalar(
         select(Proposal)
         .where(Proposal.project_id == project_id, Proposal.id == proposal_id)
-        .options(undefer(Proposal.hunks), undefer(Proposal.snapshot))
+        .options(undefer(Proposal.hunks))
         .with_for_update()
     )
     if row is None:
@@ -208,8 +210,7 @@ async def decide_hunk(
     if data.decision == "reject":
         hunk.status = "rejected"
     else:
-        snapshot = Snapshot.model_validate(row.snapshot)
-        base = snapshot.files.get(hunk.path)
+        base = await snapshot_store.get(session, proposal_id, hunk.path)
         writer = Writer(events, "ai", project.owner_id)
         try:
             async with session.begin_nested():
