@@ -127,7 +127,7 @@ class ComparisonPdfJob(UpdatedAtMixin, Base):
     comparison_id: Mapped[UUID] = mapped_column(
         ForeignKey("vkr_comparisons.id", ondelete="CASCADE"), primary_key=True
     )
-    render_version: Mapped[int] = mapped_column(primary_key=True)
+    render_version: Mapped[int]
     attempt_id: Mapped[UUID] = mapped_column(unique=True)
     status: Mapped[PdfStatus] = mapped_column(String(16))
     started_at: Mapped[datetime | None]

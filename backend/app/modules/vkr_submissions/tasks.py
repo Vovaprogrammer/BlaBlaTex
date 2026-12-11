@@ -30,7 +30,7 @@ from app.modules.vkr_submissions.snapshot_files import thesis_files
 
 _RENDER_DEADLINE_S = 240
 _STALE_AFTER = timedelta(seconds=_RENDER_DEADLINE_S + 30)
-_LOST_AFTER = timedelta(seconds=SWEEP_INTERVAL_S)
+_DELIVERY_LEASE = timedelta(minutes=5)
 EnqueuePdf = Callable[[UUID], Awaitable[None]]
 
 logger = structlog.get_logger(__name__)
@@ -53,11 +53,20 @@ async def _render(
     comparison_id: UUID,
 ) -> tuple[CompileResult, str]:
     async with sessionmaker() as session:
-        saved = await session.get(Comparison, comparison_id)
-        if saved is None:
+        pair = (
+            await session.execute(
+                select(
+                    Comparison.project_id,
+                    Comparison.from_submission_id,
+                    Comparison.to_submission_id,
+                ).where(Comparison.id == comparison_id)
+            )
+        ).one_or_none()
+        if pair is None:
             raise BlobNotFoundError("Отправки удалены")
-        before = await service.find_submission(session, saved.project_id, saved.from_submission_id)
-        after = await service.find_submission(session, saved.project_id, saved.to_submission_id)
+        project_id, from_id, to_id = pair
+        before = await service.find_submission(session, project_id, from_id)
+        after = await service.find_submission(session, project_id, to_id)
         from_main, old_files = await _inputs(session, before)
         to_main, new_files = await _inputs(session, after)
     version = await compiler.version()
@@ -110,15 +119,25 @@ async def run_pdf(
     storage: Storage,
     compiler: CompilerClient,
 ) -> None:
+    # Архивы собираются только для попыток, допущенных к компилятору.
+    async with compiler.diff_preparation:
+        await _run_attempt(attempt_id, sessionmaker, storage, compiler)
+
+
+async def _run_attempt(
+    attempt_id: UUID,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    storage: Storage,
+    compiler: CompilerClient,
+) -> None:
     async with sessionmaker() as session:
         comparison_id = await session.scalar(
             update(ComparisonPdfJob)
             .where(
                 ComparisonPdfJob.attempt_id == attempt_id,
                 ComparisonPdfJob.status == "queued",
-                ComparisonPdfJob.render_version == RENDER_VERSION,
             )
-            .values(status="running", started_at=func.now())
+            .values(status="running", started_at=func.now(), render_version=RENDER_VERSION)
             .returning(ComparisonPdfJob.comparison_id)
         )
         await session.commit()
@@ -184,7 +203,34 @@ async def dispatch_pdf(session: AsyncSession, attempt_id: UUID | None, enqueue: 
             .where(ComparisonPdfJob.attempt_id == attempt_id, ComparisonPdfJob.status == "queued")
             .values(status="error", reason="queue_unavailable")
         )
-        await session.commit()
+    else:
+        await session.execute(
+            update(ComparisonPdfJob)
+            .where(ComparisonPdfJob.attempt_id == attempt_id, ComparisonPdfJob.status == "queued")
+            .values(updated_at=func.now())
+        )
+    await session.commit()
+
+
+async def claim_expired_deliveries(session: AsyncSession) -> list[UUID]:
+    waiting = (
+        select(ComparisonPdfJob.attempt_id)
+        .where(
+            ComparisonPdfJob.status == "queued",
+            ComparisonPdfJob.updated_at < func.now() - _DELIVERY_LEASE,
+        )
+        .order_by(ComparisonPdfJob.updated_at)
+        .limit(100)
+        .with_for_update(skip_locked=True)
+    )
+    return list(
+        await session.scalars(
+            update(ComparisonPdfJob)
+            .where(ComparisonPdfJob.attempt_id.in_(waiting))
+            .values(updated_at=func.now())
+            .returning(ComparisonPdfJob.attempt_id)
+        )
+    )
 
 
 async def watch_pdf_jobs(sessionmaker: async_sessionmaker[AsyncSession]) -> None:
@@ -199,18 +245,7 @@ async def watch_pdf_jobs(sessionmaker: async_sessionmaker[AsyncSession]) -> None
                     )
                     .values(status="timeout", reason="worker_timeout")
                 )
-                attempts = list(
-                    await session.scalars(
-                        select(ComparisonPdfJob.attempt_id)
-                        .where(
-                            ComparisonPdfJob.status == "queued",
-                            ComparisonPdfJob.render_version == RENDER_VERSION,
-                            ComparisonPdfJob.updated_at < func.now() - _LOST_AFTER,
-                        )
-                        .order_by(ComparisonPdfJob.updated_at)
-                        .limit(100)
-                    )
-                )
+                attempts = await claim_expired_deliveries(session)
                 await session.commit()
             for attempt_id in attempts:
                 async with asyncio.timeout(ENQUEUE_TIMEOUT_S):

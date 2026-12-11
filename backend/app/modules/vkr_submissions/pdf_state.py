@@ -37,7 +37,7 @@ async def initial_attempt(session: AsyncSession, comparison: Comparison) -> UUID
             attempt_id=uuid4(),
             status="queued",
         )
-        .on_conflict_do_nothing(index_elements=["comparison_id", "render_version"])
+        .on_conflict_do_nothing(index_elements=["comparison_id"])
         .returning(ComparisonPdfJob.attempt_id)
     )
 
@@ -47,12 +47,12 @@ async def retry(session: AsyncSession, comparison_id: UUID, attempt_id: UUID) ->
         update(ComparisonPdfJob)
         .where(
             ComparisonPdfJob.comparison_id == comparison_id,
-            ComparisonPdfJob.render_version == RENDER_VERSION,
             ComparisonPdfJob.attempt_id == attempt_id,
             ComparisonPdfJob.status.in_(("error", "timeout")),
         )
         .values(
             attempt_id=uuid4(),
+            render_version=RENDER_VERSION,
             status="queued",
             started_at=None,
             reason=None,
@@ -66,21 +66,18 @@ async def retry(session: AsyncSession, comparison_id: UUID, attempt_id: UUID) ->
 
 
 async def get(session: AsyncSession, comparison_id: UUID) -> ComparisonPdfJob | None:
-    return await session.get(
-        ComparisonPdfJob, (comparison_id, RENDER_VERSION), populate_existing=True
-    )
+    return await session.get(ComparisonPdfJob, comparison_id, populate_existing=True)
 
 
 def describe(comparison: Comparison, job: ComparisonPdfJob | None) -> VkrComparisonPdf:
     if job is None:
+        same = comparison.from_submission_id == comparison.to_submission_id
         return VkrComparisonPdf(
-            status="not_needed"
-            if comparison.from_submission_id == comparison.to_submission_id
-            else "queued",
+            status="not_needed" if same else "error",
             attempt_id=None,
             download_url=None,
-            reason=None,
-            message=None,
+            reason=None if same else "artifact_unavailable",
+            message=None if same else _REASONS["artifact_unavailable"],
         )
     link = f"/api/v1/projects/{comparison.project_id}/vkr/comparisons/{comparison.id}/pdf"
     return VkrComparisonPdf(

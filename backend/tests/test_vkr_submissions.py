@@ -5,6 +5,7 @@ import hashlib
 import io
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -14,7 +15,7 @@ from httpx import AsyncClient, Response
 from pdfminer.high_level import extract_pages, extract_text
 from pdfminer.layout import LTChar, LTTextBox
 from pydantic import SecretStr
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, ErrorCode
@@ -25,9 +26,15 @@ from app.modules.builds.models import Build
 from app.modules.builds.service import run_queued_build
 from app.modules.vkr_submissions import service
 from app.modules.vkr_submissions.comparison_router import get_pdf_enqueue
-from app.modules.vkr_submissions.models import Comparison, Submission, SubmissionFile, SubmissionPdf
+from app.modules.vkr_submissions.models import (
+    Comparison,
+    ComparisonPdfJob,
+    Submission,
+    SubmissionFile,
+    SubmissionPdf,
+)
 from app.modules.vkr_submissions.prepare import Prepared
-from app.modules.vkr_submissions.tasks import run_pdf
+from app.modules.vkr_submissions.tasks import claim_expired_deliveries, run_pdf
 from tests.fake_compiler import LOG, PDF, FakeCompiler
 from tests.fake_events import FakeEvents
 from tests.helpers import PASSWORD, signed_up_client
@@ -289,6 +296,18 @@ async def test_comparison_pdf_retry_preserves_text(
     detail = f"{url}/{queued['id']}"
     assert (await teacher.get(f"{detail}/pdf")).status_code == 404
 
+    async with live_app.state.db_sessionmaker() as session:
+        assert await claim_expired_deliveries(session) == []
+        await session.execute(
+            update(ComparisonPdfJob)
+            .where(ComparisonPdfJob.attempt_id == attempt)
+            .values(updated_at=datetime.now(UTC) - timedelta(minutes=6))
+        )
+        await session.commit()
+        assert await claim_expired_deliveries(session) == [attempt]
+        await session.commit()
+        assert await claim_expired_deliveries(session) == []
+
     failed_compiler = FakeCompiler(
         result={"status": status, "stage": stage, "exit_code": None, "duration_ms": 50},
         files={"output.log": LOG},
@@ -326,6 +345,16 @@ async def test_comparison_pdf_retry_preserves_text(
     assert ready["pdf"]["status"] == "ready" and download == f"{detail}/pdf"
     assert (await teacher.post(retry, json=payload)).json() == ready
     assert (await teacher.get(download)).content == diff_pdf
+    async with live_app.state.db_sessionmaker() as session:
+        await session.execute(
+            update(ComparisonPdfJob)
+            .where(ComparisonPdfJob.attempt_id == next_attempt)
+            .values(render_version=0)
+        )
+        await session.commit()
+    assert (await teacher.get(detail)).json() == ready
+    assert (await teacher.post(url, json=pair)).json() == ready
+    assert scenario.pdf_attempts == [attempt, next_attempt]
     sha256 = hashlib.sha256(diff_pdf).hexdigest()
     assert await live_app.state.storage.exists(sha256)
     gone = await owner.request("DELETE", "/api/v1/account", json={"password": PASSWORD})
