@@ -31,6 +31,13 @@ services:
     <<: *e2e-backend
     environment: *e2e-env
 
+  docx-converter:
+    image: blablatex-e2e-docx-converter:local
+    pull_policy: never
+    build:
+      context: ../backend
+      target: docx-converter
+
   compiler:
     image: blablatex-e2e-compiler:local
     pull_policy: never

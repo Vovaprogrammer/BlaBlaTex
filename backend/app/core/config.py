@@ -125,6 +125,9 @@ class Settings(BaseSettings):
     compiler_url: AnyHttpUrl | None = None
     compiler_port: int = 8080
 
+    # Только воркер открывает сокет локального конвертера Word.
+    docx_converter_socket: Path = Path("/run/docx/converter.sock")
+
     # Redis — очередь задач воркера и события проектов (architecture.md 2, 9.3). Как
     # с компилятором: в dev бэкенд ходит на localhost:REDIS_PORT, внутри compose адрес
     # задаётся явно: redis://redis:6379/0.
