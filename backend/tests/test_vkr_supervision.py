@@ -102,6 +102,11 @@ async def test_supervisor_sees_only_card_until_either_side_unlinks(
                 "student_full_name": "Петров Пётр",
                 "student_group": "ТЕСТ-01",
                 "status": "not_submitted",
+                "latest_submitted_id": None,
+                "latest_reviewed_id": None,
+                "accepted_submission_id": None,
+                "latest_submitted_at": None,
+                "has_unreviewed_submission": False,
             }
         ],
         "has_more": False,
