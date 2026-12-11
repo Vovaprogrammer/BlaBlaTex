@@ -917,35 +917,86 @@ async def write_text_file(
             raise _project_too_large()
 
         created = file is None
-        if file is None:
-            await _ensure_folders(session, change, project_id, _parents(path))
-            file = File(
-                project_id=project_id,
-                path=path,
-                kind="text",
-                role=role_for(path),
-                content=content,
-                mime=TEXT_MIME,
-                size=size,
-                version=change.next_version(),
-            )
-            session.add(file)
-            await session.flush()
-            await change.created([file.id])
-        else:
-            await change.snapshot(File.id == file.id)
-            file.content = content
-            file.size = size
-            file.version = change.next_version()
-        if file.role == "material":
-            # Новый материал или новый текст материала: извлечь заново (раздел 5).
-            await session.flush()
-            change.materials_pending(await materials_service.mark_pending(session, [file.id]))
-        change.file_changed(file.path, file.version)
+        file = await _store_text(session, change, file, path, content, size)
         await change.save()
         await session.commit()
     await change.publish()
     return file, created
+
+
+async def _store_text(
+    session: AsyncSession,
+    change: ProjectChange,
+    file: File | None,
+    path: str,
+    content: str,
+    size: int,
+) -> File:
+    project_id = change.project_id
+    if file is None:
+        await _ensure_folders(session, change, project_id, _parents(path))
+        file = File(
+            project_id=project_id,
+            path=path,
+            kind="text",
+            role=role_for(path),
+            content=content,
+            mime=TEXT_MIME,
+            size=size,
+            version=change.next_version(),
+        )
+        session.add(file)
+        await session.flush()
+        await change.created([file.id])
+    else:
+        await change.snapshot(File.id == file.id)
+        file.content = content
+        file.size = size
+        file.version = change.next_version()
+    if file.role == "material":
+        # Новый материал или новый текст материала: извлечь заново (раздел 5).
+        await session.flush()
+        change.materials_pending(await materials_service.mark_pending(session, [file.id]))
+    change.file_changed(file.path, file.version)
+    return file
+
+
+async def apply_proposal_text(
+    session: AsyncSession,
+    writer: Writer,
+    project_id: uuid.UUID,
+    path: str,
+    base_file_id: uuid.UUID | None,
+    resolve: Callable[[str | None], str | None],
+) -> tuple[uuid.UUID, ProjectChange]:
+    """Применяет изменение исходника в транзакции вызывающего, под замком проекта."""
+    path = validate_path(path)
+    change = await lock_project(session, project_id, writer)
+    if change is None:
+        raise _not_found(PROJECT_NOT_FOUND_MESSAGE)
+    file = await session.scalar(
+        select(File)
+        .where(File.project_id == project_id, File.path == path)
+        .execution_options(populate_existing=True)
+    )
+    if (file.id if file else None) != base_file_id or (
+        file is not None and (file.role != "source" or file.content is None)
+    ):
+        raise AppError(ErrorCode.PROPOSAL_CONFLICT, "Исходный файл изменился.", 409)
+    content = await asyncio.to_thread(resolve, file.content if file else None)
+    if content is None:
+        if file is None:
+            raise AppError(ErrorCode.PROPOSAL_CONFLICT, "Исходный файл изменился.", 409)
+        condition = (File.project_id == project_id) & (File.id == file.id)
+        await change.snapshot(condition)
+        await session.execute(delete(File).where(condition))
+        change.file_deleted(path)
+    else:
+        size = validate_source_text(path, content)
+        await ensure_project_capacity(session, project_id, size - (file.size if file else 0))
+        await _store_text(session, change, file, path, content, size)
+    await change.save()
+    return (await change.changeset()).id, change
 
 
 async def create_missing_source_files(

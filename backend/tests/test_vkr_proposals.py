@@ -1,5 +1,6 @@
 """Прогон предложения в изоляции на реальном Postgres и без внешней модели."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -14,18 +15,20 @@ from taskiq.exceptions import SendTaskError
 
 from app.core.config import Settings
 from app.core.db import get_db_sessionmaker
+from app.core.errors import AppError, ErrorCode
 from app.core.events import EventType
 from app.modules.agent.contract import ModelUsage, RunAgent, RunRequest, RunResult
 from app.modules.blobs import service as blobs
 from app.modules.materials import service as materials
 from app.modules.projects import service as projects
+from app.modules.projects.history import ProjectChange
 from app.modules.vkr_proposals import runner
 from app.modules.vkr_proposals.models import Proposal
 from app.modules.vkr_proposals.router import get_enqueue_proposal
 from tests.build_worker import BuildWorker
 from tests.fake_compiler import PDF, FakeCompiler
 from tests.fake_events import FakeEvents
-from tests.helpers import CreateProject, SignUp
+from tests.helpers import TEST_TEMPLATES, CreateProject, SignUp
 from tests.test_bearer_auth import issue_token
 from tests.test_build_compiler import PIXEL_PNG
 
@@ -237,3 +240,165 @@ async def test_sweep_closes_abandoned_proposals_and_requeues_lost(
     assert response.json()["status"] == "failed"
     assert response.json()["error"] == runner.INTERRUPTED_MESSAGE
     assert await db_session.scalar(select(Proposal.snapshot).where(Proposal.id == stopped)) is None
+
+
+async def edit_model(request: RunRequest) -> RunResult:
+    await request.tools.edit_file(CHAPTER, "Базовый текст.", "Текст предложения.")
+    await request.tools.write_file("notes.tex", "Добавленный файл.")
+    return model_result()
+
+
+async def test_hunk_decisions_keep_same_file_edits_and_integrate_with_history(
+    user_client: AsyncClient,
+    project_url: str,
+    proposal_queue: list[UUID],
+    execute_proposal: Callable[[UUID, RunAgent, FakeCompiler], Awaitable[None]],
+    events: FakeEvents,
+) -> None:
+    await write_chapter(user_client, project_url, BASE_TEXT)
+    url = f"{project_url}/vkr/proposals"
+    response = await user_client.post(url, json={"text": "Исправь фразу."})
+    assert response.status_code == 202, response.text
+    proposal_id = proposal_queue[0]
+    await execute_proposal(proposal_id, edit_model, FakeCompiler())
+    detail = f"{url}/{proposal_id}"
+    hunks = {hunk["path"]: hunk for hunk in (await user_client.get(detail)).json()["hunks"]}
+    hunk_url = f"{detail}/hunks/{hunks[CHAPTER]['id']}"
+    note_url = f"{detail}/hunks/{hunks['notes.tex']['id']}"
+
+    await write_chapter(user_client, project_url, f"Новая строка.\n{EDITOR_TEXT}")
+    before = len((await user_client.get(f"{project_url}/changesets")).json()["items"])
+    events.published.clear()
+    accept = await user_client.put(hunk_url, json={"decision": "accept"})
+    assert accept.status_code == 200, accept.text
+    assert accept.json()["status"] == "accepted"
+    changeset_id = accept.json()["changeset_id"]
+    assert changeset_id is not None
+    again = await user_client.put(hunk_url, json={"decision": "accept"})
+    assert again.json() == accept.json()
+    assert events.types.count(EventType.FILE_CHANGED) == 1
+    assert (await user_client.put(hunk_url, json={"decision": "reject"})).status_code == 409
+    reject = await user_client.put(note_url, json={"decision": "reject"})
+    assert reject.json()["status"] == "rejected"
+    assert (await user_client.put(note_url, json={"decision": "reject"})).json() == reject.json()
+    assert (await user_client.get(f"{project_url}/files/notes.tex")).status_code == 404
+
+    live_text = f"Новая строка.\n{EDITOR_TEXT}".replace("Базовый текст.", "Текст предложения.")
+    assert (await user_client.get(f"{project_url}/files/{CHAPTER}")).text == live_text
+    changes = (await user_client.get(f"{project_url}/changesets")).json()["items"]
+    assert len(changes) == before + 1 and changes[0]["id"] == changeset_id
+    undo = await user_client.post(f"/api/v1/changesets/{changeset_id}/revert")
+    assert undo.status_code == 201, undo.text
+    assert (
+        await user_client.get(f"{project_url}/files/{CHAPTER}")
+    ).text == f"Новая строка.\n{EDITOR_TEXT}"
+    assert (await user_client.put(hunk_url, json={"decision": "accept"})).json() == accept.json()
+
+
+async def test_changed_hunk_becomes_stale_without_working_changes(
+    user_client: AsyncClient,
+    project_url: str,
+    proposal_queue: list[UUID],
+    execute_proposal: Callable[[UUID, RunAgent, FakeCompiler], Awaitable[None]],
+    events: FakeEvents,
+) -> None:
+    await write_chapter(user_client, project_url, BASE_TEXT)
+    url = f"{project_url}/vkr/proposals"
+    response = await user_client.post(url, json={"text": "Исправь фразу."})
+    assert response.status_code == 202, response.text
+    await execute_proposal(proposal_queue[0], edit_model, FakeCompiler())
+    detail = f"{url}/{proposal_queue[0]}"
+    hunk = (await user_client.get(detail)).json()["hunks"][0]
+    hunk_url = f"{detail}/hunks/{hunk['id']}"
+    changed = BASE_TEXT.replace("Базовый текст.", "Изменено студентом.")
+    await write_chapter(user_client, project_url, changed)
+    events.published.clear()
+    for _ in range(2):
+        stale = await user_client.put(hunk_url, json={"decision": "accept"})
+        assert stale.status_code == 409, stale.text
+        assert stale.json()["error"]["code"] == "proposal_conflict"
+        assert stale.json()["error"]["details"]["status"] == "stale"
+    assert (await user_client.get(detail)).json()["hunks"][0]["status"] == "stale"
+    assert (await user_client.get(f"{project_url}/files/{CHAPTER}")).text == changed
+    assert events.types == [EventType.VKR_PROPOSAL_UPDATED]
+
+
+async def test_file_write_and_hunk_decision_rollback_together(
+    user_client: AsyncClient,
+    project_url: str,
+    proposal_queue: list[UUID],
+    execute_proposal: Callable[[UUID, RunAgent, FakeCompiler], Awaitable[None]],
+    monkeypatch: pytest.MonkeyPatch,
+    events: FakeEvents,
+) -> None:
+    await write_chapter(user_client, project_url, BASE_TEXT)
+    url = f"{project_url}/vkr/proposals"
+    response = await user_client.post(url, json={"text": "Исправь фразу."})
+    assert response.status_code == 202, response.text
+    await execute_proposal(proposal_queue[0], edit_model, FakeCompiler())
+    detail = f"{url}/{proposal_queue[0]}"
+    hunk = (await user_client.get(detail)).json()["hunks"][0]
+    hunk_url = f"{detail}/hunks/{hunk['id']}"
+    original_save = ProjectChange.save
+
+    async def fail_after_save(change: ProjectChange) -> None:
+        await original_save(change)
+        raise AppError(ErrorCode.INTERNAL, "Тестовый сбой после записи.", 500)
+
+    events.published.clear()
+    with monkeypatch.context() as patch:
+        patch.setattr(ProjectChange, "save", fail_after_save)
+        response = await user_client.put(hunk_url, json={"decision": "accept"})
+    assert response.status_code == 500, response.text
+    assert (await user_client.get(detail)).json()["hunks"][0]["status"] == "pending"
+    assert (await user_client.get(f"{project_url}/files/{CHAPTER}")).text == BASE_TEXT
+    assert not events.types
+    assert (await user_client.put(hunk_url, json={"decision": "accept"})).status_code == 200
+
+
+async def test_parallel_accepts_create_one_changeset(
+    live_app: FastAPI, live_client: AsyncClient, db_settings: Settings
+) -> None:
+    async def enqueue(proposal_id: UUID) -> None:
+        return None
+
+    live_app.dependency_overrides[get_enqueue_proposal] = lambda: enqueue
+    project = await live_client.post(
+        PROJECTS,
+        json={
+            "title": "Синтетическая ВКР",
+            "template_slug": "test-vkr",
+            "fields": TEST_TEMPLATES["test-vkr"],
+        },
+    )
+    assert project.status_code == 201, project.text
+    project_url = f"{PROJECTS}/{project.json()['id']}"
+    await write_chapter(live_client, project_url, BASE_TEXT)
+    url = f"{project_url}/vkr/proposals"
+    created = await live_client.post(url, json={"text": "Исправь фразу."})
+    assert created.status_code == 202, created.text
+    proposal_id = UUID(created.json()["id"])
+    compiler = FakeCompiler().client()
+    async with compiler.http:
+        await runner.execute(
+            proposal_id,
+            sessionmaker=live_app.state.db_sessionmaker,
+            storage=live_app.state.storage,
+            templates=live_app.state.templates,
+            events=FakeEvents(),
+            compiler=compiler,
+            run_agent=edit_model,
+            settings=db_settings,
+        )
+    detail = f"{url}/{proposal_id}"
+    hunk = (await live_client.get(detail)).json()["hunks"][0]
+    hunk_url = f"{detail}/hunks/{hunk['id']}"
+    before = len((await live_client.get(f"{project_url}/changesets")).json()["items"])
+    first, second = await asyncio.gather(
+        live_client.put(hunk_url, json={"decision": "accept"}),
+        live_client.put(hunk_url, json={"decision": "accept"}),
+    )
+    assert first.status_code == second.status_code == 200
+    assert first.json() == second.json()
+    assert first.json()["changeset_id"] is not None
+    assert len((await live_client.get(f"{project_url}/changesets")).json()["items"]) == before + 1
