@@ -34,6 +34,7 @@ from app.modules.projects.router import router as projects_router
 from app.modules.templates.registry import load_templates
 from app.modules.templates.router import router as templates_router
 from app.modules.vkr_outline.router import router as vkr_outline_router
+from app.modules.vkr_sources.router import router as vkr_sources_router
 
 API_PREFIX = "/api/v1"
 
@@ -120,6 +121,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         checks_router,
         events_router,
         llm_router,
+        vkr_sources_router,
     )
     for router in routers:
         app.include_router(router, prefix=API_PREFIX, responses=ERROR_RESPONSES)
