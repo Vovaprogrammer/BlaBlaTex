@@ -3,7 +3,7 @@
 import asyncio
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from app.core.errors import AppError, ErrorCode, request_error
@@ -179,15 +179,24 @@ def _findings(
     outcome = BuildOutcome(
         status="ok", errors=sum(item.severity == "error" for item in diagnostics), log=log
     )
-    if document.kind == "main":
-        findings.extend(
-            VkrSubmissionFinding(
-                code=item.check,
-                level=item.level,
-                message=item.message,
-                file=item.file,
-                line=item.line,
-            )
-            for item in check_project(snapshot, _LOG_CHECKS | set(checks), outcome)
+    enabled = _LOG_CHECKS | set(checks)
+    if document.kind == "slides":
+        enabled = _LOG_CHECKS
+        snapshot = replace(
+            snapshot,
+            main_file=document.main,
+            engine=document.engine,
+            texts={file.path: file.content for file in document.files if file.content is not None},
+            files=frozenset(file.path for file in document.files),
         )
+    findings.extend(
+        VkrSubmissionFinding(
+            code=item.check,
+            level=item.level,
+            message=item.message,
+            file=item.file,
+            line=item.line,
+        )
+        for item in check_project(snapshot, enabled, outcome)
+    )
     return findings
