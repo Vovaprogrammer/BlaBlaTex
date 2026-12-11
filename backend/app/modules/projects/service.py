@@ -287,6 +287,11 @@ async def list_projects(session: AsyncSession, owner_id: uuid.UUID) -> list[Proj
     return list(result)
 
 
+async def owner_project_ids(session: AsyncSession, owner_id: uuid.UUID) -> list[uuid.UUID]:
+    """Идентификаторы проектов, принадлежащих пользователю."""
+    return list(await session.scalars(select(Project.id).where(Project.owner_id == owner_id)))
+
+
 async def get_owned_project(
     session: AsyncSession, project_id: uuid.UUID, owner_id: uuid.UUID
 ) -> Project | None:
@@ -454,7 +459,7 @@ def _check_binary_rename(from_path: str, to_path: str) -> None:
         )
 
 
-async def _project_size(session: AsyncSession, project_id: uuid.UUID) -> int:
+async def project_size(session: AsyncSession, project_id: uuid.UUID) -> int:
     """Сколько байт уже занимают файлы и сканы проекта (9.8)."""
     scan_bytes = (
         select(func.coalesce(func.sum(VkrScan.size), 0))
@@ -471,7 +476,7 @@ async def _project_size(session: AsyncSession, project_id: uuid.UUID) -> int:
 
 async def ensure_project_capacity(session: AsyncSession, project_id: uuid.UUID, delta: int) -> None:
     """Проверяет прирост размера под уже взятой блокировкой проекта."""
-    if delta > 0 and await _project_size(session, project_id) + delta > PROJECT_MAX_BYTES:
+    if delta > 0 and await project_size(session, project_id) + delta > PROJECT_MAX_BYTES:
         raise _project_too_large()
 
 
@@ -915,7 +920,7 @@ async def write_text_file(
             )
         if create_only and file is not None:
             raise _path_taken()
-        used = await _project_size(session, project_id)
+        used = await project_size(session, project_id)
         if used - (file.size if file else 0) + size > PROJECT_MAX_BYTES:
             raise _project_too_large()
 
@@ -1091,7 +1096,7 @@ async def edit_text_file(
             raise _generated_file()
         content = edit(file.content)
         size = _check_text(content)
-        if await _project_size(session, project_id) - file.size + size > PROJECT_MAX_BYTES:
+        if await project_size(session, project_id) - file.size + size > PROJECT_MAX_BYTES:
             raise _project_too_large()
         await change.snapshot(File.id == file.id)
         file.content = content
@@ -1221,7 +1226,7 @@ async def save_uploads(
         await _ensure_folders(session, change, project_id, sorted(folders))
         replaced = sum(file.size for file in existing.values())
         added = sum(upload.size for upload in uploads)
-        if await _project_size(session, project_id) - replaced + added > PROJECT_MAX_BYTES:
+        if await project_size(session, project_id) - replaced + added > PROJECT_MAX_BYTES:
             raise _project_too_large()
 
         if existing:
@@ -1584,7 +1589,7 @@ async def revert_changeset(
         if plan.conflicts or plan.empty:
             raise _revert_conflict(plan.conflicts)
         added = sum((s.before.size or 0) - (s.current.size or 0) for s in plan.files)
-        if added > 0 and await _project_size(session, project_id) + added > PROJECT_MAX_BYTES:
+        if added > 0 and await project_size(session, project_id) + added > PROJECT_MAX_BYTES:
             raise _project_too_large()
         await _apply_revert(session, change, plan)
         if not change.written:

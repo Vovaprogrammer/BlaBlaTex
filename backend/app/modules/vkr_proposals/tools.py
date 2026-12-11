@@ -57,6 +57,7 @@ class ProposalTools:
         self.proposal_id = proposal_id
         self.snapshot = snapshot
         self.files = dict(snapshot.files)
+        self._size = snapshot.total_bytes
         self._storage = storage
         self._compiler = compiler
         self._revision = 0
@@ -121,12 +122,10 @@ class ProposalTools:
             size = projects.validate_source_text(path, content)
         except AppError as error:
             raise ToolError(ToolErrorCode(error.code), error.message, error.details) from None
-        old_size = existing.info.size if existing else 0
-        if (
-            sum(file.info.size for file in self.files.values()) - old_size + size
-            > projects.PROJECT_MAX_BYTES
-        ):
+        new_size = self._size - (existing.info.size if existing else 0) + size
+        if new_size > projects.PROJECT_MAX_BYTES:
             raise ToolError(ToolErrorCode.PAYLOAD_TOO_LARGE, "Проект превысит лимит 200 МБ.")
+        self._size = new_size
         self._revision += 1
         now = datetime.now(UTC)
         version = (existing.info.version if existing else 0) + self._revision
@@ -174,6 +173,7 @@ class ProposalTools:
         file = self._find(path)
         self._require_editable(file)
         del self.files[file.info.path]
+        self._size -= file.info.size
         self._revision += 1
 
     async def compile(self) -> BuildResult:
