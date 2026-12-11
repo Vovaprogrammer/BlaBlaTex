@@ -9,6 +9,7 @@ from uuid import UUID
 import structlog
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from app.core.blob_locks import put_held
 from app.core.errors import AppError, ErrorCode
@@ -99,7 +100,12 @@ async def wake(enqueue: Enqueue, import_id: UUID) -> None:
 
 
 async def get_row(
-    session: AsyncSession, project: Project, import_id: UUID, *, lock: bool = False
+    session: AsyncSession,
+    project: Project,
+    import_id: UUID,
+    *,
+    lock: bool = False,
+    draft: bool = False,
 ) -> VkrImport:
     projects.require_vkr(project)
     statement = select(VkrImport).where(
@@ -109,6 +115,8 @@ async def get_row(
     )
     if lock:
         statement = statement.with_for_update()
+    if draft:
+        statement = statement.options(undefer(VkrImport.document), undefer(VkrImport.preview))
     row = await session.scalar(statement)
     if row is None:
         raise _not_found()

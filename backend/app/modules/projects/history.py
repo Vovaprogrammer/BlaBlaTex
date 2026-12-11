@@ -282,6 +282,7 @@ class ProjectChange:
             last.author == self.writer.author
             and last.author_user_id == self.writer.user_id
             and last.reverts_id is None
+            and last.message is None
             and datetime.now(UTC) - last.created_at < COALESCE_WINDOW
         )
 
@@ -304,12 +305,13 @@ async def create_changeset(
     user_id: uuid.UUID | None,
     *,
     run_id: uuid.UUID | None = None,
+    message: str | None = None,
 ) -> Changeset:
     """Пустой changeset, в который потом пишут явно (Writer.changeset_id): changeset прогона
     ИИ или инструментов агента без changeset в ToolContext. В истории он появится с первой
     записью. Не коммитит."""
     changeset = Changeset(
-        project_id=project_id, author=author, author_user_id=user_id, run_id=run_id
+        project_id=project_id, author=author, author_user_id=user_id, run_id=run_id, message=message
     )
     session.add(changeset)
     await session.flush()

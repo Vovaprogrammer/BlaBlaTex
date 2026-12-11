@@ -11,7 +11,7 @@ import asyncio
 import uuid
 from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import BinaryIO, Literal
@@ -53,6 +53,7 @@ from app.modules.projects.history import (
     RevertPlan,
     Segment,
     Writer,
+    create_changeset,
     ensure_unlocked,
     lock_project,
     plan_revert,
@@ -1023,6 +1024,96 @@ async def apply_proposal_text(
         await _store_text(session, change, file, path, content, size)
     await change.save()
     return (await change.changeset()).id, change
+
+
+@dataclass(frozen=True)
+class ImportText:
+    path: str
+    file_id: uuid.UUID | None
+    resolve: Callable[[str | None], str]
+
+
+@dataclass(frozen=True)
+class ImportImage:
+    path: str
+    mime: str
+    sha256: str
+    size: int
+
+
+async def apply_import_files(
+    session: AsyncSession,
+    writer: Writer,
+    project_id: uuid.UUID,
+    texts: Sequence[ImportText],
+    images: Sequence[ImportImage],
+    storage: Storage,
+) -> tuple[uuid.UUID, ProjectChange]:
+    """Пишет весь импорт одним changeset. Коммит и публикация — у вызывающего."""
+    changeset = await create_changeset(
+        session, project_id, writer.author, writer.user_id, message="Импорт ВКР"
+    )
+    change = await lock_project(session, project_id, replace(writer, changeset_id=changeset.id))
+    if change is None:
+        raise _not_found(PROJECT_NOT_FOUND_MESSAGE)
+
+    paths = [validate_path(item.path) for item in (*texts, *images)]
+    if len(set(paths)) != len(paths):
+        raise AppError(ErrorCode.FILE_CONFLICT, "Пути импорта пересекаются.", 409)
+    current = {
+        file.path: file
+        for file in await session.scalars(
+            select(File)
+            .where(File.project_id == project_id, File.path.in_(paths))
+            .execution_options(populate_existing=True)
+        )
+    }
+    resolved: dict[str, tuple[str, int]] = {}
+    delta = 0
+    for item in texts:
+        file = current.get(item.path)
+        if (file.id if file else None) != item.file_id or (
+            file is not None and (file.role != "source" or file.content is None)
+        ):
+            raise AppError(ErrorCode.FILE_CONFLICT, "Исходный файл изменился.", 409)
+        content = await asyncio.to_thread(item.resolve, file.content if file else None)
+        size = validate_source_text(item.path, content)
+        resolved[item.path] = (content, size)
+        delta += size - (file.size if file else 0)
+
+    for image in images:
+        if image.path in current:
+            raise AppError(ErrorCode.FILE_CONFLICT, "Путь изображения уже занят.", 409)
+        # Ссылка переходит из импорта в дерево. Между двумя SELECT уборки она могла
+        # бы исчезнуть из первой таблицы и появиться во второй, если бы замка не было.
+        await blob_locks.hold_for_write(session, image.sha256)
+        if not await storage.exists(image.sha256):
+            raise AppError(ErrorCode.FILE_CONFLICT, "Изображение импорта недоступно.", 409)
+        delta += image.size
+    await ensure_project_capacity(session, project_id, delta)
+    await _ensure_folders(
+        session, change, project_id, sorted({folder for path in paths for folder in _parents(path)})
+    )
+
+    for path, (content, size) in resolved.items():
+        await _store_text(session, change, current.get(path), path, content, size)
+    for image in images:
+        file = File(
+            project_id=project_id,
+            path=image.path,
+            kind="binary",
+            role="source",
+            blob_sha256=image.sha256,
+            mime=image.mime,
+            size=image.size,
+            version=change.next_version(),
+        )
+        session.add(file)
+        await session.flush()
+        await change.created([file.id])
+        change.file_changed(file.path, file.version)
+    await change.save()
+    return changeset.id, change
 
 
 async def create_missing_source_files(
