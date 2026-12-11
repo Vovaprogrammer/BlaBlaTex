@@ -657,6 +657,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{pid}/vkr/imports/docx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Vkr Docx
+         * @description Поставить документ Word в очередь импорта.
+         */
+        post: operations["upload_vkr_docx_api_v1_projects__pid__vkr_imports_docx_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/imports/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Paste Vkr Text
+         * @description Подготовить черновик из обычного текста.
+         */
+        post: operations["paste_vkr_text_api_v1_projects__pid__vkr_imports_text_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/imports/{import_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Import
+         * @description Получить состояние импорта и отчёт о переносе.
+         */
+        get: operations["get_vkr_import_api_v1_projects__pid__vkr_imports__import_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/imports/{import_id}/previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Vkr Import
+         * @description Подготовить правки для выбранного режима и исходной редакции.
+         */
+        post: operations["preview_vkr_import_api_v1_projects__pid__vkr_imports__import_id__previews_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/imports/{import_id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Apply Vkr Import
+         * @description Применить подтверждённый предпросмотр одной записью истории.
+         */
+        put: operations["apply_vkr_import_api_v1_projects__pid__vkr_imports__import_id__apply_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{pid}/vkr/proposals": {
         parameters: {
             query?: never;
@@ -1499,6 +1599,16 @@ export interface components {
              * @description Когда токеном пользовались, с точностью до часа; null — ещё ни разу
              */
             last_used_at: string | null;
+        };
+        /** Body_upload_vkr_docx_api_v1_projects__pid__vkr_imports_docx_post */
+        Body_upload_vkr_docx_api_v1_projects__pid__vkr_imports_docx_post: {
+            /** File */
+            file: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
         };
         /**
          * BuildError
@@ -3324,6 +3434,199 @@ export interface components {
         VkrDataPatch: {
             title?: components["schemas"]["VkrTitle"] | null;
             assignment?: components["schemas"]["VkrAssignment"] | null;
+        };
+        /** VkrImportApplied */
+        VkrImportApplied: {
+            /**
+             * Changeset Id
+             * Format: uuid
+             */
+            changeset_id: string;
+        };
+        /** VkrImportApplyRequest */
+        VkrImportApplyRequest: {
+            /**
+             * Preview Id
+             * Format: uuid
+             */
+            preview_id: string;
+        };
+        /** VkrImportChapter */
+        VkrImportChapter: {
+            /** Chapter Id */
+            chapter_id: string;
+            /** Title */
+            title: string;
+        };
+        /** VkrImportCitation */
+        VkrImportCitation: {
+            /** Number */
+            number: number;
+            /** Occurrences */
+            occurrences: number;
+            /** Reference */
+            reference: string | null;
+            /** Cite Key */
+            cite_key: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "matched" | "confirmed" | "unresolved" | "ambiguous";
+        };
+        /** VkrImportCitationChoice */
+        VkrImportCitationChoice: {
+            /** Number */
+            number: number;
+            /** Cite Key */
+            cite_key: string;
+        };
+        /** VkrImportDetail */
+        VkrImportDetail: {
+            /**
+             * Import Id
+             * Format: uuid
+             */
+            import_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "ready" | "failed" | "applied";
+            report: components["schemas"]["VkrImportReport"] | null;
+            /** Error */
+            error: string | null;
+        };
+        /** VkrImportFilePreview */
+        VkrImportFilePreview: {
+            /** Path */
+            path: string;
+            /** Start Line */
+            start_line: number | null;
+            /** Before */
+            before: string | null;
+            /** After */
+            after: string | null;
+        };
+        /** VkrImportImagePreview */
+        VkrImportImagePreview: {
+            /** Path */
+            path: string;
+            /**
+             * Mime
+             * @enum {string}
+             */
+            mime: "image/png" | "image/jpeg";
+            /** Size */
+            size: number;
+        };
+        /** VkrImportInfo */
+        VkrImportInfo: {
+            /**
+             * Import Id
+             * Format: uuid
+             */
+            import_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "ready" | "failed" | "applied";
+        };
+        /** VkrImportIssue */
+        VkrImportIssue: {
+            /** Code */
+            code: string;
+            /** Location */
+            location: string;
+            /** Reason */
+            reason: string;
+        };
+        /** VkrImportPreview */
+        VkrImportPreview: {
+            /**
+             * Preview Id
+             * Format: uuid
+             */
+            preview_id: string;
+            /** Files */
+            files: components["schemas"]["VkrImportFilePreview"][];
+            /** Images */
+            images: components["schemas"]["VkrImportImagePreview"][];
+            /** Citations */
+            citations: components["schemas"]["VkrImportCitation"][];
+        };
+        /** VkrImportPreviewRequest */
+        VkrImportPreviewRequest: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "whole_thesis" | "new_chapter" | "append_chapter" | "replace_chapter";
+            /** Section Id */
+            section_id?: string | null;
+            /** Source Revision */
+            source_revision?: string | null;
+            /** Source Chapter Id */
+            source_chapter_id?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Citations */
+            citations?: components["schemas"]["VkrImportCitationChoice"][];
+        };
+        /** VkrImportReport */
+        VkrImportReport: {
+            /** Chapters */
+            chapters: components["schemas"]["VkrImportChapter"][];
+            /**
+             * Paragraphs
+             * @default 0
+             */
+            paragraphs: number;
+            /**
+             * Lists
+             * @default 0
+             */
+            lists: number;
+            /**
+             * Highlights
+             * @default 0
+             */
+            highlights: number;
+            /**
+             * Footnotes
+             * @default 0
+             */
+            footnotes: number;
+            /**
+             * Illustrations
+             * @default 0
+             */
+            illustrations: number;
+            /**
+             * Tables
+             * @default 0
+             */
+            tables: number;
+            /**
+             * Formulas
+             * @default 0
+             */
+            formulas: number;
+            /** Citations */
+            citations?: components["schemas"]["VkrImportCitation"][];
+            /** Issues */
+            issues?: components["schemas"]["VkrImportIssue"][];
+        };
+        /** VkrImportText */
+        VkrImportText: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Text */
+            text: string;
         };
         /** VkrManualSource */
         VkrManualSource: {
@@ -5433,6 +5736,225 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VkrSearchOut"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    upload_vkr_docx_api_v1_projects__pid__vkr_imports_docx_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_vkr_docx_api_v1_projects__pid__vkr_imports_docx_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrImportInfo"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    paste_vkr_text_api_v1_projects__pid__vkr_imports_text_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrImportText"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrImportInfo"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_import_api_v1_projects__pid__vkr_imports__import_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrImportDetail"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_vkr_import_api_v1_projects__pid__vkr_imports__import_id__previews_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrImportPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrImportPreview"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    apply_vkr_import_api_v1_projects__pid__vkr_imports__import_id__apply_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrImportApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrImportApplied"];
                 };
             };
             /** @description Неверные данные запроса */
