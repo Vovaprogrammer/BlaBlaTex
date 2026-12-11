@@ -7,7 +7,7 @@ export type LatexInsert =
   | { kind: 'table'; caption: string; label: string; rows: string[][] }
   | { kind: 'figure'; caption: string; label: string; path: string }
   | { kind: 'math'; expression: string; label: string }
-  | { kind: 'reference'; label: string; command: 'ref' | 'eqref' | 'cite' };
+  | { kind: 'reference'; label: string; command: 'ref' | 'eqref' | 'cite'; pages?: string };
 
 export type InsertionAnchor = {
   blockAfter?: number;
@@ -62,6 +62,8 @@ export function serializeInsertion(element: LatexInsert): string {
         (element.label ? command('label', element.label) + '\n' : '') + element.expression.trim(),
       );
     case 'reference':
+      if (element.command === 'cite' && element.pages)
+        return '\\cite[' + oneLine(element.pages) + ']{' + element.label + '}';
       return command(element.command, element.label);
   }
 }
@@ -76,11 +78,25 @@ export function placeInsertion(
   const serialized = serializeInsertion(element).replace(/\r?\n/g, eol);
   const inline =
     element.kind === 'bold' || element.kind === 'italic' || element.kind === 'reference';
-  if (inline && anchor.inline && anchor.inline.from >= bounds.from && anchor.inline.to <= bounds.to)
+  if (
+    inline &&
+    anchor.inline &&
+    anchor.inline.from >= bounds.from &&
+    anchor.inline.to <= bounds.to
+  ) {
+    if (element.kind === 'reference' && element.command === 'cite') {
+      const { to } = anchor.inline;
+      const space = /[\p{L}\d)\]]/u.test(source[to - 1] ?? '') ? '~' : '';
+      return {
+        source: replaceLatexRange(source, { from: to, to }, space + serialized),
+        offset: to,
+      };
+    }
     return {
       source: replaceLatexRange(source, anchor.inline, serialized),
       offset: anchor.inline.from,
     };
+  }
 
   const offset = Math.max(bounds.from, Math.min(anchor.blockAfter ?? bounds.to, bounds.to));
   const before = source.slice(0, offset);

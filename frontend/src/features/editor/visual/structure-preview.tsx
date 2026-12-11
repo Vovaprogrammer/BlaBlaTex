@@ -20,7 +20,8 @@ export function StructurePreview({
     case 'reference':
       return (
         <p className="text-sm break-all text-ring">
-          {/cite$/.test(block.command) ? 'Источник' : 'Ссылка'} [{block.text}]
+          {/cite$/.test(block.command) ? 'Источник' : 'Ссылка'} [{block.text}
+          {block.pages ? ', ' + block.pages : ''}]
         </p>
       );
     case 'quote':

@@ -36,6 +36,7 @@ import { useMaterialUpload } from '@/features/materials/use-material-upload';
 import { ChecksPanel } from '@/features/checks/checks-panel';
 import { WorkDataDialog } from '@/features/projects/work-data-dialog';
 import { VkrOutline } from '@/features/vkr/vkr-outline';
+import { SourceLibrary } from '@/features/vkr/sources/source-library';
 import { VkrDocuments } from '@/features/vkr/vkr-documents';
 import { VkrDefense } from '@/features/vkr/vkr-defense';
 import {
@@ -52,7 +53,11 @@ const sidebarTabs = [
   ['files', 'Файлы', FolderOpen],
   ['chats', 'Чаты', MessageSquare],
 ] as const;
-const vkrSidebarTabs = [['outline', 'Оглавление', ListTree], ...sidebarTabs] as const;
+const vkrSidebarTabs = [
+  ['outline', 'Оглавление', ListTree],
+  ['sources', 'Источники', FolderOpen],
+  ...sidebarTabs,
+] as const;
 
 export function WorkspacePage() {
   const { id = '' } = useParams();
@@ -64,7 +69,7 @@ function WorkspaceProject({ id }: { id: string }) {
   const isPresentation = project.data?.kind === 'slides';
   const isVkr = project.data?.kind === 'vkr';
   const [mobileSection, setSection] = useState<MobileSection>();
-  const [sidebarTab, setSidebar] = useState<'files' | 'chats' | 'outline'>();
+  const [sidebarTab, setSidebar] = useState<'files' | 'chats' | 'outline' | 'sources'>();
   const sidebar = sidebarTab ?? (isVkr ? 'outline' : 'files');
   const [showPlan, setShowPlan] = useState(false);
   const [workData, setWorkData] = useState<{ field: string | null }>();
@@ -233,7 +238,7 @@ function WorkspaceProject({ id }: { id: string }) {
                       type="button"
                       aria-pressed={sidebar === value}
                       onClick={() => setSidebar(value)}
-                      className={`flex min-h-10 min-w-0 items-center justify-center gap-2 rounded-xl border px-1 text-sm focus-visible:outline-2 focus-visible:outline-ring ${value === 'outline' ? 'col-span-2' : ''} ${sidebar === value ? 'border-ring bg-primary text-primary-foreground' : 'border-transparent'}`}
+                      className={`flex min-h-10 min-w-0 items-center justify-center gap-2 rounded-xl border px-1 text-sm focus-visible:outline-2 focus-visible:outline-ring ${sidebar === value ? 'border-ring bg-primary text-primary-foreground' : 'border-transparent'}`}
                     >
                       <Icon
                         className="hidden size-4 shrink-0 @[210px]/sidebar:block"
@@ -258,6 +263,13 @@ function WorkspaceProject({ id }: { id: string }) {
                       setHeading({ sectionId: section.section_id, revision });
                       if (document !== 'main' && document !== 'electronic') setDocument('main');
                     }}
+                  />
+                ) : sidebar === 'sources' ? (
+                  <SourceLibrary
+                    pid={id}
+                    files={files ?? []}
+                    locked={Boolean(lockedRun)}
+                    upload={upload}
                   />
                 ) : sidebar === 'chats' ? (
                   <ProjectChats onOpen={showChat} />

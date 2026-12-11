@@ -3,6 +3,8 @@ import { Dialog } from 'radix-ui';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/form-field';
+import { ErrorState, LoadingState } from '@/components/screen-state';
+import { useVkrSources } from '@/features/vkr/sources/source-queries';
 import type { ProjectFile } from '@/features/workspace/file-tree-data';
 import { documentBounds } from './latex-blocks';
 import {
@@ -29,12 +31,14 @@ const fieldClass =
   'min-h-10 w-full rounded-lg border bg-secondary px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring';
 
 export function LatexToolbar({
+  projectId,
   value,
   files,
   disabled,
   getAnchor,
   onApply,
 }: {
+  projectId: string;
   value: string;
   files: ProjectFile[];
   disabled: boolean;
@@ -46,6 +50,8 @@ export function LatexToolbar({
   const [error, setError] = useState('');
   const [rows, setRows] = useState(2);
   const [columns, setColumns] = useState(2);
+  const [manualCite, setManualCite] = useState(false);
+  const sources = useVkrSources(projectId, Boolean(dialog && kind === 'cite' && !manualCite));
   const figures = files.filter(
     (file) =>
       file.kind === 'binary' &&
@@ -53,7 +59,7 @@ export function LatexToolbar({
         file.mime === 'image/jpeg' ||
         (file.mime === 'application/pdf' && file.role === 'source')),
   );
-  const needsLabel = ['figure', 'table', 'math', 'reference', 'cite'].includes(kind);
+  const needsLabel = ['figure', 'table', 'math', 'reference'].includes(kind);
   return (
     <Dialog.Root
       open={Boolean(dialog)}
@@ -62,6 +68,7 @@ export function LatexToolbar({
           setKind('heading');
           setRows(2);
           setColumns(2);
+          setManualCite(false);
           setError('');
           setDialog({ value, anchor: getAnchor() });
         } else setDialog(undefined);
@@ -91,7 +98,10 @@ export function LatexToolbar({
               }
               const form = new FormData(event.currentTarget);
               const read = (name: string) => String(form.get(name) ?? '').trim();
-              const label = read('label');
+              const label =
+                kind === 'cite' && !manualCite
+                  ? (sources.data?.find((source) => source.id === read('source'))?.cite_key ?? '')
+                  : read('label');
               if (label && !validLatexLabel(label)) {
                 setError('Используйте буквы, цифры, дефис, точку, подчёркивание или двоеточие.');
                 return;
@@ -153,15 +163,31 @@ export function LatexToolbar({
                   element = { kind, label, expression: text };
                   break;
                 case 'reference':
-                case 'cite':
                   if (!label) return;
                   element = {
                     kind: 'reference',
                     label,
-                    command:
-                      kind === 'cite' ? 'cite' : read('refType') === 'eqref' ? 'eqref' : 'ref',
+                    command: read('refType') === 'eqref' ? 'eqref' : 'ref',
                   };
                   break;
+                case 'cite': {
+                  if (!label) {
+                    setError('Выберите источник.');
+                    return;
+                  }
+                  const pages = read('pages');
+                  if (pages && !/^\d{1,6}(?:\s*[-–]\s*\d{1,6})?$/.test(pages)) {
+                    setError('Укажите страницу или диапазон, например 12–15.');
+                    return;
+                  }
+                  element = {
+                    kind: 'reference',
+                    label,
+                    command: 'cite',
+                    pages: pages.replace(/\s*[-–]\s*/g, '--'),
+                  };
+                  break;
+                }
               }
               if (
                 (['heading', 'quote', 'bold', 'italic', 'list', 'math'].includes(kind) && !text) ||
@@ -301,12 +327,67 @@ export function LatexToolbar({
                 </label>
               )}
               {needsLabel && (
-                <FormField
-                  name="label"
-                  label={kind === 'cite' ? 'Ключ источника' : 'Метка'}
-                  required={kind === 'cite' || kind === 'reference'}
-                  hint={kind === 'cite' ? 'Ключ записи из references.bib.' : undefined}
-                />
+                <FormField name="label" label="Метка" required={kind === 'reference'} />
+              )}
+              {kind === 'cite' && (
+                <>
+                  {!manualCite && (
+                    <>
+                      {sources.isPending && <LoadingState>Загружаем источники…</LoadingState>}
+                      {sources.isError && (
+                        <ErrorState
+                          error={sources.error}
+                          retry={() => void sources.refetch()}
+                          retrying={sources.isFetching}
+                        />
+                      )}
+                      {sources.data?.length === 0 && (
+                        <p className="text-sm text-muted-foreground">
+                          Добавьте запись во вкладке «Источники».
+                        </p>
+                      )}
+                      {!!sources.data?.length && (
+                        <label className="block space-y-1 text-sm font-medium">
+                          <span>Источник из библиотеки</span>
+                          <select className={fieldClass} name="source" defaultValue="" required>
+                            <option value="" disabled>
+                              Выберите источник
+                            </option>
+                            {sources.data.map((source) => (
+                              <option key={source.id} value={source.id}>
+                                {[
+                                  source.record.title,
+                                  source.record.authors?.[0],
+                                  source.record.year,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </>
+                  )}
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={manualCite}
+                      onChange={(event) => {
+                        setManualCite(event.target.checked);
+                        setError('');
+                      }}
+                    />{' '}
+                    Использовать ключ из references.bib
+                  </label>
+                  {manualCite && <FormField name="label" label="Ключ источника" required />}
+                  <FormField
+                    name="pages"
+                    label="Страница или диапазон"
+                    maxLength={20}
+                    placeholder="12–15"
+                  />
+                </>
               )}
             </div>
             {error && (
@@ -320,7 +401,14 @@ export function LatexToolbar({
                   Отмена
                 </Button>
               </Dialog.Close>
-              <Button type="submit" disabled={disabled || (kind === 'figure' && !figures.length)}>
+              <Button
+                type="submit"
+                disabled={
+                  disabled ||
+                  (kind === 'figure' && !figures.length) ||
+                  (kind === 'cite' && !manualCite && !sources.data?.length)
+                }
+              >
                 Вставить элемент
               </Button>
             </div>
