@@ -16,6 +16,7 @@ from app.core.pagination import split_page
 from app.modules.llm import service as llm
 from app.modules.materials import service as materials
 from app.modules.projects import service as projects
+from app.modules.projects.history import ProjectChange, Writer
 from app.modules.projects.models import Project
 from app.modules.vkr_proposals.models import Proposal, ProposalBlob
 from app.modules.vkr_proposals.schemas import (
@@ -23,10 +24,11 @@ from app.modules.vkr_proposals.schemas import (
     VkrProposalBuild,
     VkrProposalCreate,
     VkrProposalHunk,
+    VkrProposalHunkDecision,
     VkrProposalInfo,
     VkrProposalList,
 )
-from app.modules.vkr_proposals.snapshot import MaterialContext, Snapshot, SnapshotFile
+from app.modules.vkr_proposals.snapshot import MaterialContext, Snapshot, SnapshotFile, apply_hunk
 
 Enqueue = Callable[[UUID], Awaitable[None]]
 ENQUEUE_TIMEOUT_S = 5
@@ -152,6 +154,87 @@ async def preview(session: AsyncSession, project: Project, proposal_id: UUID) ->
     if data is None:
         raise AppError(ErrorCode.NOT_FOUND, "Черновой PDF пока недоступен.", 404)
     return data
+
+
+async def decide_hunk(
+    session: AsyncSession,
+    project: Project,
+    proposal_id: UUID,
+    hunk_id: UUID,
+    data: VkrProposalHunkDecision,
+    events: EventPublisher,
+) -> VkrProposalHunk:
+    require_thesis(project)
+    project_id = project.id
+    # Как при удалении проекта: сначала строка проекта, затем строка предложения.
+    if data.decision == "accept":
+        await projects.lock_snapshot_revision(session, project_id)
+    row = await session.scalar(
+        select(Proposal)
+        .where(Proposal.project_id == project_id, Proposal.id == proposal_id)
+        .options(undefer(Proposal.hunks), undefer(Proposal.snapshot))
+        .with_for_update()
+    )
+    if row is None:
+        raise not_found()
+    hunks = [VkrProposalHunk.model_validate(item) for item in row.hunks]
+    index = next((index for index, hunk in enumerate(hunks) if hunk.id == hunk_id), None)
+    if index is None:
+        raise AppError(ErrorCode.NOT_FOUND, "Фрагмент предложения не найден.", 404)
+    hunk = hunks[index]
+    decision_status = "accepted" if data.decision == "accept" else "rejected"
+    if hunk.status == decision_status:
+        await session.commit()
+        return hunk
+    if hunk.status != "pending":
+        raise _decision_conflict(hunk)
+
+    change: ProjectChange | None = None
+    if data.decision == "reject":
+        hunk.status = "rejected"
+    else:
+        snapshot = Snapshot.model_validate(row.snapshot)
+        base = snapshot.files.get(hunk.path)
+        writer = Writer(events, "ai", project.owner_id)
+        try:
+            async with session.begin_nested():
+                changeset_id, change = await projects.apply_proposal_text(
+                    session,
+                    writer,
+                    project_id,
+                    hunk.path,
+                    base.file_id if base else None,
+                    lambda current: apply_hunk(hunk, base.content if base else None, current),
+                )
+        except AppError as error:
+            if error.code not in {ErrorCode.PROPOSAL_CONFLICT, ErrorCode.ALREADY_EXISTS}:
+                raise
+            hunk.status = "stale"
+        else:
+            hunk.status = "accepted"
+            hunk.changeset_id = changeset_id
+    row.hunks = [item.model_dump(mode="json") for item in hunks]
+    await session.commit()
+    if change is not None:
+        await change.publish()
+    await publish(events, project_id, proposal_id, row.status)
+    if hunk.status == "stale":
+        raise _decision_conflict(hunk)
+    return hunk
+
+
+def _decision_conflict(hunk: VkrProposalHunk) -> AppError:
+    message = (
+        "Исходный фрагмент изменился. Запросите новое предложение."
+        if hunk.status == "stale"
+        else "Решение по этому фрагменту уже сохранено."
+    )
+    return AppError(
+        ErrorCode.PROPOSAL_CONFLICT,
+        message,
+        409,
+        {"hunk_id": str(hunk.id), "status": hunk.status},
+    )
 
 
 async def publish(

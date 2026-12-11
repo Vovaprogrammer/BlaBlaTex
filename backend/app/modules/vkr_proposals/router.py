@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response
 
 from app.core.db import DbSession
-from app.core.errors import not_implemented
+from app.core.events import EventsDep
 from app.modules.llm.dependencies import AppSettings
 from app.modules.projects.dependencies import BrowserOwnedProject
 from app.modules.vkr_proposals import service, tasks
@@ -81,6 +81,8 @@ async def decide_vkr_proposal_hunk(
     proposal_id: UUID,
     hunk_id: UUID,
     data: VkrProposalHunkDecision,
+    session: DbSession,
+    events: EventsDep,
 ) -> VkrProposalHunk:
     """Принять или отклонить один фрагмент предложения."""
-    raise not_implemented()
+    return await service.decide_hunk(session, project, proposal_id, hunk_id, data, events)
