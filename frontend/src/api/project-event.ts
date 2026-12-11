@@ -43,6 +43,10 @@ const events = [
     usage: z.object({ tokens_in: count, tokens_out: count }),
   }),
   envelope('plan.updated', { status: z.enum(['draft', 'confirmed']), updated_at: z.string() }),
+  envelope('vkr.proposal.updated', {
+    proposal_id: z.string(),
+    status: z.enum(['queued', 'running', 'done', 'failed']),
+  }),
   envelope('project.locked', run),
   envelope('project.unlocked', run),
 ] as const;

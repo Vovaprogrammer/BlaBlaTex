@@ -81,11 +81,13 @@ class EventType(StrEnum):
     PROJECT_LOCKED = "project.locked"
     PROJECT_UNLOCKED = "project.unlocked"
     PLAN_UPDATED = "plan.updated"
+    VKR_PROPOSAL_UPDATED = "vkr.proposal.updated"
 
 
 # Кто изменил файл — те же значения, что у автора changeset (раздел 5).
 Author = Literal["user", "ai", "mcp", "template", "system"]
 BuildDocument = Literal["main", "electronic", "slides", "handout"]
+VkrProposalStatus = Literal["queued", "running", "done", "failed"]
 
 
 class EventData(BaseModel):
@@ -190,6 +192,11 @@ class PlanUpdatedData(EventData):
     updated_at: datetime
 
 
+class VkrProposalUpdatedData(EventData):
+    proposal_id: UUID
+    status: VkrProposalStatus
+
+
 # Тип события → модель его data.
 EVENT_DATA: dict[EventType, type[EventData]] = {
     EventType.FILE_CHANGED: FileChangedData,
@@ -206,6 +213,7 @@ EVENT_DATA: dict[EventType, type[EventData]] = {
     EventType.PROJECT_LOCKED: ProjectLockedData,
     EventType.PROJECT_UNLOCKED: ProjectUnlockedData,
     EventType.PLAN_UPDATED: PlanUpdatedData,
+    EventType.VKR_PROPOSAL_UPDATED: VkrProposalUpdatedData,
 }
 
 

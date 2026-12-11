@@ -657,6 +657,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{pid}/vkr/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Vkr Proposals
+         * @description Предложения проекта, новые первыми.
+         */
+        get: operations["list_vkr_proposals_api_v1_projects__pid__vkr_proposals_get"];
+        put?: never;
+        /**
+         * Create Vkr Proposal
+         * @description Сохранить базовую редакцию и поставить предложение в очередь.
+         */
+        post: operations["create_vkr_proposal_api_v1_projects__pid__vkr_proposals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/proposals/{proposal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Proposal
+         * @description Отчёт, состояние черновой сборки и фрагменты предложения.
+         */
+        get: operations["get_vkr_proposal_api_v1_projects__pid__vkr_proposals__proposal_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/proposals/{proposal_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Proposal Preview
+         * @description PDF черновой сборки, если он получен.
+         */
+        get: operations["get_vkr_proposal_preview_api_v1_projects__pid__vkr_proposals__proposal_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/proposals/{proposal_id}/hunks/{hunk_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Decide Vkr Proposal Hunk
+         * @description Принять или отклонить один фрагмент предложения.
+         */
+        put: operations["decide_vkr_proposal_hunk_api_v1_projects__pid__vkr_proposals__proposal_id__hunks__hunk_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/changesets/{cid}/diff": {
         parameters: {
             query?: never;
@@ -1551,7 +1635,7 @@ export interface components {
          * @description Коды ошибок из таблицы architecture.md 9.2.
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "already_exists" | "revert_conflict" | "file_conflict" | "payload_too_large" | "unsupported_file_type" | "project_locked" | "quota_exceeded" | "rate_limited" | "internal" | "not_implemented";
+        ErrorCode: "validation_error" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "already_exists" | "revert_conflict" | "proposal_conflict" | "file_conflict" | "payload_too_large" | "unsupported_file_type" | "project_locked" | "quota_exceeded" | "rate_limited" | "internal" | "not_implemented";
         /** ErrorPart */
         ErrorPart: {
             /**
@@ -2117,7 +2201,7 @@ export interface components {
          * ProjectEvent
          * @description Одно событие потока; его тип — в поле event.
          */
-        ProjectEvent: components["schemas"]["FileChangedEvent"] | components["schemas"]["FileDeletedEvent"] | components["schemas"]["FileMovedEvent"] | components["schemas"]["MaterialReadyEvent"] | components["schemas"]["BuildStartedEvent"] | components["schemas"]["BuildFinishedEvent"] | components["schemas"]["RunStartedEvent"] | components["schemas"]["RunDeltaEvent"] | components["schemas"]["RunToolCallEvent"] | components["schemas"]["RunToolResultEvent"] | components["schemas"]["RunFinishedEvent"] | components["schemas"]["ProjectLockedEvent"] | components["schemas"]["ProjectUnlockedEvent"] | components["schemas"]["PlanUpdatedEvent"];
+        ProjectEvent: components["schemas"]["FileChangedEvent"] | components["schemas"]["FileDeletedEvent"] | components["schemas"]["FileMovedEvent"] | components["schemas"]["MaterialReadyEvent"] | components["schemas"]["BuildStartedEvent"] | components["schemas"]["BuildFinishedEvent"] | components["schemas"]["RunStartedEvent"] | components["schemas"]["RunDeltaEvent"] | components["schemas"]["RunToolCallEvent"] | components["schemas"]["RunToolResultEvent"] | components["schemas"]["RunFinishedEvent"] | components["schemas"]["ProjectLockedEvent"] | components["schemas"]["ProjectUnlockedEvent"] | components["schemas"]["PlanUpdatedEvent"] | components["schemas"]["VkrProposalUpdatedEvent"];
         /** ProjectList */
         ProjectList: {
             /**
@@ -2926,6 +3010,147 @@ export interface components {
             status: "mapped" | "stale" | "unavailable";
             /** First Page */
             first_page?: number | null;
+        };
+        /** VkrProposal */
+        VkrProposal: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Section Id */
+            section_id: string | null;
+            /** Base Revision */
+            base_revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "done" | "failed";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Summary */
+            summary: string;
+            /** Error */
+            error: string | null;
+            build: components["schemas"]["VkrProposalBuild"] | null;
+            /** Hunks */
+            hunks: components["schemas"]["VkrProposalHunk"][];
+        };
+        /** VkrProposalBuild */
+        VkrProposalBuild: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "error" | "timeout";
+            /** Pages */
+            pages: number | null;
+            /** Errors */
+            errors: components["schemas"]["BuildError"][];
+            /** Has Pdf */
+            has_pdf: boolean;
+        };
+        /** VkrProposalCreate */
+        VkrProposalCreate: {
+            /** Text */
+            text: string;
+            /** Section Id */
+            section_id?: string | null;
+        };
+        /** VkrProposalHunk */
+        VkrProposalHunk: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Path */
+            path: string;
+            /** Start Line */
+            start_line: number | null;
+            /** Before */
+            before: string | null;
+            /** After */
+            after: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "accepted" | "rejected" | "stale";
+            /** Changeset Id */
+            changeset_id: string | null;
+        };
+        /** VkrProposalHunkDecision */
+        VkrProposalHunkDecision: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "accept" | "reject";
+        };
+        /** VkrProposalInfo */
+        VkrProposalInfo: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Section Id */
+            section_id: string | null;
+            /** Base Revision */
+            base_revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "done" | "failed";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+        };
+        /** VkrProposalList */
+        VkrProposalList: {
+            /** Items */
+            items: components["schemas"]["VkrProposalInfo"][];
+            /** Has More */
+            has_more: boolean;
+        };
+        /** VkrProposalUpdatedData */
+        VkrProposalUpdatedData: {
+            /**
+             * Proposal Id
+             * Format: uuid
+             */
+            proposal_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "done" | "failed";
+        };
+        /** VkrProposalUpdatedEvent */
+        VkrProposalUpdatedEvent: {
+            /**
+             * Id
+             * @description Номер события; с ним клиент переподключается в Last-Event-ID
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "vkr.proposal.updated";
+            data: components["schemas"]["VkrProposalUpdatedData"];
         };
         /** VkrScanList */
         VkrScanList: {
@@ -4726,6 +4951,221 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VkrSearchOut"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_vkr_proposals_api_v1_projects__pid__vkr_proposals_get: {
+        parameters: {
+            query?: {
+                before?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrProposalList"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_vkr_proposal_api_v1_projects__pid__vkr_proposals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrProposalCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrProposalInfo"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_proposal_api_v1_projects__pid__vkr_proposals__proposal_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrProposal"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_proposal_preview_api_v1_projects__pid__vkr_proposals__proposal_id__preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decide_vkr_proposal_hunk_api_v1_projects__pid__vkr_proposals__proposal_id__hunks__hunk_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: string;
+                hunk_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrProposalHunkDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrProposalHunk"];
                 };
             };
             /** @description Неверные данные запроса */
