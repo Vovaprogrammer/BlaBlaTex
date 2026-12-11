@@ -59,6 +59,13 @@ async def deletes_paused(connection: AsyncConnection) -> AsyncIterator[None]:
         await connection.execute(select(func.pg_advisory_unlock(*BACKUP_LOCK)))
 
 
+async def hold_for_write(session: AsyncSession, sha256: str) -> None:
+    """Удерживает существующий blob, пока вызывающий добавляет или переносит ссылку."""
+    # Вызывающий может уже менять строки, которые запишет после проверки blob.
+    with session.no_autoflush:
+        await session.execute(select(func.pg_advisory_xact_lock_shared(lock_key(sha256))))
+
+
 async def put_held(session: AsyncSession, storage: Storage, data: bytes | BinaryIO) -> str:
     """Кладёт blob и держит на нём замок записи до конца транзакции; возвращает sha256.
 
@@ -66,9 +73,7 @@ async def put_held(session: AsyncSession, storage: Storage, data: bytes | Binary
     же blob между записью и замком, он кладётся снова: после замка уборка его уже не тронет.
     """
     sha256 = await _put(storage, data)
-    # Без autoflush: вызывающий мог уже начать строку со ссылкой, но ещё её не дописал.
-    with session.no_autoflush:
-        await session.execute(select(func.pg_advisory_xact_lock_shared(lock_key(sha256))))
+    await hold_for_write(session, sha256)
     if not await storage.exists(sha256):
         await _put(storage, data)
     return sha256

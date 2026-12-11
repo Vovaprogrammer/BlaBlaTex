@@ -9,11 +9,10 @@ from fastapi.routing import APIRoute
 from starlette.types import Message
 
 from app.core.db import DbSession
-from app.core.errors import not_implemented
 from app.core.storage import StorageDep
-from app.modules.projects.dependencies import OwnedProject
+from app.modules.projects.dependencies import OwnedProject, UserWriter
 from app.modules.projects.service import MB, UPLOAD_FILE_MAX_BYTES
-from app.modules.vkr_imports import service, tasks
+from app.modules.vkr_imports import apply, service, tasks
 from app.modules.vkr_imports.schemas import (
     VkrImportApplied,
     VkrImportApplyRequest,
@@ -77,9 +76,11 @@ async def upload_vkr_docx(
 
 
 @router.post("/text", status_code=201)
-async def paste_vkr_text(project: OwnedProject, data: VkrImportText) -> VkrImportInfo:
+async def paste_vkr_text(
+    project: OwnedProject, data: VkrImportText, session: DbSession
+) -> VkrImportInfo:
     """Подготовить черновик из обычного текста."""
-    raise not_implemented()
+    return await apply.paste(session, project, data)
 
 
 @router.get("/{import_id}")
@@ -92,15 +93,20 @@ async def get_vkr_import(
 
 @router.post("/{import_id}/previews", status_code=201)
 async def preview_vkr_import(
-    project: OwnedProject, import_id: UUID, data: VkrImportPreviewRequest
+    project: OwnedProject, import_id: UUID, data: VkrImportPreviewRequest, session: DbSession
 ) -> VkrImportPreview:
     """Подготовить правки для выбранного режима и исходной редакции."""
-    raise not_implemented()
+    return await apply.preview(session, project, import_id, data)
 
 
 @router.put("/{import_id}/apply")
 async def apply_vkr_import(
-    project: OwnedProject, import_id: UUID, data: VkrImportApplyRequest
+    project: OwnedProject,
+    import_id: UUID,
+    data: VkrImportApplyRequest,
+    session: DbSession,
+    writer: UserWriter,
+    storage: StorageDep,
 ) -> VkrImportApplied:
     """Применить подтверждённый предпросмотр одной записью истории."""
-    raise not_implemented()
+    return await apply.apply(session, project, import_id, data.preview_id, writer, storage)
