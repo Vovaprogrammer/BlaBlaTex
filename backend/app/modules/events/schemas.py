@@ -24,6 +24,7 @@ from app.core.events import (
     RunStartedData,
     RunToolCallData,
     RunToolResultData,
+    VkrProposalUpdatedData,
 )
 
 
@@ -101,6 +102,11 @@ class PlanUpdatedEvent(_Event):
     data: PlanUpdatedData
 
 
+class VkrProposalUpdatedEvent(_Event):
+    event: Literal["vkr.proposal.updated"]
+    data: VkrProposalUpdatedData
+
+
 class ProjectEvent(
     RootModel[
         Annotated[
@@ -117,7 +123,8 @@ class ProjectEvent(
             | RunFinishedEvent
             | ProjectLockedEvent
             | ProjectUnlockedEvent
-            | PlanUpdatedEvent,
+            | PlanUpdatedEvent
+            | VkrProposalUpdatedEvent,
             Field(discriminator="event"),
         ]
     ]

@@ -337,6 +337,11 @@ report_plans   project_id (pk), plan jsonb, status (draft|confirmed), created_at
 | `PUT/GET/DELETE /projects/{pid}/vkr/scans/{slot}` | загрузить или заменить, скачать либо удалить подписанный скан | 5 |
 | `POST /projects/{pid}/vkr/defense` | создать исходники презентации, раздатки и доклада → `DefenseMaterials` | 5 |
 | `GET /projects/{pid}/vkr/defense/speech` | скачать сохранённый текст доклада | 5 |
+| `POST /projects/{pid}/vkr/proposals` | сохранить базовую редакцию и поставить предложение в очередь → `202 VkrProposalInfo` | 5 |
+| `GET /projects/{pid}/vkr/proposals?before&limit` | список предложений → `VkrProposalList` | 5 |
+| `GET /projects/{pid}/vkr/proposals/{proposal_id}` | отчёт, состояние сборки и фрагменты → `VkrProposal` | 5 |
+| `GET /projects/{pid}/vkr/proposals/{proposal_id}/preview` | PDF черновой сборки | 5 |
+| `PUT /projects/{pid}/vkr/proposals/{proposal_id}/hunks/{hunk_id}` | принять или отклонить фрагмент → `VkrProposalHunk` | 5 |
 | `GET /projects/{pid}/vkr/outline` | оглавление и контекст текущих исходников → `VkrOutline` | 5 |
 | `GET /projects/{pid}/vkr/outline/{section_id}/page?build_id&source_revision` | первая страница раздела в выбранном PDF → `VkrPage` | 5 |
 | `GET /projects/{pid}/vkr/search?q&max_results&section_id&source_revision` | поиск по исходникам карты → `VkrSearchOut` | 5 |
@@ -395,6 +400,11 @@ report_plans   project_id (pk), plan jsonb, status (draft|confirmed), created_at
 
 - Ответ `200 DefenseMaterials` содержит `slides: defense/slides.tex`, `handout: defense/handout.tex`, `slide_content: defense/slides-content.tex` и `speech: defense/speech.md`. Созданные файлы входят в один changeset с автором `template`. Повтор возвращает те же пути и сохраняет существующий текст. Конфликт с папкой или нетекстовым файлом даёт `409` и оставляет дерево целым. Чужой проект и проект другого вида дают `404`.
 - Доклад редактируется через обычный `PUT /projects/{pid}/files/defense/speech.md` с `If-Match`. `GET /projects/{pid}/vkr/defense/speech` отдаёт текст в UTF-8 с `ETag`, `X-Content-Type-Options: nosniff` и `Content-Disposition: attachment` с именем `speech.md`. До сохранения файла — `404`.
+
+**Черновые предложения ВКР.** Все адреса предложений доступны владельцу с cookie. Токен даёт `403`, чужой проект, проект другого вида, чужое или неизвестное предложение либо фрагмент дают `404`.
+- При создании передаются `text` (запрос студента) и необязательный `section_id` (раздел интерфейса). `VkrProposalInfo` содержит идентификатор, раздел, версию файлов проекта `base_revision`, даты и состояние `queued|running|done|failed`. Фоновый прогон работает со снимком и не блокирует правки студента. Список отдаёт новые предложения первыми. `before` — последнее предложение предыдущей страницы (неизвестное даёт `422`), `limit` — от 1 до 100, по умолчанию 50.
+- Детали добавляют `summary`, `error`, `build` (результат с состоянием `ok|error|timeout`, страницами, ошибками и признаком PDF) и `hunks`. Фрагмент содержит путь, начальную строку в базовой редакции, тексты `before` и `after`, статус `pending|accepted|rejected|stale` и `changeset_id`, если принят. `before=null` означает новый файл, `after=null` — удаление файла. Неуспешная черновая сборка показывается в отчёте. PDF черновика отдаётся с типом `application/pdf`; пока PDF нет, адрес предпросмотра даёт `404`. Черновой PDF не участвует в рабочих сборках и отправках.
+- Решение `{decision: "accept"|"reject"}` меняет один фрагмент. Принятие создаёт отдельную запись истории с возможностью отката. Отказ не меняет файлы. Повтор принятого или отклонённого решения возвращает сохранённый фрагмент с `200`. Противоположное решение и попытка применить изменённый фрагмент дают `409 proposal_conflict`. Во втором случае фрагмент получает статус `stale`. Независимые правки в том же файле сохраняются.
 
 **Карта ВКР.** `GET /projects/{pid}/vkr/outline` возвращает `VkrOutline` {source_revision, sections, introduction, incomplete}. Доступна владельцу с cookie и по токену. Чужой проект даёт `404`, проект другого вида даёт `422`.
 - `sections` — дерево в порядке подключения из основного файла. Узел содержит {section_id, kind, title, heading, ranges, captions, opening_sentences, children}. `kind` принимает `chapter|section|subsection|subsubsection`. `heading` и элементы `ranges` имеют форму {path, start_line, end_line, version}. `ranges` включает текст дочерних разделов. Строки с 1, обе границы включительны. `version` совпадает с версией файла в `ETag` и `read_file`.
@@ -628,6 +638,7 @@ report_plans   project_id (pk), plan jsonb, status (draft|confirmed), created_at
 | method_not_allowed | 405 |
 | already_exists | 409 |
 | revert_conflict | 409 |
+| proposal_conflict | 409 |
 | file_conflict | 412 |
 | payload_too_large | 413 |
 | unsupported_file_type | 415 |
@@ -708,6 +719,7 @@ report_plans   project_id (pk), plan jsonb, status (draft|confirmed), created_at
 | `project.locked` | `{run_id}` |
 | `project.unlocked` | `{run_id}` |
 | `plan.updated` | `{status, updated_at}` |
+| `vkr.proposal.updated` | `{proposal_id, status}` |
 
 `summary` — короткая строка для карточки в чате, например «Изменён sections/progress.tex (+12 −3)».
 
@@ -718,6 +730,8 @@ report_plans   project_id (pk), plan jsonb, status (draft|confirmed), created_at
 `document` у событий сборки совпадает с `BuildOut.document`. У события, записанного до B5.2, вид по умолчанию — `main`.
 
 `plan.updated` — план отчёта сохранён: ИИ составил новый, студент изменил или подтвердил (9.1, «План отчёта»). `status` и `updated_at` — как в `PlanOut`; сам план вкладка перезапрашивает `GET /projects/{pid}/plan`.
+
+`vkr.proposal.updated` сообщает об изменении состояния предложения или фрагмента. Отчёт и фрагменты вкладка запрашивает по адресу предложения (9.1). Рабочие события `file.*` появляются только после принятия фрагмента.
 
 ### 9.4 ProjectTools и точки входа агента (бэкенд ↔ агент; MCP повторяет тот же набор через REST)
 
