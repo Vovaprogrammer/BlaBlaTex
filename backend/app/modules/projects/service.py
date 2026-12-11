@@ -287,6 +287,24 @@ async def list_projects(session: AsyncSession, owner_id: uuid.UUID) -> list[Proj
     return list(result)
 
 
+@dataclass(frozen=True)
+class ProjectMetadata:
+    owner_id: uuid.UUID
+    title: str
+
+
+async def get_project_metadata(
+    session: AsyncSession, authorized_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, ProjectMetadata]:
+    """Данные карточек проектов, доступ к списку идентификаторов проверен вызывающим."""
+    if not authorized_ids:
+        return {}
+    rows = await session.execute(
+        select(Project.id, Project.owner_id, Project.title).where(Project.id.in_(authorized_ids))
+    )
+    return {row.id: ProjectMetadata(row.owner_id, row.title) for row in rows}
+
+
 async def owner_project_ids(session: AsyncSession, owner_id: uuid.UUID) -> list[uuid.UUID]:
     """Идентификаторы проектов, принадлежащих пользователю."""
     return list(await session.scalars(select(Project.id).where(Project.owner_id == owner_id)))
