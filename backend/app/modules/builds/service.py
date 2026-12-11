@@ -669,6 +669,26 @@ async def _produce(
     return build, False, artifacts
 
 
+async def compile_snapshot(
+    storage: Storage, compiler: CompilerClient, files: list[File], main: str, engine: Engine
+) -> tuple[Build, bytes | None]:
+    """Сборка снимка без записи в builds и без событий рабочей сборки."""
+    problem = find_input_problem(files, main)
+    if problem is not None:
+        return _failure(engine, problem.message), None
+    try:
+        inputs = await asyncio.to_thread(_build_inputs, files, [])
+        archive = await _pack(storage, inputs)
+        result = await compiler.compile(archive, main=main, engine=engine)
+    except CompilerError:
+        return _failure(engine, "Компилятор сейчас недоступен. Попробуйте позже."), None
+    except BlobNotFoundError:
+        return _failure(engine, "Потерян файл, подключённый к черновой сборке."), None
+    sources = {file.path: file.content for file in files if file.content is not None}
+    build, artifacts = await _read_result(result, sources, engine)
+    return build, artifacts.pdf
+
+
 async def _problem_key(
     compiler: CompilerClient, files: list[File], engine: Engine, main: str, document: BuildDocument
 ) -> str | None:

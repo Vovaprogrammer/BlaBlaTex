@@ -18,6 +18,7 @@ from app.modules.projects import filetypes, service
 from app.modules.projects.models import Project, VkrScan
 from app.modules.projects.paths import InvalidPathError, validate_path
 from app.modules.projects.vkr_schemas import ScanMime, ScanSlot
+from app.modules.vkr_proposals import references as proposal_references
 
 _SCAN_TYPES: dict[str, ScanMime] = {
     ".pdf": "application/pdf",
@@ -174,6 +175,8 @@ async def delete_scan(
 
 
 async def delete_project(session: AsyncSession, storage: Storage, project: Project) -> None:
-    sha256s = await service.delete_project(session, project)
+    await service.lock_snapshot_revision(session, project.id)
+    sha256s = await proposal_references.project_blobs(session, [project.id])
+    sha256s |= await service.delete_project(session, project)
     if sha256s:
         await blobs_service.delete_unreferenced(session, storage, sha256s)
