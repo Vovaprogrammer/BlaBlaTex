@@ -4655,6 +4655,584 @@
           }
         ]
       }
+    },
+    "/api/v1/projects/{pid}/vkr/sources": {
+      "get": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "List Sources",
+        "description": "Библиотека проекта.",
+        "operationId": "list_sources_api_v1_projects__pid__vkr_sources_get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrSourceList"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Add Source",
+        "description": "Добавляет подтверждённую запись или возвращает существующую.",
+        "operationId": "add_source_api_v1_projects__pid__vkr_sources_post",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VkrSourceCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrSourceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Сетевой источник недоступен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/sources/catalog": {
+      "get": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Search Sources",
+        "description": "Поиск в Crossref и OpenAlex по DOI, ISBN или названию.",
+        "operationId": "search_sources_api_v1_projects__pid__vkr_sources_catalog_get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 250,
+              "title": "Query"
+            }
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "doi",
+                "isbn",
+                "title"
+              ],
+              "type": "string",
+              "default": "title",
+              "title": "By"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20,
+              "minimum": 1,
+              "default": 10,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrCatalogResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Сетевой источник недоступен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/sources/resolve": {
+      "post": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Resolve Source",
+        "description": "Предпросмотр записи из каталога, с сайта или из PDF.",
+        "operationId": "resolve_source_api_v1_projects__pid__vkr_sources_resolve_post",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/VkrCatalogSource"
+                  },
+                  {
+                    "$ref": "#/components/schemas/VkrWebsiteSource"
+                  },
+                  {
+                    "$ref": "#/components/schemas/VkrPdfSource"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "method",
+                  "mapping": {
+                    "crossref": "#/components/schemas/VkrCatalogSource",
+                    "openalex": "#/components/schemas/VkrCatalogSource",
+                    "website": "#/components/schemas/VkrWebsiteSource",
+                    "pdf": "#/components/schemas/VkrPdfSource"
+                  }
+                },
+                "title": "Data"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrSourceCandidate"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Сетевой источник недоступен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/sources/{source_id}": {
+      "get": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Get Source",
+        "description": "Запись библиотеки по идентификатору.",
+        "operationId": "get_source_api_v1_projects__pid__vkr_sources__source_id__get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrSourceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Update Source",
+        "description": "Заменяет библиографические поля или связь с PDF.",
+        "operationId": "update_source_api_v1_projects__pid__vkr_sources__source_id__patch",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VkrSourcePatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrSourceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Delete Source",
+        "description": "Удаляет запись библиотеки.",
+        "operationId": "delete_source_api_v1_projects__pid__vkr_sources__source_id__delete",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8547,6 +9125,59 @@
         "type": "object",
         "title": "VkrAssignmentRow"
       },
+      "VkrCatalogResult": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VkrSourceCandidate"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "unavailable": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "crossref",
+                "openalex"
+              ]
+            },
+            "type": "array",
+            "title": "Unavailable"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "unavailable"
+        ],
+        "title": "VkrCatalogResult"
+      },
+      "VkrCatalogSource": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "crossref",
+              "openalex"
+            ],
+            "title": "Method"
+          },
+          "external_id": {
+            "type": "string",
+            "maxLength": 250,
+            "minLength": 1,
+            "title": "External Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "method",
+          "external_id"
+        ],
+        "title": "VkrCatalogSource"
+      },
       "VkrConsultant": {
         "properties": {
           "full_name": {
@@ -8618,6 +9249,25 @@
         "type": "object",
         "title": "VkrDataPatch",
         "description": "В переданном разделе меняются только переданные поля; null очищает раздел."
+      },
+      "VkrManualSource": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "const": "manual",
+            "title": "Method"
+          },
+          "record": {
+            "$ref": "#/components/schemas/VkrSourceRecord"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "method",
+          "record"
+        ],
+        "title": "VkrManualSource"
       },
       "VkrOutline": {
         "properties": {
@@ -8692,6 +9342,34 @@
           "status"
         ],
         "title": "VkrPage"
+      },
+      "VkrPdfSource": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "const": "pdf",
+            "title": "Method"
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Path"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "method",
+          "path",
+          "version"
+        ],
+        "title": "VkrPdfSource"
       },
       "VkrScanList": {
         "properties": {
@@ -8806,6 +9484,407 @@
           "items"
         ],
         "title": "VkrSearchOut"
+      },
+      "VkrSourceCandidate": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "crossref",
+              "openalex",
+              "website",
+              "pdf"
+            ],
+            "title": "Method"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          },
+          "record": {
+            "$ref": "#/components/schemas/VkrSourceRecord"
+          },
+          "needs_review": {
+            "type": "boolean",
+            "title": "Needs Review"
+          }
+        },
+        "type": "object",
+        "required": [
+          "method",
+          "record",
+          "needs_review"
+        ],
+        "title": "VkrSourceCandidate"
+      },
+      "VkrSourceCreate": {
+        "properties": {
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VkrManualSource"
+              },
+              {
+                "$ref": "#/components/schemas/VkrCatalogSource"
+              },
+              {
+                "$ref": "#/components/schemas/VkrWebsiteSource"
+              },
+              {
+                "$ref": "#/components/schemas/VkrPdfSource"
+              }
+            ],
+            "title": "Source",
+            "discriminator": {
+              "propertyName": "method",
+              "mapping": {
+                "crossref": "#/components/schemas/VkrCatalogSource",
+                "manual": "#/components/schemas/VkrManualSource",
+                "openalex": "#/components/schemas/VkrCatalogSource",
+                "pdf": "#/components/schemas/VkrPdfSource",
+                "website": "#/components/schemas/VkrWebsiteSource"
+              }
+            }
+          },
+          "pdf_path": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf Path"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source"
+        ],
+        "title": "VkrSourceCreate"
+      },
+      "VkrSourceList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VkrSourceOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "VkrSourceList"
+      },
+      "VkrSourceOut": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "crossref",
+              "openalex",
+              "website",
+              "pdf"
+            ],
+            "title": "Method"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          },
+          "record": {
+            "$ref": "#/components/schemas/VkrSourceRecord"
+          },
+          "needs_review": {
+            "type": "boolean",
+            "title": "Needs Review"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "cite_key": {
+            "type": "string",
+            "title": "Cite Key"
+          },
+          "pdf": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VkrSourcePdf"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "method",
+          "record",
+          "needs_review",
+          "id",
+          "cite_key"
+        ],
+        "title": "VkrSourceOut"
+      },
+      "VkrSourcePatch": {
+        "properties": {
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VkrSourceRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pdf_path": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf Path"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "VkrSourcePatch"
+      },
+      "VkrSourcePdf": {
+        "properties": {
+          "file_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "File Id"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "ready",
+              "failed",
+              "stale"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file_id",
+          "path",
+          "version",
+          "status"
+        ],
+        "title": "VkrSourcePdf"
+      },
+      "VkrSourceRecord": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "book",
+              "article",
+              "standard",
+              "law",
+              "thesis",
+              "website"
+            ],
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "authors": {
+            "items": {
+              "type": "string",
+              "maxLength": 250,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Authors"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9999.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "publication": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 250,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 250,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 250,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 250,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 250,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 250,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doi"
+          },
+          "isbn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 250,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isbn"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "accessed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accessed On"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "title"
+        ],
+        "title": "VkrSourceRecord",
+        "description": "Библиографические поля: неизвестные поля можно оставить пустыми."
       },
       "VkrTitle": {
         "properties": {
@@ -8929,6 +10008,28 @@
         "additionalProperties": false,
         "type": "object",
         "title": "VkrTitle"
+      },
+      "VkrWebsiteSource": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "const": "website",
+            "title": "Method"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "method",
+          "url"
+        ],
+        "title": "VkrWebsiteSource"
       }
     },
     "securitySchemes": {
