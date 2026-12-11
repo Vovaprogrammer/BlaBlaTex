@@ -1,12 +1,13 @@
 """Профиль руководителя, код и привязка к ВКР."""
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from pydantic import BaseModel, StringConstraints
 
 from app.core.text import NoNul
+from app.modules.vkr_submissions.schemas import VkrReviewSummary
 
 PROFILE_TEXT_MAX_LENGTH = 200
 
@@ -55,13 +56,12 @@ class SupervisorLink(BaseModel):
     profile: SupervisorProfile
 
 
-class SupervisedProject(BaseModel):
+class SupervisedProject(VkrReviewSummary):
     link_id: UUID
     project_id: UUID
     title: str
     student_full_name: str
     student_group: str
-    status: Literal["not_submitted"] = "not_submitted"
 
 
 class SupervisedProjects(BaseModel):

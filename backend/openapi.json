@@ -6027,6 +6027,581 @@
         }
       }
     },
+    "/api/v1/projects/{pid}/vkr/submissions": {
+      "post": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Create Vkr Submission",
+        "description": "Отправить собранную редакцию ВКР руководителю.",
+        "operationId": "create_vkr_submission_api_v1_projects__pid__vkr_submissions_post",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VkrSubmissionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrSubmission"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrSubmission"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "List Vkr Submissions",
+        "description": "Перечислить отправки работы от новых к старым.",
+        "operationId": "list_vkr_submissions_api_v1_projects__pid__vkr_submissions_get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrSubmissions"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/submissions/{sid}": {
+      "get": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Get Vkr Submission",
+        "description": "Прочитать отправленную версию и карту её глав.",
+        "operationId": "get_vkr_submission_api_v1_projects__pid__vkr_submissions__sid__get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Sid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrSubmission"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/submissions/{sid}/pdf": {
+      "get": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Get Vkr Submission Pdf",
+        "description": "Скачать зафиксированный PDF записки или презентации.",
+        "operationId": "get_vkr_submission_pdf_api_v1_projects__pid__vkr_submissions__sid__pdf_get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Sid"
+            }
+          },
+          {
+            "name": "document",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "main",
+                "slides"
+              ],
+              "type": "string",
+              "default": "main",
+              "title": "Document"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF выбранного документа отправки",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/submissions/{sid}/report": {
+      "get": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Get Vkr Submission Report",
+        "description": "Скачать JSON-отчёт проверок этой отправки.",
+        "operationId": "get_vkr_submission_report_api_v1_projects__pid__vkr_submissions__sid__report_get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Sid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrSubmissionReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/submissions/{sid}/review": {
+      "put": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Review Vkr Submission",
+        "description": "Принять отправленную версию или вернуть её на доработку.",
+        "operationId": "review_vkr_submission_api_v1_projects__pid__vkr_submissions__sid__review_put",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Sid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VkrReviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrSubmissionDecision"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/submissions/{sid}/chapters/{section_id}/ok": {
+      "put": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Mark Vkr Chapter Ok",
+        "description": "Поставить отметку «глава ок» на отправленной редакции.",
+        "operationId": "mark_vkr_chapter_ok_api_v1_projects__pid__vkr_submissions__sid__chapters__section_id__ok_put",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Sid"
+            }
+          },
+          {
+            "name": "section_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Section Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VkrChapterOkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrChapterReview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/supervision/profile": {
       "get": {
         "tags": [
@@ -7574,6 +8149,8 @@
           "already_exists",
           "revert_conflict",
           "proposal_conflict",
+          "submission_conflict",
+          "review_conflict",
           "file_conflict",
           "payload_too_large",
           "unsupported_file_type",
@@ -9704,6 +10281,70 @@
       },
       "SupervisedProject": {
         "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "not_submitted",
+              "in_review",
+              "needs_revision",
+              "accepted"
+            ],
+            "title": "Status",
+            "default": "not_submitted"
+          },
+          "latest_submitted_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Submitted Id"
+          },
+          "latest_reviewed_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Reviewed Id"
+          },
+          "accepted_submission_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Submission Id"
+          },
+          "latest_submitted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Submitted At"
+          },
+          "has_unreviewed_submission": {
+            "type": "boolean",
+            "title": "Has Unreviewed Submission",
+            "default": false
+          },
           "link_id": {
             "type": "string",
             "format": "uuid",
@@ -9725,12 +10366,6 @@
           "student_group": {
             "type": "string",
             "title": "Student Group"
-          },
-          "status": {
-            "type": "string",
-            "const": "not_submitted",
-            "title": "Status",
-            "default": "not_submitted"
           }
         },
         "type": "object",
@@ -10785,6 +11420,66 @@
           "external_id"
         ],
         "title": "VkrCatalogSource"
+      },
+      "VkrChapterOkRequest": {
+        "properties": {
+          "link_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Link Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "link_id"
+        ],
+        "title": "VkrChapterOkRequest"
+      },
+      "VkrChapterReview": {
+        "properties": {
+          "section_id": {
+            "type": "string",
+            "title": "Section Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "unreviewed",
+              "ok",
+              "changed"
+            ],
+            "title": "State"
+          },
+          "reviewed_submission_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed Submission Id"
+          },
+          "reviewed_section_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed Section Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "section_id",
+          "state"
+        ],
+        "title": "VkrChapterReview"
       },
       "VkrConsultant": {
         "properties": {
@@ -11871,6 +12566,99 @@
         ],
         "title": "VkrProposalUpdatedEvent"
       },
+      "VkrReviewRequest": {
+        "properties": {
+          "link_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Link Id"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "needs_revision",
+              "accepted"
+            ],
+            "title": "Decision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "link_id",
+          "decision"
+        ],
+        "title": "VkrReviewRequest"
+      },
+      "VkrReviewSummary": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "not_submitted",
+              "in_review",
+              "needs_revision",
+              "accepted"
+            ],
+            "title": "Status",
+            "default": "not_submitted"
+          },
+          "latest_submitted_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Submitted Id"
+          },
+          "latest_reviewed_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Reviewed Id"
+          },
+          "accepted_submission_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Submission Id"
+          },
+          "latest_submitted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Submitted At"
+          },
+          "has_unreviewed_submission": {
+            "type": "boolean",
+            "title": "Has Unreviewed Submission",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "VkrReviewSummary"
+      },
       "VkrScanList": {
         "properties": {
           "items": {
@@ -12385,6 +13173,390 @@
         ],
         "title": "VkrSourceRecord",
         "description": "Библиографические поля: неизвестные поля можно оставить пустыми."
+      },
+      "VkrSubmission": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "number": {
+            "type": "integer",
+            "title": "Number"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "pdfs": {
+            "items": {
+              "$ref": "#/components/schemas/VkrSubmittedPdf"
+            },
+            "type": "array",
+            "title": "Pdfs"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "needs_revision",
+                  "accepted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
+          },
+          "outline": {
+            "$ref": "#/components/schemas/VkrOutline"
+          },
+          "focus_section_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Focus Section Ids"
+          },
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/VkrChapterReview"
+            },
+            "type": "array",
+            "title": "Chapters"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "created_at",
+          "message",
+          "pdfs",
+          "outline",
+          "focus_section_ids",
+          "chapters"
+        ],
+        "title": "VkrSubmission"
+      },
+      "VkrSubmissionDecision": {
+        "properties": {
+          "submission_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Submission Id"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "needs_revision",
+              "accepted"
+            ],
+            "title": "Decision"
+          },
+          "reviewed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Reviewed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "submission_id",
+          "decision",
+          "reviewed_at"
+        ],
+        "title": "VkrSubmissionDecision"
+      },
+      "VkrSubmissionFinding": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "advice"
+            ],
+            "title": "Level"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "blocking": {
+            "type": "boolean",
+            "title": "Blocking",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "level",
+          "message"
+        ],
+        "title": "VkrSubmissionFinding"
+      },
+      "VkrSubmissionInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "number": {
+            "type": "integer",
+            "title": "Number"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "pdfs": {
+            "items": {
+              "$ref": "#/components/schemas/VkrSubmittedPdf"
+            },
+            "type": "array",
+            "title": "Pdfs"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "needs_revision",
+                  "accepted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "created_at",
+          "message",
+          "pdfs"
+        ],
+        "title": "VkrSubmissionInfo"
+      },
+      "VkrSubmissionReport": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version",
+            "default": 1
+          },
+          "source_revision": {
+            "type": "string",
+            "title": "Source Revision"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/VkrSubmittedChecks"
+            },
+            "type": "array",
+            "title": "Documents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_revision",
+          "documents"
+        ],
+        "title": "VkrSubmissionReport"
+      },
+      "VkrSubmissionRequest": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
+          "link_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Link Id"
+          },
+          "build_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Build Id"
+          },
+          "slides_build_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slides Build Id"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 10000,
+            "title": "Message",
+            "default": ""
+          },
+          "focus_section_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Focus Section Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "link_id",
+          "build_id"
+        ],
+        "title": "VkrSubmissionRequest"
+      },
+      "VkrSubmissions": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VkrSubmissionInfo"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More"
+          },
+          "review": {
+            "$ref": "#/components/schemas/VkrReviewSummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "has_more",
+          "review"
+        ],
+        "title": "VkrSubmissions"
+      },
+      "VkrSubmittedChecks": {
+        "properties": {
+          "document": {
+            "type": "string",
+            "enum": [
+              "main",
+              "slides"
+            ],
+            "title": "Document"
+          },
+          "build_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Build Id"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/VkrSubmissionFinding"
+            },
+            "type": "array",
+            "title": "Findings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document",
+          "build_id",
+          "findings"
+        ],
+        "title": "VkrSubmittedChecks"
+      },
+      "VkrSubmittedPdf": {
+        "properties": {
+          "document": {
+            "type": "string",
+            "enum": [
+              "main",
+              "slides"
+            ],
+            "title": "Document"
+          },
+          "build_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Build Id"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document",
+          "build_id",
+          "filename",
+          "pages"
+        ],
+        "title": "VkrSubmittedPdf"
       },
       "VkrTitle": {
         "properties": {
