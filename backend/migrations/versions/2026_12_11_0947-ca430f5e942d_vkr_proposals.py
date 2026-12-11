@@ -28,6 +28,12 @@ def upgrade() -> None:
         sa.Column("base_revision", sa.Integer(), nullable=False),
         sa.Column("section_id", sa.String(128)),
         sa.Column("status", sa.String(16), nullable=False),
+        sa.Column(
+            "last_enqueued_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.func.now(),
+            nullable=False,
+        ),
         sa.Column("started_at", sa.DateTime(timezone=True)),
         sa.Column("finished_at", sa.DateTime(timezone=True)),
         sa.Column("request_text", sa.Text()),
@@ -44,7 +50,9 @@ def upgrade() -> None:
     op.create_index(
         "ix_vkr_proposals_project_created", "vkr_proposals", ["project_id", "created_at", "id"]
     )
-    op.create_index("ix_vkr_proposals_status_created", "vkr_proposals", ["status", "created_at"])
+    op.create_index(
+        "ix_vkr_proposals_status_queued", "vkr_proposals", ["status", "last_enqueued_at"]
+    )
 
     op.create_table(
         "vkr_proposal_blobs",

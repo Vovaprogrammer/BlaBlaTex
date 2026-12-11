@@ -683,12 +683,15 @@ async def list_snapshot_files(
 
 async def lock_snapshot_revision(session: AsyncSession, project_id: uuid.UUID) -> int:
     """Фиксирует редакцию под тем же замком строки, который используют правки файлов."""
-    version = await session.scalar(
-        select(Project.last_file_version).where(Project.id == project_id).with_for_update()
+    project = await session.scalar(
+        select(Project)
+        .where(Project.id == project_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
-    if version is None:
+    if project is None:
         raise _not_found(PROJECT_NOT_FOUND_MESSAGE)
-    return version
+    return project.last_file_version
 
 
 async def iter_export_files(

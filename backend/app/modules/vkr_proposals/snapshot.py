@@ -6,9 +6,10 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel
 
 from app.core.errors import AppError, ErrorCode
+from app.modules.profiles.schemas import ProfileOut
 from app.modules.projects.models import File
 from app.modules.projects.schemas import Engine, FileInfo
-from app.modules.projects.tools import MaterialStatus
+from app.modules.projects.tools import MaterialStatus, TemplateGuide
 from app.modules.vkr_proposals.schemas import VkrProposalHunk
 
 
@@ -53,6 +54,8 @@ class Snapshot(BaseModel):
     main: str
     engine: Engine
     files: dict[str, SnapshotFile]
+    profile: ProfileOut | None = None
+    guide: TemplateGuide | None = None
 
 
 def _lines(text: str) -> list[str]:

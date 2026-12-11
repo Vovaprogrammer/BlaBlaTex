@@ -24,7 +24,6 @@ from app.modules.projects.tools import (
     ImageData,
     MaterialInfo,
     MaterialText,
-    ProjectTools,
     SearchHit,
     TemplateGuide,
     ToolError,
@@ -46,20 +45,18 @@ from app.modules.vkr_proposals.snapshot import Snapshot, SnapshotFile
 
 
 class ProposalTools:
-    """Рабочие сервисы доступны только для справочников, профиля и чтения материалов."""
+    """Входы прогона и редактируемый слой загружаются из одного снимка."""
 
     def __init__(
         self,
         proposal_id: UUID,
         snapshot: Snapshot,
-        references: ProjectTools,
         storage: Storage,
         compiler: CompilerClient,
     ) -> None:
         self.proposal_id = proposal_id
         self.snapshot = snapshot
         self.files = dict(snapshot.files)
-        self._references = references
         self._storage = storage
         self._compiler = compiler
         self._revision = 0
@@ -95,15 +92,18 @@ class ProposalTools:
         section_id: str | None = None,
         source_revision: str | None = None,
     ) -> VkrSearchOut:
-        return await asyncio.to_thread(
-            search_outline,
-            self.snapshot.main,
-            self._outline_sources(),
-            query,
-            max_results,
-            section_id=section_id,
-            source_revision=source_revision,
-        )
+        try:
+            return await asyncio.to_thread(
+                search_outline,
+                self.snapshot.main,
+                self._outline_sources(),
+                query,
+                max_results,
+                section_id=section_id,
+                source_revision=source_revision,
+            )
+        except AppError as error:
+            raise ToolError(ToolErrorCode(error.code), error.message, error.details) from None
 
     async def write_file(self, path: str, content: str) -> FileInfo:
         path = _path(path)
@@ -241,10 +241,14 @@ class ProposalTools:
         return ImageData(data=data, mime=file.info.mime)
 
     async def get_template_guide(self) -> TemplateGuide:
-        return await self._references.get_template_guide()
+        if self.snapshot.guide is None:
+            raise ToolError(ToolErrorCode.NOT_FOUND, "Шаблон не найден в снимке проекта.")
+        return self.snapshot.guide
 
     async def get_profile(self) -> ProfileOut:
-        return await self._references.get_profile()
+        if self.snapshot.profile is None:
+            raise ToolError(ToolErrorCode.NOT_FOUND, "Профиль не найден в снимке проекта.")
+        return self.snapshot.profile
 
     async def run_checks(self) -> CheckResult:
         raise ToolError(
