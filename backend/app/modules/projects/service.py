@@ -423,6 +423,14 @@ def _check_text(content: str) -> int:
     return size
 
 
+def validate_source_text(path: str, content: str) -> int:
+    """Проверяет тип, допустимый размер и роль редактируемого исходника."""
+    if role_for(path) != "source":
+        raise AppError(ErrorCode.FORBIDDEN, "Материалы в предложении менять нельзя.", 403)
+    _check_text_file_type(path)
+    return _check_text(content)
+
+
 def role_for(path: str) -> FileRole:
     """Роль файла пользователя по пути (9.8): в materials/ — material, иначе source."""
     return "material" if is_material_path(path) else "source"
@@ -661,17 +669,26 @@ async def read_outline_sources(
 
 
 async def list_snapshot_files(
-    session: AsyncSession, project_id: uuid.UUID
+    session: AsyncSession, project_id: uuid.UUID, *, include_folders: bool = False
 ) -> list[tuple[File, bool]]:
     """Все файлы проекта без папок, с текстом текстовых, и уходит ли файл в сборку
     (architecture.md 6) — одним запросом, то есть на один момент. Для проверок отчёта:
     по ним проверяется исходник и считается ключ кэша сборки."""
-    result = await session.execute(
-        select(File, _goes_to_build())
-        .where(File.project_id == project_id, File.kind != "folder")
-        .order_by(File.path)
+    statement = select(File, _goes_to_build()).where(File.project_id == project_id)
+    if not include_folders:
+        statement = statement.where(File.kind != "folder")
+    result = await session.execute(statement.order_by(File.path))
+    return [(file, file.kind != "folder" and bool(in_build)) for file, in_build in result]
+
+
+async def lock_snapshot_revision(session: AsyncSession, project_id: uuid.UUID) -> int:
+    """Фиксирует редакцию под тем же замком строки, который используют правки файлов."""
+    version = await session.scalar(
+        select(Project.last_file_version).where(Project.id == project_id).with_for_update()
     )
-    return [(file, bool(in_build)) for file, in_build in result]
+    if version is None:
+        raise _not_found(PROJECT_NOT_FOUND_MESSAGE)
+    return version
 
 
 async def iter_export_files(
