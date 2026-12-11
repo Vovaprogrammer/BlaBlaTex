@@ -1,7 +1,8 @@
 """Прогон предложения в изоляции на реальном Postgres и без внешней модели."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+import io
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -9,7 +10,8 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import select, update
+from pdfminer.high_level import extract_text
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from taskiq.exceptions import SendTaskError
 
@@ -19,6 +21,8 @@ from app.core.errors import AppError, ErrorCode
 from app.core.events import EventType
 from app.modules.agent.contract import ModelUsage, RunAgent, RunRequest, RunResult
 from app.modules.blobs import service as blobs
+from app.modules.builds.compiler import CompilerClient
+from app.modules.llm.models import Usage
 from app.modules.materials import service as materials
 from app.modules.projects import service as projects
 from app.modules.projects.history import ProjectChange
@@ -67,7 +71,6 @@ def execute_proposal(
                 sessionmaker=app.dependency_overrides[get_db_sessionmaker](),
                 storage=app.state.storage,
                 events=events,
-                templates=app.state.templates,
                 compiler=compiler,
                 run_agent=agent,
                 settings=db_settings,
@@ -142,6 +145,10 @@ async def test_proposal_builds_a_snapshot_while_editor_remains_available(
     # Вход исчез из рабочих файлов в том же changeset. Ссылка снимка держит blob.
     assert (await user_client.delete(f"{project_url}/files/materials/probe.png")).status_code == 204
     assert await blobs.referenced(db_session, [material.blob_sha256]) == {material.blob_sha256}
+    profile_url = "/api/v1/profile"
+    profile = (await user_client.get(profile_url)).json()
+    updated = await user_client.put(profile_url, json={**profile, "last_name": "Новая фамилия"})
+    assert updated.status_code == 200, updated.text
     events.published.clear()
     invocations = 0
 
@@ -150,6 +157,8 @@ async def test_proposal_builds_a_snapshot_while_editor_remains_available(
         invocations += 1
         assert CHAPTER in request.history[-1].text
         assert "Введение" in request.history[-1].text
+        assert (await request.tools.get_profile()).last_name == profile["last_name"]
+        assert (await request.tools.get_template_guide()).slug == "test-vkr"
         assert "Базовый текст." in (await request.tools.read_file(CHAPTER)).text
         original_material = await request.tools.read_material("materials/probe.png")
         assert original_material.text == "Материал в базовой редакции"
@@ -224,7 +233,9 @@ async def test_sweep_closes_abandoned_proposals_and_requeues_lost(
         assert response.status_code == 202, response.text
     lost, stopped = proposal_queue
     old = datetime.now(UTC) - timedelta(seconds=runner.RUN_TIMEOUT_S + 120)
-    await db_session.execute(update(Proposal).where(Proposal.id == lost).values(created_at=old))
+    await db_session.execute(
+        update(Proposal).where(Proposal.id == lost).values(last_enqueued_at=old)
+    )
     await db_session.execute(
         update(Proposal).where(Proposal.id == stopped).values(status="running", started_at=old)
     )
@@ -234,6 +245,8 @@ async def test_sweep_closes_abandoned_proposals_and_requeues_lost(
     async def enqueue(proposal_id: UUID) -> None:
         requeued.append(proposal_id)
 
+    await runner.sweep(app.dependency_overrides[get_db_sessionmaker](), events, enqueue)
+    assert requeued == [lost]
     await runner.sweep(app.dependency_overrides[get_db_sessionmaker](), events, enqueue)
     assert requeued == [lost]
     response = await user_client.get(f"{url}/{stopped}")
@@ -356,9 +369,8 @@ async def test_file_write_and_hunk_decision_rollback_together(
     assert (await user_client.put(hunk_url, json={"decision": "accept"})).status_code == 200
 
 
-async def test_parallel_accepts_create_one_changeset(
-    live_app: FastAPI, live_client: AsyncClient, db_settings: Settings
-) -> None:
+@pytest.fixture
+async def live_project_url(live_app: FastAPI, live_client: AsyncClient) -> AsyncIterator[str]:
     async def enqueue(proposal_id: UUID) -> None:
         return None
 
@@ -372,7 +384,22 @@ async def test_parallel_accepts_create_one_changeset(
         },
     )
     assert project.status_code == 201, project.text
-    project_url = f"{PROJECTS}/{project.json()['id']}"
+    me = (await live_client.get("/api/v1/auth/me")).json()
+    owner_id = UUID(me["user"]["id"])
+    try:
+        yield f"{PROJECTS}/{project.json()['id']}"
+    finally:
+        # После удаления пользователя usage становится анонимным; тестовые расходы
+        # удаляем до teardown live_client, чтобы другие сценарии не видели эти токены.
+        async with live_app.state.db_sessionmaker() as session:
+            await session.execute(delete(Usage).where(Usage.user_id == owner_id))
+            await session.commit()
+
+
+async def test_parallel_accepts_create_one_changeset(
+    live_app: FastAPI, live_client: AsyncClient, db_settings: Settings, live_project_url: str
+) -> None:
+    project_url = live_project_url
     await write_chapter(live_client, project_url, BASE_TEXT)
     url = f"{project_url}/vkr/proposals"
     created = await live_client.post(url, json={"text": "Исправь фразу."})
@@ -384,7 +411,6 @@ async def test_parallel_accepts_create_one_changeset(
             proposal_id,
             sessionmaker=live_app.state.db_sessionmaker,
             storage=live_app.state.storage,
-            templates=live_app.state.templates,
             events=FakeEvents(),
             compiler=compiler,
             run_agent=edit_model,
@@ -402,3 +428,110 @@ async def test_parallel_accepts_create_one_changeset(
     assert first.json() == second.json()
     assert first.json()["changeset_id"] is not None
     assert len((await live_client.get(f"{project_url}/changesets")).json()["items"]) == before + 1
+
+
+async def test_removing_project_interrupts_proposal_model(
+    live_app: FastAPI,
+    live_client: AsyncClient,
+    db_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    live_project_url: str,
+) -> None:
+    monkeypatch.setattr(runner, "STATE_POLL_S", 0.02)
+    project_url = live_project_url
+    url = f"{project_url}/vkr/proposals"
+    created = await live_client.post(url, json={"text": "Исправь фразу."})
+    assert created.status_code == 202, created.text
+    proposal_id = UUID(created.json()["id"])
+    model_started, model_stopped = asyncio.Event(), asyncio.Event()
+
+    async def model(request: RunRequest) -> RunResult:
+        model_started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            if request.cancel.is_set():
+                model_stopped.set()
+        return model_result()
+
+    fake = FakeCompiler()
+    compiler = fake.client()
+    events = FakeEvents()
+    async with compiler.http:
+        job = asyncio.create_task(
+            runner.execute(
+                proposal_id,
+                sessionmaker=live_app.state.db_sessionmaker,
+                storage=live_app.state.storage,
+                events=events,
+                compiler=compiler,
+                run_agent=model,
+                settings=db_settings,
+            )
+        )
+        try:
+            await asyncio.wait_for(model_started.wait(), timeout=3)
+            assert (await live_client.delete(project_url)).status_code == 204
+            await asyncio.wait_for(job, timeout=3)
+        finally:
+            if not job.done():
+                job.cancel()
+                await asyncio.gather(job, return_exceptions=True)
+    assert model_stopped.is_set()
+    assert not fake.requests
+    assert events.types == [EventType.VKR_PROPOSAL_UPDATED]
+    assert (await live_client.get(f"{url}/{proposal_id}")).status_code == 404
+
+
+@pytest.mark.compiler
+async def test_real_compiler_keeps_proposal_pdf_out_of_working_build(
+    app: FastAPI,
+    user_client: AsyncClient,
+    project_url: str,
+    proposal_queue: list[UUID],
+    compiler: CompilerClient,
+    build_worker: BuildWorker,
+    db_settings: Settings,
+    events: FakeEvents,
+) -> None:
+    original = "Original chapter marker ZXQ123."
+    drafted = "Proposed chapter marker JKL456."
+    await write_chapter(user_client, project_url, f"\\chapter{{Introduction}}\n{original}\n")
+    build_worker.compiler = compiler
+    queued = await user_client.post(f"{project_url}/builds")
+    assert queued.status_code == 202, queued.text
+    build_id = queued.json()["id"]
+    await build_worker.run()
+    work_before = await user_client.get(f"/api/v1/builds/{build_id}/pdf")
+    assert work_before.status_code == 200, work_before.text
+
+    url = f"{project_url}/vkr/proposals"
+    response = await user_client.post(url, json={"text": "Исправь фразу."})
+    assert response.status_code == 202, response.text
+    proposal_id = proposal_queue[0]
+
+    async def model(request: RunRequest) -> RunResult:
+        await request.tools.edit_file(CHAPTER, original, drafted)
+        return model_result()
+
+    await runner.execute(
+        proposal_id,
+        sessionmaker=app.dependency_overrides[get_db_sessionmaker](),
+        storage=app.state.storage,
+        events=events,
+        compiler=compiler,
+        run_agent=model,
+        settings=db_settings,
+    )
+    detail = await user_client.get(f"{url}/{proposal_id}")
+    assert detail.json()["build"]["status"] == "ok", detail.text
+    preview = await user_client.get(f"{url}/{proposal_id}/preview")
+    assert preview.status_code == 200, preview.text
+
+    assert (await user_client.get(f"{project_url}/builds/latest")).json()["id"] == build_id
+    work_after = await user_client.get(f"/api/v1/builds/{build_id}/pdf")
+    assert work_after.content == work_before.content
+    work_text = extract_text(io.BytesIO(work_after.content))
+    draft_text = extract_text(io.BytesIO(preview.content))
+    assert original in work_text and drafted not in work_text
+    assert drafted in draft_text and original not in draft_text

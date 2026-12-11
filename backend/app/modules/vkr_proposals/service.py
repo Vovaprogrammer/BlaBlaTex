@@ -15,9 +15,13 @@ from app.core.events import EventPublisher, EventType, VkrProposalStatus, VkrPro
 from app.core.pagination import split_page
 from app.modules.llm import service as llm
 from app.modules.materials import service as materials
+from app.modules.profiles import service as profiles
+from app.modules.profiles.schemas import ProfileOut
 from app.modules.projects import service as projects
 from app.modules.projects.history import ProjectChange, Writer
 from app.modules.projects.models import Project
+from app.modules.templates import service as template_service
+from app.modules.templates.registry import Registry
 from app.modules.vkr_proposals.models import Proposal, ProposalBlob
 from app.modules.vkr_proposals.schemas import (
     VkrProposal,
@@ -48,6 +52,7 @@ async def create(
     project: Project,
     data: VkrProposalCreate,
     settings: Settings,
+    templates: Registry,
     enqueue: Enqueue,
 ) -> VkrProposalInfo:
     require_thesis(project)
@@ -69,7 +74,17 @@ async def create(
         if material is not None:
             snapshot_file.material = MaterialContext.model_validate(material, from_attributes=True)
         files[file.path] = snapshot_file
-    snapshot = Snapshot(main=project.main_file, engine=project.engine, files=files)
+    profile = await profiles.get_profile(session, project.owner_id)
+    template = templates.get(project.template_slug)
+    snapshot = Snapshot(
+        main=project.main_file,
+        engine=project.engine,
+        files=files,
+        profile=ProfileOut.model_validate(profile, from_attributes=True),
+        guide=template_service.template_guide(template.manifest, project.fields)
+        if template
+        else None,
+    )
     row = Proposal(
         project_id=project.id,
         base_revision=base_revision,

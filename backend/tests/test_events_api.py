@@ -21,6 +21,7 @@ from app.core.events import (
     EventType,
     FileChangedData,
     StoredEvent,
+    VkrProposalUpdatedData,
 )
 from app.core.shutdown import Shutdown
 from app.main import create_app
@@ -31,6 +32,7 @@ from app.modules.events.router import EVENTS_UNAVAILABLE_MESSAGE
 from tests.helpers import CreateProject, SignUp, create_empty_project
 from tests.live_builds import Live
 from tests.sse_client import Message, open_stream
+from tests.test_bearer_auth import issue_token
 
 
 def changed(version: int) -> FileChangedData:
@@ -88,6 +90,28 @@ async def test_stream_without_last_event_id_gives_only_new_events(
         event = await stream.next_event()
 
     assert event.id == new_id
+
+
+async def test_proposal_events_are_only_visible_to_cookie_session(
+    sse_app: FastAPI, event_bus: EventBus, user_client: AsyncClient, project: dict[str, Any]
+) -> None:
+    project_id = uuid.UUID(project["id"])
+    token = await issue_token(user_client)
+    first_id = await event_bus.publish(project_id, EventType.FILE_CHANGED, changed(1))
+    private_id = await event_bus.publish(
+        project_id,
+        EventType.VKR_PROPOSAL_UPDATED,
+        VkrProposalUpdatedData(proposal_id=uuid.uuid4(), status="done"),
+    )
+    public_id = await event_bus.publish(project_id, EventType.FILE_CHANGED, changed(2))
+    replay = {"last-event-id": str(first_id)}
+    async with open_stream(sse_app, events_url(project_id), as_user(user_client, **replay)) as site:
+        assert (await site.next_event()).id == private_id
+        assert (await site.next_event()).id == public_id
+
+    bearer = {**replay, "authorization": f"Bearer {token['token']}"}
+    async with open_stream(sse_app, events_url(project_id), bearer) as agent:
+        assert (await agent.next_event()).id == public_id
 
 
 async def test_empty_last_event_id_means_no_id(

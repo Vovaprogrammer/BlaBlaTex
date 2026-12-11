@@ -9,6 +9,7 @@ from app.core.db import DbSession
 from app.core.events import EventsDep
 from app.modules.llm.dependencies import AppSettings
 from app.modules.projects.dependencies import BrowserOwnedProject
+from app.modules.templates.dependencies import Templates
 from app.modules.vkr_proposals import service, tasks
 from app.modules.vkr_proposals.schemas import (
     VkrProposal,
@@ -33,10 +34,11 @@ async def create_vkr_proposal(
     data: VkrProposalCreate,
     session: DbSession,
     settings: AppSettings,
+    templates: Templates,
     enqueue: Annotated[service.Enqueue, Depends(get_enqueue_proposal)],
 ) -> VkrProposalInfo:
     """Сохранить базовую редакцию и поставить предложение в очередь."""
-    return await service.create(session, project, data, settings, enqueue)
+    return await service.create(session, project, data, settings, templates, enqueue)
 
 
 @router.get("")

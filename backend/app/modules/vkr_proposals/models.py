@@ -4,7 +4,7 @@ from datetime import datetime
 from uuid import UUID
 
 from pydantic import JsonValue
-from sqlalchemy import CheckConstraint, ForeignKey, Index, LargeBinary, String, Text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, LargeBinary, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -17,13 +17,14 @@ class Proposal(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     __table_args__ = (
         CheckConstraint(f"status IN ({literal_values(VkrProposalStatus)})", name="status"),
         Index("ix_vkr_proposals_project_created", "project_id", "created_at", "id"),
-        Index("ix_vkr_proposals_status_created", "status", "created_at"),
+        Index("ix_vkr_proposals_status_queued", "status", "last_enqueued_at"),
     )
 
     project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     base_revision: Mapped[int]
     section_id: Mapped[str | None] = mapped_column(String(128))
     status: Mapped[VkrProposalStatus] = mapped_column(String(16))
+    last_enqueued_at: Mapped[datetime] = mapped_column(server_default=func.now())
     started_at: Mapped[datetime | None]
     finished_at: Mapped[datetime | None]
     request_text: Mapped[str | None] = mapped_column(Text, deferred=True)

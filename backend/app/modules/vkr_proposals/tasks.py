@@ -12,7 +12,6 @@ from app.core.events import EventPublisher
 from app.modules.agent.contract import RunAgent
 from app.modules.agent.runner import run_agent
 from app.modules.builds.tasks import WorkerCompiler
-from app.modules.chat.tasks import WorkerTemplates
 from app.modules.vkr_proposals import runner
 
 logger = structlog.get_logger(__name__)
@@ -25,7 +24,6 @@ async def run_proposal_job(
     sessionmaker: WorkerSessions,
     storage: WorkerStorage,
     events: WorkerEvents,
-    templates: WorkerTemplates,
     compiler: WorkerCompiler,
 ) -> None:
     await runner.execute(
@@ -33,7 +31,6 @@ async def run_proposal_job(
         sessionmaker=sessionmaker,
         storage=storage,
         events=events,
-        templates=templates,
         compiler=compiler,
         run_agent=AGENT,
         settings=get_settings(),

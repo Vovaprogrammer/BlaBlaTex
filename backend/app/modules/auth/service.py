@@ -147,6 +147,14 @@ async def login(session: AsyncSession, email: str, password: str) -> tuple[User,
     return user, token
 
 
+async def lock_user_reference(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Удерживает пользователя для записи со ссылкой на него до конца транзакции."""
+    current = await session.scalar(
+        select(User.id).where(User.id == user_id).with_for_update(read=True, key_share=True)
+    )
+    return current is not None
+
+
 async def delete_user(session: AsyncSession, user_id: uuid.UUID) -> None:
     """Удаляет пользователя. Его сессии, токены, профиль, ключ LLM и проекты со всем
     содержимым база удаляет сама (ON DELETE CASCADE), у расхода usage обнуляет user_id.
