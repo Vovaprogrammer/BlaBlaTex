@@ -20,6 +20,7 @@ from app.modules.builds.schemas import SyncTexEditOut, SyncTexViewOut
 from app.modules.projects.schemas import Engine
 
 CompileStatus = Literal["ok", "error", "timeout"]
+DiffStage = Literal["latexdiff", "xelatex"]
 
 # Сборка — до 60 с (9.8).
 BUILD_TIMEOUT_S = 60
@@ -74,12 +75,14 @@ class CompileResult:
     pdf: bytes | None
     log: bytes
     synctex: bytes | None
+    stage: DiffStage | None = None
 
 
 class _ResultJson(BaseModel):
     status: CompileStatus
     exit_code: int | None
     duration_ms: int
+    stage: DiffStage | None = None
 
 
 class _Health(BaseModel):
@@ -157,6 +160,35 @@ class CompilerClient:
             data={"main": main, "engine": engine, "timeout_s": str(timeout_s)},
             timeout=compile_timeout(timeout_s),
         )
+        return await self._compile(request, on_start=on_start)
+
+    async def compile_diff(
+        self,
+        from_archive: bytes,
+        to_archive: bytes,
+        *,
+        from_main: str,
+        to_main: str,
+        timeout_s: int = BUILD_TIMEOUT_S,
+    ) -> CompileResult:
+        request = self.http.build_request(
+            "POST",
+            "/compile/diff",
+            files={
+                "from_archive": ("from.tar.gz", from_archive, "application/gzip"),
+                "to_archive": ("to.tar.gz", to_archive, "application/gzip"),
+            },
+            data={"from_main": from_main, "to_main": to_main, "timeout_s": str(timeout_s)},
+            timeout=compile_timeout(timeout_s),
+        )
+        return await self._compile(request)
+
+    async def _compile(
+        self,
+        request: httpx.Request,
+        *,
+        on_start: Callable[[], Awaitable[None]] | None = None,
+    ) -> CompileResult:
         async with self._compile_slots:
             if on_start is not None:
                 await on_start()
@@ -164,7 +196,7 @@ class CompilerClient:
         if response.status_code in (413, 422):
             raise _rejected(response)
         if response.status_code != 200:
-            raise CompilerUnavailableError(f"/compile ответил {response.status_code}")
+            raise CompilerUnavailableError(f"{request.url.path} ответил {response.status_code}")
         # Распаковка ответа — работа процессора, вместе с PDF это десятки МБ.
         return await asyncio.to_thread(parse_result, response.content)
 
@@ -248,4 +280,5 @@ def parse_result(data: bytes) -> CompileResult:
         pdf=files.get("output.pdf"),
         log=files.get("output.log", b""),
         synctex=files.get("output.synctex.gz"),
+        stage=result.stage,
     )

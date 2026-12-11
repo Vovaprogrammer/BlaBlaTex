@@ -480,7 +480,7 @@ def inputs_hash(
 
 def files_key(files: list[File], *, engine: Engine, main: str, version: str) -> str:
     """Ключ кэша для этих файлов сборки — тот же, что посчитает воркер (раздел 6)."""
-    inputs = [_build_input(file) for file in files]
+    inputs = [build_input(file) for file in files]
     return inputs_hash(inputs, engine=engine, main=main, version=version)
 
 
@@ -665,7 +665,7 @@ async def _produce(
         return build, True, _Artifacts()
     await _release_connection(session)
 
-    archive = await _pack(storage, inputs)
+    archive = await pack_input_archive(storage, inputs)
     result = await compiler.compile(archive, main=main, engine=engine, on_start=on_compile)
     missing_scan = result.status == "ok" and any(
         marker not in result.log for marker in scan_markers
@@ -695,7 +695,7 @@ async def compile_snapshot(
         return _failure(engine, problem.message), None
     try:
         inputs = await asyncio.to_thread(_build_inputs, files, [])
-        archive = await _pack(storage, inputs)
+        archive = await pack_input_archive(storage, inputs)
         result = await compiler.compile(archive, main=main, engine=engine)
     except CompilerError:
         return _failure(engine, "Компилятор сейчас недоступен. Попробуйте позже."), None
@@ -716,7 +716,7 @@ async def _problem_key(
         version = await compiler.version()
     except CompilerError:
         return None
-    inputs = await asyncio.to_thread(lambda: [_build_input(file) for file in files])
+    inputs = await asyncio.to_thread(lambda: [build_input(file) for file in files])
     return inputs_hash(inputs, engine=engine, main=main, version=version, document=document)
 
 
@@ -729,7 +729,7 @@ def _problem(message: str) -> BuildError:
     return BuildError(file=None, line=None, message=message, context="", severity="error")
 
 
-def _build_input(file: File) -> BuildInput:
+def build_input(file: File) -> BuildInput:
     if file.kind == "text":
         text = (file.content or "").encode()
         return BuildInput(file.path, hashlib.sha256(text).hexdigest(), text)
@@ -739,7 +739,7 @@ def _build_input(file: File) -> BuildInput:
 
 
 def _build_inputs(files: list[File], extra: list[tuple[str, bytes]]) -> list[BuildInput]:
-    inputs = [_build_input(file) for file in files]
+    inputs = [build_input(file) for file in files]
     inputs.extend(BuildInput(path, hashlib.sha256(data).hexdigest(), data) for path, data in extra)
     return inputs
 
@@ -783,7 +783,7 @@ async def _find_cached(
     return build
 
 
-async def _pack(storage: Storage, inputs: list[BuildInput]) -> bytes:
+async def pack_input_archive(storage: Storage, inputs: list[BuildInput]) -> bytes:
     files = [
         (item.path, item.text if item.text is not None else await storage.get(item.sha256))
         for item in inputs
