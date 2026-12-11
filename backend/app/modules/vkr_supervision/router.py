@@ -6,11 +6,10 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Response
 
 from app.core.db import DbSession
-from app.core.errors import not_implemented
 from app.modules.auth.dependencies import BrowserUser
 from app.modules.llm.dependencies import AppSettings
 from app.modules.projects.dependencies import BrowserOwnedProject
-from app.modules.vkr_supervision import service
+from app.modules.vkr_supervision import links, service
 from app.modules.vkr_supervision.schemas import (
     SupervisedProjects,
     SupervisorCode,
@@ -54,43 +53,48 @@ async def rotate_supervisor_code(
 
 @project_router.post("/preview")
 async def preview_project_supervisor(
-    project: BrowserOwnedProject, data: SupervisorPreviewRequest
+    project: BrowserOwnedProject, data: SupervisorPreviewRequest, session: DbSession
 ) -> SupervisorPreview:
     """Посмотреть профиль по коду и получить подтверждение для проекта."""
-    raise not_implemented()
+    return await links.preview(session, project, data.code)
 
 
 @project_router.get("")
-async def get_project_supervisor(project: BrowserOwnedProject) -> SupervisorLink | None:
+async def get_project_supervisor(
+    project: BrowserOwnedProject, session: DbSession
+) -> SupervisorLink | None:
     """Прочитать действующую связь проекта."""
-    raise not_implemented()
+    return await links.get_link(session, project)
 
 
 @project_router.put("")
 async def confirm_project_supervisor(
-    project: BrowserOwnedProject, data: SupervisorConfirmation
+    project: BrowserOwnedProject, data: SupervisorConfirmation, session: DbSession
 ) -> SupervisorLink:
     """Подтвердить привязку руководителя."""
-    raise not_implemented()
+    return await links.confirm(session, project, data.preview_id)
 
 
 @router.get("/projects")
 async def list_supervised_projects(
     user: BrowserUser,
+    session: DbSession,
     before: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> SupervisedProjects:
     """Показать карточки работ, связанных с текущим руководителем."""
-    raise not_implemented()
+    return await links.list_projects(session, user, before, limit)
 
 
 @project_router.delete("/{link_id}", status_code=204)
-async def unlink_project_supervisor(project: BrowserOwnedProject, link_id: UUID) -> None:
+async def unlink_project_supervisor(
+    project: BrowserOwnedProject, link_id: UUID, session: DbSession
+) -> None:
     """Отвязать руководителя со стороны владельца."""
-    raise not_implemented()
+    await links.unlink_by_owner(session, project, link_id)
 
 
 @router.delete("/links/{link_id}", status_code=204)
-async def unlink_supervised_project(user: BrowserUser, link_id: UUID) -> None:
+async def unlink_supervised_project(user: BrowserUser, link_id: UUID, session: DbSession) -> None:
     """Отвязать работу со стороны руководителя."""
-    raise not_implemented()
+    await links.unlink_by_supervisor(session, user, link_id)

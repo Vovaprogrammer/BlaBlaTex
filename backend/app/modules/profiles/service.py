@@ -1,7 +1,9 @@
 """Профиль студента. Другие модули работают с таблицей profiles только через эти функции."""
 
 import uuid
+from collections.abc import Collection
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.profiles.models import Profile
@@ -25,6 +27,16 @@ async def get_profile(session: AsyncSession, user_id: uuid.UUID, *, lock: bool =
     if lock:
         return await session.get_one(Profile, user_id, with_for_update=True, populate_existing=True)
     return await session.get_one(Profile, user_id)
+
+
+async def get_profiles(
+    session: AsyncSession, user_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, Profile]:
+    """Профили для списка уже доступных карточек."""
+    if not user_ids:
+        return {}
+    rows = await session.scalars(select(Profile).where(Profile.user_id.in_(user_ids)))
+    return {row.user_id: row for row in rows}
 
 
 async def update_profile(session: AsyncSession, user_id: uuid.UUID, data: ProfileUpdate) -> Profile:
