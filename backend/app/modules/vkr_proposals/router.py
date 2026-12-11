@@ -3,10 +3,13 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Depends, Query, Response
 
+from app.core.db import DbSession
 from app.core.errors import not_implemented
+from app.modules.llm.dependencies import AppSettings
 from app.modules.projects.dependencies import BrowserOwnedProject
+from app.modules.vkr_proposals import service, tasks
 from app.modules.vkr_proposals.schemas import (
     VkrProposal,
     VkrProposalCreate,
@@ -19,28 +22,40 @@ from app.modules.vkr_proposals.schemas import (
 router = APIRouter(prefix="/projects/{pid}/vkr/proposals", tags=["vkr"])
 
 
+def get_enqueue_proposal() -> service.Enqueue:
+    """Постановка фонового прогона, которую подменяют интеграционные тесты."""
+    return tasks.enqueue_proposal
+
+
 @router.post("", status_code=202)
 async def create_vkr_proposal(
-    project: BrowserOwnedProject, data: VkrProposalCreate
+    project: BrowserOwnedProject,
+    data: VkrProposalCreate,
+    session: DbSession,
+    settings: AppSettings,
+    enqueue: Annotated[service.Enqueue, Depends(get_enqueue_proposal)],
 ) -> VkrProposalInfo:
     """Сохранить базовую редакцию и поставить предложение в очередь."""
-    raise not_implemented()
+    return await service.create(session, project, data, settings, enqueue)
 
 
 @router.get("")
 async def list_vkr_proposals(
     project: BrowserOwnedProject,
+    session: DbSession,
     before: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> VkrProposalList:
     """Предложения проекта, новые первыми."""
-    raise not_implemented()
+    return await service.list_proposals(session, project, before, limit)
 
 
 @router.get("/{proposal_id}")
-async def get_vkr_proposal(project: BrowserOwnedProject, proposal_id: UUID) -> VkrProposal:
+async def get_vkr_proposal(
+    project: BrowserOwnedProject, session: DbSession, proposal_id: UUID
+) -> VkrProposal:
     """Отчёт, состояние черновой сборки и фрагменты предложения."""
-    raise not_implemented()
+    return await service.details(session, project, proposal_id)
 
 
 @router.get(
@@ -50,9 +65,14 @@ async def get_vkr_proposal(project: BrowserOwnedProject, proposal_id: UUID) -> V
         200: {"content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}}}
     },
 )
-async def get_vkr_proposal_preview(project: BrowserOwnedProject, proposal_id: UUID) -> Response:
+async def get_vkr_proposal_preview(
+    project: BrowserOwnedProject, session: DbSession, proposal_id: UUID
+) -> Response:
     """PDF черновой сборки, если он получен."""
-    raise not_implemented()
+    content = await service.preview(session, project, proposal_id)
+    return Response(
+        content, media_type="application/pdf", headers={"Cache-Control": "private, no-store"}
+    )
 
 
 @router.put("/{proposal_id}/hunks/{hunk_id}")
