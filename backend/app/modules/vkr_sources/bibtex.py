@@ -1,5 +1,6 @@
 """Генерация ресурса biblatex из карточек библиотеки."""
 
+import re
 from collections.abc import Iterable
 
 from app.modules.templates.meta import escape_latex
@@ -15,19 +16,30 @@ _BIB_TYPES: dict[SourceKind, str] = {
 }
 
 
+def _text(value: str) -> str:
+    # Biber считает скобки в значении поля даже после обратной косой черты.
+    return (
+        escape_latex(value).replace(r"\{", r"\textbraceleft{}").replace(r"\}", r"\textbraceright{}")
+    )
+
+
+def _author(value: str) -> str:
+    escaped = _text(value)
+    # Дополнительная пара скобок сохраняет организацию с and как одно имя.
+    return f"{{{escaped}}}" if re.search(r"\s+and\s+", value, re.IGNORECASE) else escaped
+
+
 def _entry(key: str, record: VkrSourceRecord) -> str:
     fields = {
-        "title": escape_latex(record.title),
-        "author": " and ".join(escape_latex(author) for author in record.authors),
+        "title": _text(record.title),
+        "author": " and ".join(_author(author) for author in record.authors),
         "date": f"{record.year:04d}" if record.year is not None else None,
-        "journaltitle": escape_latex(record.publication or "")
-        if record.kind == "article"
-        else None,
-        "series": escape_latex(record.publication or "") if record.kind != "article" else None,
-        "publisher": escape_latex(record.publisher or ""),
-        "volume": escape_latex(record.volume or ""),
-        "number": escape_latex(record.issue or ""),
-        "pages": escape_latex(record.pages or ""),
+        "journaltitle": _text(record.publication or "") if record.kind == "article" else None,
+        "series": _text(record.publication or "") if record.kind != "article" else None,
+        "publisher": _text(record.publisher or ""),
+        "volume": _text(record.volume or ""),
+        "number": _text(record.issue or ""),
+        "pages": _text(record.pages or ""),
         # DOI и URL — поля verbatim в biblatex, их не экранируют как обычный TeX-текст.
         "doi": record.doi,
         "isbn": record.isbn,

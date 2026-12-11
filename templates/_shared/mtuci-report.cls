@@ -13,6 +13,19 @@
 % extarticle — article с кеглем 14 pt.
 \LoadClass[a4paper,14pt,oneside]{extarticle}
 
+% Библиотека записки ВКР. Biblatex регистрирует ресурсы в преамбуле, даже если
+% конкретный документ подключает meta.tex уже после \begin{document}.
+\AddToHook{package/biblatex/after}[blablatex/vkr-library]{%
+  \ifdefined\bbtVkrLibraryLoaded\else
+    \IfFileExists{vkr/frontmatter.tex}{%
+      \IfFileExists{vkr/library.bib}{%
+        \addbibresource{vkr/library.bib}%
+        \global\let\bbtVkrLibraryLoaded\relax
+      }{}%
+    }{}%
+  \fi
+}
+
 % ---------------------------------------------------------------------------
 % 1. Страница и текст
 % ---------------------------------------------------------------------------

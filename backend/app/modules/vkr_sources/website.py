@@ -1,8 +1,10 @@
 """Чтение заголовка указанной публичной веб-страницы."""
 
 import asyncio
+import codecs
 import socket
 from datetime import date
+from email.message import Message
 from html.parser import HTMLParser
 from ipaddress import IPv4Address, IPv6Address, IPv6Network, ip_address
 
@@ -15,10 +17,26 @@ from app.modules.vkr_sources.schemas import VkrSourceCandidate, VkrSourceRecord
 _REDIRECTS = frozenset({301, 302, 303, 307, 308})
 _HTML_TYPES = frozenset({"text/html", "application/xhtml+xml"})
 _MAX_HTML_BYTES = 256 * 1024
+_CHARSET_PREFIX_BYTES = 1024
 _MAX_REDIRECTS = 3
 _EMBEDDED_IP = tuple(
     IPv6Network(value) for value in ("64:ff9b::/96", "64:ff9b:1::/48", "2002::/16")
 )
+
+
+def _known_encoding(name: str | None) -> str | None:
+    if name:
+        try:
+            return codecs.lookup(name.strip()).name
+        except LookupError:
+            pass
+    return None
+
+
+def _content_type_charset(content_type: str) -> str | None:
+    header = Message()
+    header["Content-Type"] = content_type
+    return _known_encoding(header.get_content_charset())
 
 
 class _PageTitle(HTMLParser):
@@ -27,6 +45,7 @@ class _PageTitle(HTMLParser):
         self.inside_title = False
         self.title: list[str] = []
         self.open_graph_title: str | None = None
+        self.encoding: str | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "title":
@@ -35,6 +54,13 @@ class _PageTitle(HTMLParser):
             properties = dict(attrs)
             if properties.get("property") == "og:title" and self.open_graph_title is None:
                 self.open_graph_title = properties.get("content")
+            if self.encoding is None:
+                self.encoding = _known_encoding(properties.get("charset"))
+                if (
+                    not self.encoding
+                    and (properties.get("http-equiv") or "").lower() == "content-type"
+                ):
+                    self.encoding = _content_type_charset(properties.get("content") or "")
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "title":
@@ -80,7 +106,11 @@ def _is_public(address: IPv4Address | IPv6Address) -> bool:
     if isinstance(address, IPv6Address):
         if address.ipv4_mapped is not None:
             return _is_public(address.ipv4_mapped)
-        if address.scope_id is not None or any(address in network for network in _EMBEDDED_IP):
+        if (
+            address.is_site_local
+            or address.scope_id is not None
+            or any(address in network for network in _EMBEDDED_IP)
+        ):
             return False
     return address.is_global and not address.is_multicast and not address.is_reserved
 
@@ -98,8 +128,26 @@ async def _public_ip(url: httpx.URL) -> str:
     return str(min(addresses, key=lambda address: (address.version, int(address))))
 
 
+def _decode_html(data: bytearray, content_type: str) -> str:
+    if data.startswith(codecs.BOM_UTF8):
+        return data.decode("utf-8-sig", errors="replace")
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16", errors="replace")
+    encoding = _content_type_charset(content_type)
+    if encoding is None:
+        # Имена тегов и кодировок ASCII, поэтому для предварительного чтения достаточно Latin.
+        probe = _PageTitle()
+        probe.feed(data[:_CHARSET_PREFIX_BYTES].decode("latin-1"))
+        encoding = probe.encoding
+    try:
+        return data.decode(encoding or "utf-8", errors="replace")
+    except (LookupError, UnicodeError):
+        return data.decode("utf-8", errors="replace")
+
+
 async def _read_title(response: httpx.Response) -> str | None:
-    mime = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    content_type = response.headers.get("content-type", "")
+    mime = content_type.split(";", 1)[0].strip().lower()
     if mime and mime not in _HTML_TYPES:
         raise request_error(["body", "url"], "По этому адресу нет веб-страницы")
     if response.headers.get("content-encoding", "identity").lower() != "identity":
@@ -110,9 +158,9 @@ async def _read_title(response: httpx.Response) -> str | None:
         if len(data) >= _MAX_HTML_BYTES:
             break
     parser = _PageTitle()
-    parser.feed(data.decode(response.encoding or "utf-8", errors="replace"))
+    parser.feed(_decode_html(data, content_type))
     title = clean_text("".join(parser.title)) or clean_text(parser.open_graph_title or "")
-    return title[:500].rstrip() or None
+    return title[:500].rstrip() if title and "\ufffd" not in title else None
 
 
 async def resolve_website(value: str) -> VkrSourceCandidate:

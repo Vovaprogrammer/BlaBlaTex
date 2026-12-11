@@ -47,7 +47,7 @@ async def test_manual_records_export_bibtex_and_keep_citation_key(user_client: A
     bib = await user_client.get(generated)
     check(bib)
     assert "@book{" + entry["cite_key"] + "," in bib.text
-    assert r"A\&B со знаками \textbackslash{} \{ \}" in bib.text
+    assert r"A\&B со знаками \textbackslash{} \textbraceleft{} \textbraceright{}" in bib.text
     assert "https://example.com/a%7Bb%7D?q=%7Bc%7D" in bib.text
     custom = await user_client.put(
         generated, content=b"override", headers={"Content-Type": "text/plain"}
@@ -148,7 +148,7 @@ async def test_concurrent_additions_are_deduplicated(live_client: AsyncClient) -
     project = await new_vkr(live_client)
     url = f"{project}/vkr/sources"
     first, second = await asyncio.gather(
-        live_client.post(url, json=manual(doi="https://doi.org/10.1000/test")),
+        live_client.post(url, json=manual(doi="https://doi.org/10.1000%2Ftest")),
         live_client.post(url, json=manual(doi="10.1000/TEST")),
     )
     check(first)

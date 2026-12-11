@@ -78,6 +78,7 @@ from app.modules.projects.schemas import (
     ProjectUpdate,
     RevertConflictReason,
 )
+from app.modules.projects.tools import MaterialStatus
 from app.modules.projects.vkr_schemas import VkrData, VkrDataPatch
 
 logger = structlog.get_logger(__name__)
@@ -770,18 +771,34 @@ async def find_file(
     return await session.scalar(statement.execution_options(populate_existing=fresh))
 
 
-async def find_material_files(
+@dataclass(frozen=True)
+class PdfMaterialSnapshot:
+    path: str
+    version: int
+    status: MaterialStatus
+
+
+async def pdf_material_snapshots(
     session: AsyncSession, project_id: uuid.UUID, file_ids: Collection[uuid.UUID]
-) -> list[File]:
-    """Доступные материалы проекта по идентификаторам, без содержимого."""
+) -> dict[uuid.UUID, PdfMaterialSnapshot]:
+    """Версии и статусы доступных PDF из материалов на один момент времени."""
     if not file_ids:
-        return []
-    result = await session.scalars(
-        select(File)
-        .where(File.project_id == project_id, File.role == "material", File.id.in_(file_ids))
-        .options(defer(File.content, raiseload=True))
+        return {}
+    rows = await session.execute(
+        select(
+            File.id, File.path, File.version, materials_service.extraction_status(File.id)
+        ).where(
+            File.project_id == project_id,
+            File.id.in_(file_ids),
+            File.role == "material",
+            File.kind == "binary",
+            File.mime == "application/pdf",
+        )
     )
-    return list(result)
+    return {
+        file_id: PdfMaterialSnapshot(path, version, status or "pending")
+        for file_id, path, version, status in rows
+    }
 
 
 async def list_material_files(session: AsyncSession, project_id: uuid.UUID) -> list[File]:

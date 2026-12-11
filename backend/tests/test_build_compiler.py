@@ -274,8 +274,13 @@ async def _document_pdf(
     return pdf.content
 
 
+@pytest.mark.parametrize("meta_in_body", [False, True], ids=["preamble", "body"])
 async def test_mtuci_vkr_builds_library_with_saved_manual_bibliography(
-    app: FastAPI, user_client: AsyncClient, build_worker: BuildWorker, compiler: CompilerClient
+    app: FastAPI,
+    user_client: AsyncClient,
+    build_worker: BuildWorker,
+    compiler: CompilerClient,
+    meta_in_body: bool,
 ) -> None:
     app.state.templates = load_templates(TEMPLATES_DIR)
     build_worker.compiler = compiler
@@ -287,7 +292,12 @@ async def test_mtuci_vkr_builds_library_with_saved_manual_bibliography(
     project_id = uuid.UUID(response.json()["id"])
     project = f"/api/v1/projects/{project_id}"
 
-    # У сохранённого до B5.4 проекта T5.3 был только references.bib.
+    # У раннего проекта T5.3 не было подключения библиотеки. В варианте с meta.tex
+    # в теле есть ещё старое подключение из первой версии B5.4 — его нужно заменить.
+    previous_hook = (
+        r"\ifdefined\addbibresource\IfFileExists{vkr/library.bib}"
+        r"{\addbibresource{vkr/library.bib}}{}\fi"
+    )
     meta = await projects_service.read_text_file(build_worker.session, project_id, META_FILE)
     assert meta.content is not None
     await projects_service.write_generated_file(
@@ -295,10 +305,21 @@ async def test_mtuci_vkr_builds_library_with_saved_manual_bibliography(
         writer(),
         project_id,
         META_FILE,
-        meta.content.replace(LIBRARY_META_HOOK + "\n", ""),
+        meta.content.replace(LIBRARY_META_HOOK, previous_hook if meta_in_body else ""),
     )
     await build_worker.session.commit()
     assert LIBRARY_META_HOOK not in (await user_client.get(f"{project}/files/meta.tex")).text
+
+    if meta_in_body:
+        main_url = f"{project}/files/main.tex"
+        main = (await user_client.get(main_url)).text
+        moved = main.replace("\\input{meta}\n", "").replace(
+            "\\begin{document}", "\\begin{document}\n\\input{meta}"
+        )
+        saved = await user_client.put(
+            main_url, content=moved, headers={"Content-Type": "text/plain"}
+        )
+        assert saved.status_code == 200, saved.text
 
     bibliographic_text = b"@book{old, title={Existing bibliography entry}, date={2021}}\n"
     old = await user_client.put(
@@ -308,28 +329,40 @@ async def test_mtuci_vkr_builds_library_with_saved_manual_bibliography(
     )
     assert old.status_code == 200, old.text
 
-    created = await user_client.post(
-        f"{project}/vkr/sources",
-        json={
-            "source": {
-                "method": "manual",
-                "record": {"kind": "book", "title": "Library bibliography entry", "year": 2025},
-            }
-        },
-    )
-    assert created.status_code == 200, created.text
-    key = created.json()["cite_key"]
+    keys = []
+    for title in ("Opening { brace", "Closing } brace"):
+        created = await user_client.post(
+            f"{project}/vkr/sources",
+            json={
+                "source": {
+                    "method": "manual",
+                    "record": {
+                        "kind": "book",
+                        "title": title,
+                        "authors": ["Food and Agriculture Organization", "Иванов, Иван"],
+                        "year": 2025,
+                    },
+                }
+            },
+        )
+        assert created.status_code == 200, created.text
+        keys.append(created.json()["cite_key"])
+    updated_meta = (await user_client.get(f"{project}/files/meta.tex")).text
+    assert LIBRARY_META_HOOK in updated_meta and previous_hook not in updated_meta
+    references = ", ".join(rf"\cite{{{key}}}" for key in [*keys, "old"])
     citations = await user_client.put(
         f"{project}/files/sections/analysis.tex",
-        content=rf"\section{{Анализ предметной области}} Ссылки \cite{{{key}}} и \cite{{old}}.",
+        content=rf"\section{{Анализ предметной области}} Ссылки {references}.",
         headers={"Content-Type": "text/plain"},
     )
     assert citations.status_code == 200, citations.text
     pdf = await _document_pdf(user_client, build_worker, project, "main")
     text = " ".join(extract_text(io.BytesIO(pdf)).split())
-    assert "[1]" in text and "[2]" in text
+    assert all(f"[{number}]" in text for number in (1, 2, 3))
     assert "Existing bibliography entry" in text
-    assert "Library bibliography entry" in text
+    assert "Opening { brace" in text
+    assert "Closing } brace" in text
+    assert "Food and Agriculture Organization" in text
     assert (await user_client.get(f"{project}/files/references.bib")).content == bibliographic_text
 
 

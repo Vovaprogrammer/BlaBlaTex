@@ -9,6 +9,7 @@ from app.core.config import Settings
 from app.core.db import DbSession
 from app.core.errors import ErrorResponse, request_error
 from app.core.events import EventsDep
+from app.core.ratelimit import RateLimiterDep
 from app.modules.projects.dependencies import BrowserOwnedProject, OwnedProject
 from app.modules.vkr_sources import catalog, resolution, service
 from app.modules.vkr_sources.schemas import (
@@ -40,13 +41,16 @@ async def search_sources(
     request: Request,
     project: OwnedProject,
     session: DbSession,
+    limiter: RateLimiterDep,
     query: Annotated[str, Query(min_length=1, max_length=250)],
     by: CatalogQueryKind = "title",
     limit: Annotated[int, Query(ge=1, le=20)] = 10,
 ) -> VkrCatalogResult:
     """Поиск в Crossref и OpenAlex по DOI, ISBN или названию."""
     service.require_vkr(project)
+    owner_id = project.owner_id
     await session.close()
+    await resolution.check_source_lookup(limiter, owner_id)
     settings: Settings = request.app.state.settings
     async with catalog.http_client() as http:
         return await catalog.CatalogClient(http, settings).search(query, by, limit)
@@ -57,10 +61,13 @@ async def resolve_source(
     request: Request,
     project: BrowserOwnedProject,
     session: DbSession,
+    limiter: RateLimiterDep,
     data: Annotated[VkrSourceLookup, Body()],
 ) -> VkrSourceCandidate:
     """Предпросмотр записи из каталога, с сайта или из PDF."""
-    return await resolution.resolve_source(session, project, request.app.state.settings, data)
+    return await resolution.resolve_source(
+        session, project, request.app.state.settings, limiter, data
+    )
 
 
 @router.post("", responses=UNAVAILABLE)
@@ -69,6 +76,7 @@ async def add_source(
     project: BrowserOwnedProject,
     session: DbSession,
     events: EventsDep,
+    limiter: RateLimiterDep,
     data: VkrSourceCreate,
 ) -> VkrSourceOut:
     """Добавляет подтверждённую запись или возвращает существующую."""
@@ -83,7 +91,7 @@ async def add_source(
         )
     else:
         candidate = await resolution.resolve_source(
-            session, project, request.app.state.settings, data.source
+            session, project, request.app.state.settings, limiter, data.source
         )
     return await service.add_source(
         session, project, events, candidate, pdf_path, expected_pdf_version=pdf_version

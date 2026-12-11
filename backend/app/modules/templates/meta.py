@@ -23,10 +23,29 @@ HEADER = (
 )
 
 LIBRARY_BIB_PATH = "vkr/library.bib"
-LIBRARY_META_HOOK = (
+_PREVIOUS_LIBRARY_META_HOOK = (
     rf"\ifdefined\addbibresource\IfFileExists{{{LIBRARY_BIB_PATH}}}"
     rf"{{\addbibresource{{{LIBRARY_BIB_PATH}}}}}{{}}\fi"
 )
+# Для других классов ресурс подключается из meta.tex только в преамбуле. При начале
+# документа LaTeX заменяет команды, помеченные \@onlypreamble, на \@notprerr.
+LIBRARY_META_HOOK = (
+    r"\ifdefined\addbibresource"
+    r"\expandafter\ifx\csname @notprerr\endcsname\addbibresource\else"
+    r"\ifdefined\bbtVkrLibraryLoaded\else"
+    rf"\IfFileExists{{{LIBRARY_BIB_PATH}}}"
+    rf"{{\addbibresource{{{LIBRARY_BIB_PATH}}}\global\let\bbtVkrLibraryLoaded\relax}}{{}}"
+    r"\fi\fi\fi"
+)
+
+
+def with_library_hook(meta: str) -> str:
+    """Обновляет подключение библиографии, сохраняя остальные данные проекта."""
+    if LIBRARY_META_HOOK in meta:
+        return meta
+    meta = meta.replace(_PREVIOUS_LIBRARY_META_HOOK + "\n", "")
+    return meta.rstrip() + "\n" + LIBRARY_META_HOOK + "\n"
+
 
 # Спецсимволы TeX из 9.6 и их запись текстом. Один проход translate: замены не задевают
 # друг друга (обратная косая из \& не экранируется повторно).
