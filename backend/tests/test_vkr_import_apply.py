@@ -185,3 +185,75 @@ async def projects_text_edit(client: AsyncClient, project_url: str) -> Response:
         content=current.text + "% отдельная правка\n",
         headers={"If-Match": current.headers["etag"], "Content-Type": "text/plain"},
     )
+
+
+async def test_replacement_edits_each_part_once_and_preserves_other_chapters(
+    user_client: AsyncClient,
+    project_url: str,
+) -> None:
+    detail = "chapters/details.tex"
+    kept = "chapters/kept.tex"
+    for path, content in (
+        (detail, "\\section{Прежний подраздел}\nПрежняя детализация.\n"),
+        (kept, "Материал соседней главы.\n"),
+    ):
+        created = await user_client.put(
+            f"{project_url}/files/{path}", content=content, headers={"Content-Type": "text/plain"}
+        )
+        assert created.status_code == 201, created.text
+    original = (
+        "\\chapter{Введение}\n"
+        "Абзац перед подразделом.\n"
+        "\\input{chapters/details}\n"
+        "Абзац после подраздела.\n"
+        "\\chapter{Соседняя глава}\n"
+        "\\input{chapters/kept}\n"
+        "Текст соседней главы.\n"
+    )
+    await write(user_client, project_url, original)
+    import_url = await paste(user_client, project_url, "Новый основной текст.")
+    preview_id = await target_preview(user_client, project_url, import_url)
+    await write(
+        user_client, project_url, original.replace("Текст соседней главы.", "Независимая правка.")
+    )
+    applied = await user_client.put(f"{import_url}/apply", json={"preview_id": preview_id})
+    assert applied.status_code == 200, applied.text
+    heading_file = (await user_client.get(f"{project_url}/files/{_INTRO}")).text
+    assert heading_file.count(r"\chapter{Введение}") == 1
+    assert heading_file.count(r"\input{chapters/details}") == 1
+    assert "Новый основной текст." in heading_file
+    assert "Абзац" not in heading_file
+    assert r"\chapter{Соседняя глава}" in heading_file and "Независимая правка." in heading_file
+    assert (await user_client.get(f"{project_url}/files/{detail}")).text == ""
+    assert (
+        await user_client.get(f"{project_url}/files/{kept}")
+    ).text == "Материал соседней главы.\n"
+
+
+async def test_replacement_rejects_part_included_by_two_chapters(
+    user_client: AsyncClient,
+    project_url: str,
+) -> None:
+    detail = "chapters/shared.tex"
+    created = await user_client.put(
+        f"{project_url}/files/{detail}",
+        content="Общий текст.\n",
+        headers={"Content-Type": "text/plain"},
+    )
+    assert created.status_code == 201, created.text
+    include = "\\input{chapters/shared}\n"
+    original = f"\\chapter{{Введение}}\n{include}\\chapter{{Соседняя глава}}\n{include}"
+    await write(user_client, project_url, original)
+    import_url = await paste(user_client, project_url, "Замена.")
+    outline = (await user_client.get(f"{project_url}/vkr/outline")).json()
+    response = await user_client.post(
+        f"{import_url}/previews",
+        json={
+            "mode": "replace_chapter",
+            "section_id": outline["sections"][0]["section_id"],
+            "source_revision": outline["source_revision"],
+        },
+    )
+    assert response.status_code == 409, response.text
+    assert "нескольких местах" in response.json()["error"]["message"]
+    assert (await user_client.get(f"{project_url}/files/{detail}")).text == "Общий текст.\n"
