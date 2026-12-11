@@ -86,8 +86,12 @@ def _is_pdf(file: File) -> bool:
     return file.kind == "binary" and file.role == "material" and file.mime == "application/pdf"
 
 
-async def get_pdf(session: AsyncSession, project_id: UUID, path: str) -> File:
-    file = await projects.find_file(session, project_id, path)
+async def get_pdf(
+    session: AsyncSession, project_id: UUID, path: str, *, lock_for_read: bool = False
+) -> File:
+    file = await projects.find_file(
+        session, project_id, path, fresh=True, lock_for_read=lock_for_read
+    )
     if file is None:
         raise AppError(ErrorCode.NOT_FOUND, "Файл источника не найден", 404)
     if not _is_pdf(file):
@@ -171,7 +175,12 @@ def _duplicate(
         if (
             (pdf_id is not None and row.pdf_file_id == pdf_id)
             or (record.doi is not None and record.doi == other.doi)
-            or (record.isbn is not None and record.isbn == other.isbn)
+            or (
+                record.kind == other.kind == "book"
+                and record.isbn is not None
+                and record.isbn == other.isbn
+                and not (record.doi and other.doi and record.doi != other.doi)
+            )
             or (
                 candidate.external_id is not None
                 and candidate.method == row.method

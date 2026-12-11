@@ -755,9 +755,19 @@ async def read_text_file(session: AsyncSession, project_id: uuid.UUID, path: str
     return file
 
 
-async def find_file(session: AsyncSession, project_id: uuid.UUID, path: str) -> File | None:
-    """Файл или папка по пути, без содержимого, или None."""
-    return await _find(session, project_id, validate_path(path))
+async def find_file(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    path: str,
+    *,
+    fresh: bool = False,
+    lock_for_read: bool = False,
+) -> File | None:
+    """Файл или папка по пути без содержимого. Блокировку чтения держит транзакция."""
+    statement = _select_file(project_id, validate_path(path))
+    if lock_for_read:
+        statement = statement.with_for_update(read=True)
+    return await session.scalar(statement.execution_options(populate_existing=fresh))
 
 
 async def find_material_files(
