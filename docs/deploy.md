@@ -110,7 +110,7 @@ docker compose run --rm --no-deps backup cat /run/secrets/blablatex/app_encrypti
 - **Смена ключа шифрования:**
   1. Новый ключ: `docker compose run --rm --no-deps backup python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
   2. В `.env`: `APP_ENCRYPTION_KEY=<новый>,<старый>`, затем `docker compose up -d --wait`.
-  3. Перешифровать: `docker compose exec api python -m app.scripts.rotate_llm_keys`. Именно в `api`: ему `.env` передаёт оба ключа, а сервису `backup` — нет.
+  3. Перешифровать ключи LLM и коды руководителей: `docker compose exec api python -m app.scripts.rotate_llm_keys`. Именно в `api`: ему `.env` передаёт оба ключа, а сервису `backup` — нет.
   4. В `.env` оставить только `APP_ENCRYPTION_KEY=<новый>` и снова `docker compose up -d --wait`. Теперь ключ — в `.env`: он сильнее файла в томе `secrets`.
 - **Пароль базы** снаружи не нужен: база только во внутренней сети Docker. Сменить:
 

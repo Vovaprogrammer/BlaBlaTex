@@ -8,8 +8,12 @@ from pydantic import BaseModel, StringConstraints
 
 from app.core.text import NoNul
 
+PROFILE_TEXT_MAX_LENGTH = 200
+
 ProfileText = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200), NoNul
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=PROFILE_TEXT_MAX_LENGTH),
+    NoNul,
 ]
 CodeText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64), NoNul

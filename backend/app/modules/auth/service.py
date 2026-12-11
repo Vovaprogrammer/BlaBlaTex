@@ -147,6 +147,18 @@ async def login(session: AsyncSession, email: str, password: str) -> tuple[User,
     return user, token
 
 
+async def set_teacher_role(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Назначает роль существующему студенту; повтор безопасен для преподавателя."""
+    result = await session.scalar(
+        update(User)
+        .where(User.id == user_id, User.role.in_(("student", "teacher")))
+        .values(role="teacher")
+        .returning(User.id)
+    )
+    await session.commit()
+    return result is not None
+
+
 async def lock_user_reference(session: AsyncSession, user_id: uuid.UUID) -> bool:
     """Удерживает пользователя для записи со ссылкой на него до конца транзакции."""
     current = await session.scalar(

@@ -11,7 +11,7 @@ from enum import StrEnum
 
 import httpx
 import structlog
-from cryptography.fernet import Fernet, InvalidToken, MultiFernet
+from cryptography.fernet import InvalidToken
 from pydantic import SecretStr, TypeAdapter
 from sqlalchemy import ColumnElement, Date, DateTime, cast, delete, func, literal, select
 from sqlalchemy.dialects.postgresql import insert
@@ -19,6 +19,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import LLMProviderSettings, Settings
+from app.core.encryption import application_cipher
 from app.core.errors import AppError, ErrorCode, request_error
 from app.modules.llm.models import LlmKey, Usage
 
@@ -65,12 +66,6 @@ class KeyVerdict(StrEnum):
 
 # Пробный запрос к провайдеру: в API — check_key, в тестах — он же с моком httpx.
 KeyCheck = Callable[[LLMProviderSettings, SecretStr], Awaitable[KeyVerdict]]
-
-
-def _cipher(settings: Settings) -> MultiFernet | None:
-    """Шифр из APP_ENCRYPTION_KEY: первый ключ шифрует, все расшифровывают."""
-    keys = settings.encryption_keys
-    return MultiFernet([Fernet(key) for key in keys]) if keys else None
 
 
 def _format_problem(key: str) -> str | None:
@@ -142,7 +137,7 @@ async def save_key(
     provider = settings.llm_default_provider
     if provider is None:
         raise AppError(ErrorCode.INTERNAL, LLM_NOT_CONFIGURED_MESSAGE, 500)
-    cipher = _cipher(settings)
+    cipher = application_cipher(settings)
     if cipher is None:
         logger.error("llm_key_encryption_missing")
         raise AppError(ErrorCode.INTERNAL, ENCRYPTION_MISSING_MESSAGE, 500)
@@ -201,7 +196,7 @@ async def usable_key(
     row = await get_key(session, user_id)
     if row is None or row.provider != settings.llm_default_provider:
         return None
-    cipher = _cipher(settings)
+    cipher = application_cipher(settings)
     if cipher is None:
         logger.warning("llm_key_encryption_missing", user_id=str(user_id))
         return None
@@ -218,7 +213,7 @@ async def rotate_keys(session: AsyncSession, settings: Settings) -> tuple[int, i
     После этого старые ключи шифрования можно убрать. Возвращает (перешифровано, не
     расшифровалось): такие ключи студентам придётся сохранить заново.
     """
-    cipher = _cipher(settings)
+    cipher = application_cipher(settings)
     if cipher is None:
         raise RuntimeError("APP_ENCRYPTION_KEY не задан")
     rotated = broken = 0
