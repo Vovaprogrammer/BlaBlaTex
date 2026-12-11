@@ -5,9 +5,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Response
 
+from app.core.db import DbSession
 from app.core.errors import not_implemented
 from app.modules.auth.dependencies import BrowserUser
+from app.modules.llm.dependencies import AppSettings
 from app.modules.projects.dependencies import BrowserOwnedProject
+from app.modules.vkr_supervision import service
 from app.modules.vkr_supervision.schemas import (
     SupervisedProjects,
     SupervisorCode,
@@ -24,21 +27,29 @@ project_router = APIRouter(prefix="/projects/{pid}/vkr/supervisor", tags=["vkr"]
 
 
 @router.get("/profile")
-async def get_supervisor_profile(user: BrowserUser, response: Response) -> SupervisorSettings:
+async def get_supervisor_profile(
+    user: BrowserUser, response: Response, session: DbSession, settings: AppSettings
+) -> SupervisorSettings:
     """Прочитать профиль и текущий код руководителя."""
-    raise not_implemented()
+    response.headers["Cache-Control"] = "private, no-store"
+    return await service.get_settings(session, user, settings)
 
 
 @router.put("/profile")
-async def save_supervisor_profile(user: BrowserUser, data: SupervisorProfile) -> SupervisorProfile:
+async def save_supervisor_profile(
+    user: BrowserUser, data: SupervisorProfile, session: DbSession
+) -> SupervisorProfile:
     """Заполнить или обновить профиль руководителя."""
-    raise not_implemented()
+    return await service.save_profile(session, user, data)
 
 
 @router.post("/code/rotate")
-async def rotate_supervisor_code(user: BrowserUser, response: Response) -> SupervisorCode:
+async def rotate_supervisor_code(
+    user: BrowserUser, response: Response, session: DbSession, settings: AppSettings
+) -> SupervisorCode:
     """Выдать новый код руководителя."""
-    raise not_implemented()
+    response.headers["Cache-Control"] = "private, no-store"
+    return SupervisorCode(code=await service.rotate_code(session, user, settings))
 
 
 @project_router.post("/preview")
