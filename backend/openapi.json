@@ -2903,6 +2903,401 @@
         }
       }
     },
+    "/api/v1/projects/{pid}/vkr/imports/docx": {
+      "post": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Upload Vkr Docx",
+        "description": "Поставить документ Word в очередь импорта.",
+        "operationId": "upload_vkr_docx_api_v1_projects__pid__vkr_imports_docx_post",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_vkr_docx_api_v1_projects__pid__vkr_imports_docx_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrImportInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/imports/text": {
+      "post": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Paste Vkr Text",
+        "description": "Подготовить черновик из обычного текста.",
+        "operationId": "paste_vkr_text_api_v1_projects__pid__vkr_imports_text_post",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VkrImportText"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrImportInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/imports/{import_id}": {
+      "get": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Get Vkr Import",
+        "description": "Получить состояние импорта и отчёт о переносе.",
+        "operationId": "get_vkr_import_api_v1_projects__pid__vkr_imports__import_id__get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Import Id"
+            }
+          },
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrImportDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/imports/{import_id}/previews": {
+      "post": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Preview Vkr Import",
+        "description": "Подготовить правки для выбранного режима и исходной редакции.",
+        "operationId": "preview_vkr_import_api_v1_projects__pid__vkr_imports__import_id__previews_post",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Import Id"
+            }
+          },
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VkrImportPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrImportPreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/imports/{import_id}/apply": {
+      "put": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Apply Vkr Import",
+        "description": "Применить подтверждённый предпросмотр одной записью истории.",
+        "operationId": "apply_vkr_import_api_v1_projects__pid__vkr_imports__import_id__apply_put",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Import Id"
+            }
+          },
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VkrImportApplyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrImportApplied"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{pid}/vkr/proposals": {
       "post": {
         "tags": [
@@ -6342,6 +6737,26 @@
           "last_used_at"
         ],
         "title": "ApiTokenOut"
+      },
+      "Body_upload_vkr_docx_api_v1_projects__pid__vkr_imports_docx_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "request_id"
+        ],
+        "title": "Body_upload_vkr_docx_api_v1_projects__pid__vkr_imports_docx_post"
       },
       "BuildError": {
         "properties": {
@@ -10442,6 +10857,502 @@
         "type": "object",
         "title": "VkrDataPatch",
         "description": "В переданном разделе меняются только переданные поля; null очищает раздел."
+      },
+      "VkrImportApplied": {
+        "properties": {
+          "changeset_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Changeset Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "changeset_id"
+        ],
+        "title": "VkrImportApplied"
+      },
+      "VkrImportApplyRequest": {
+        "properties": {
+          "preview_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Preview Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "preview_id"
+        ],
+        "title": "VkrImportApplyRequest"
+      },
+      "VkrImportChapter": {
+        "properties": {
+          "chapter_id": {
+            "type": "string",
+            "title": "Chapter Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chapter_id",
+          "title"
+        ],
+        "title": "VkrImportChapter"
+      },
+      "VkrImportCitation": {
+        "properties": {
+          "number": {
+            "type": "integer",
+            "title": "Number"
+          },
+          "occurrences": {
+            "type": "integer",
+            "title": "Occurrences"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "cite_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cite Key"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "confirmed",
+              "unresolved",
+              "ambiguous"
+            ],
+            "title": "State"
+          }
+        },
+        "type": "object",
+        "required": [
+          "number",
+          "occurrences",
+          "reference",
+          "cite_key",
+          "state"
+        ],
+        "title": "VkrImportCitation"
+      },
+      "VkrImportCitationChoice": {
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Number"
+          },
+          "cite_key": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Cite Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "number",
+          "cite_key"
+        ],
+        "title": "VkrImportCitationChoice"
+      },
+      "VkrImportDetail": {
+        "properties": {
+          "import_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Import Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "ready",
+              "failed",
+              "applied"
+            ],
+            "title": "Status"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VkrImportReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "import_id",
+          "status",
+          "report",
+          "error"
+        ],
+        "title": "VkrImportDetail"
+      },
+      "VkrImportFilePreview": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "start_line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Line"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "start_line",
+          "before",
+          "after"
+        ],
+        "title": "VkrImportFilePreview"
+      },
+      "VkrImportImagePreview": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "mime": {
+            "type": "string",
+            "enum": [
+              "image/png",
+              "image/jpeg"
+            ],
+            "title": "Mime"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "mime",
+          "size"
+        ],
+        "title": "VkrImportImagePreview"
+      },
+      "VkrImportInfo": {
+        "properties": {
+          "import_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Import Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "ready",
+              "failed",
+              "applied"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "import_id",
+          "status"
+        ],
+        "title": "VkrImportInfo"
+      },
+      "VkrImportIssue": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "location": {
+            "type": "string",
+            "title": "Location"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "location",
+          "reason"
+        ],
+        "title": "VkrImportIssue"
+      },
+      "VkrImportPreview": {
+        "properties": {
+          "preview_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Preview Id"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/VkrImportFilePreview"
+            },
+            "type": "array",
+            "title": "Files"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/VkrImportImagePreview"
+            },
+            "type": "array",
+            "title": "Images"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/VkrImportCitation"
+            },
+            "type": "array",
+            "title": "Citations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "preview_id",
+          "files",
+          "images",
+          "citations"
+        ],
+        "title": "VkrImportPreview"
+      },
+      "VkrImportPreviewRequest": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "whole_thesis",
+              "new_chapter",
+              "append_chapter",
+              "replace_chapter"
+            ],
+            "title": "Mode"
+          },
+          "section_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section Id"
+          },
+          "source_revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Revision"
+          },
+          "source_chapter_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Chapter Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/VkrImportCitationChoice"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Citations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "VkrImportPreviewRequest"
+      },
+      "VkrImportReport": {
+        "properties": {
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/VkrImportChapter"
+            },
+            "type": "array",
+            "title": "Chapters"
+          },
+          "paragraphs": {
+            "type": "integer",
+            "title": "Paragraphs",
+            "default": 0
+          },
+          "lists": {
+            "type": "integer",
+            "title": "Lists",
+            "default": 0
+          },
+          "highlights": {
+            "type": "integer",
+            "title": "Highlights",
+            "default": 0
+          },
+          "footnotes": {
+            "type": "integer",
+            "title": "Footnotes",
+            "default": 0
+          },
+          "illustrations": {
+            "type": "integer",
+            "title": "Illustrations",
+            "default": 0
+          },
+          "tables": {
+            "type": "integer",
+            "title": "Tables",
+            "default": 0
+          },
+          "formulas": {
+            "type": "integer",
+            "title": "Formulas",
+            "default": 0
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/VkrImportCitation"
+            },
+            "type": "array",
+            "title": "Citations"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/VkrImportIssue"
+            },
+            "type": "array",
+            "title": "Issues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chapters"
+        ],
+        "title": "VkrImportReport"
+      },
+      "VkrImportText": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 2000000,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "text"
+        ],
+        "title": "VkrImportText"
       },
       "VkrManualSource": {
         "properties": {
