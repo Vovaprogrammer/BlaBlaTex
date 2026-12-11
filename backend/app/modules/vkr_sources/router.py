@@ -5,11 +5,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Body, Query
 
+from app.core.db import DbSession
 from app.core.errors import ErrorResponse, not_implemented
+from app.core.events import EventsDep
 from app.modules.projects.dependencies import BrowserOwnedProject, OwnedProject
+from app.modules.vkr_sources import service
 from app.modules.vkr_sources.schemas import (
     CatalogQueryKind,
     VkrCatalogResult,
+    VkrManualSource,
     VkrSourceCandidate,
     VkrSourceCreate,
     VkrSourceList,
@@ -24,9 +28,9 @@ router = APIRouter(prefix="/projects/{pid}/vkr/sources", tags=["vkr"])
 
 
 @router.get("")
-async def list_sources(project: OwnedProject) -> VkrSourceList:
+async def list_sources(project: OwnedProject, session: DbSession) -> VkrSourceList:
     """Библиотека проекта."""
-    raise not_implemented()
+    return await service.list_sources(session, project)
 
 
 @router.get("/catalog", responses=UNAVAILABLE)
@@ -50,26 +54,37 @@ async def resolve_source(
 
 
 @router.post("", responses=UNAVAILABLE)
-async def add_source(project: BrowserOwnedProject, data: VkrSourceCreate) -> VkrSourceOut:
+async def add_source(
+    project: BrowserOwnedProject, session: DbSession, events: EventsDep, data: VkrSourceCreate
+) -> VkrSourceOut:
     """Добавляет подтверждённую запись или возвращает существующую."""
-    raise not_implemented()
+    if not isinstance(data.source, VkrManualSource):
+        raise not_implemented()
+    candidate = VkrSourceCandidate(method="manual", record=data.source.record, needs_review=True)
+    return await service.add_source(session, project, events, candidate, data.pdf_path)
 
 
 @router.get("/{source_id}")
-async def get_source(project: OwnedProject, source_id: UUID) -> VkrSourceOut:
+async def get_source(project: OwnedProject, session: DbSession, source_id: UUID) -> VkrSourceOut:
     """Запись библиотеки по идентификатору."""
-    raise not_implemented()
+    return await service.get_source(session, project, source_id)
 
 
 @router.patch("/{source_id}")
 async def update_source(
-    project: BrowserOwnedProject, source_id: UUID, data: VkrSourcePatch
+    project: BrowserOwnedProject,
+    session: DbSession,
+    events: EventsDep,
+    source_id: UUID,
+    data: VkrSourcePatch,
 ) -> VkrSourceOut:
     """Заменяет библиографические поля или связь с PDF."""
-    raise not_implemented()
+    return await service.update_source(session, project, events, source_id, data)
 
 
 @router.delete("/{source_id}", status_code=204)
-async def delete_source(project: BrowserOwnedProject, source_id: UUID) -> None:
+async def delete_source(
+    project: BrowserOwnedProject, session: DbSession, events: EventsDep, source_id: UUID
+) -> None:
     """Удаляет запись библиотеки."""
-    raise not_implemented()
+    await service.delete_source(session, project, events, source_id)
