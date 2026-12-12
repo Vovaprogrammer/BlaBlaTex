@@ -1,6 +1,7 @@
 """Запросы к снимкам ВКР и квота инициатора на настоящем Postgres."""
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from uuid import UUID, uuid4
 
@@ -14,17 +15,23 @@ from taskiq.exceptions import SendTaskError
 
 from app.core.config import Settings
 from app.modules.agent.contract import RunResult
+from app.modules.auth import service as auth
+from app.modules.auth.models import User
 from app.modules.llm import service as llm
 from app.modules.llm.models import Usage
-from app.modules.vkr_ai import runner
-from app.modules.vkr_ai.models import Job
+from app.modules.projects import history
+from app.modules.projects import service as projects
+from app.modules.vkr_ai import inputs, runner
+from app.modules.vkr_ai.models import ActiveRun, Job
 from app.modules.vkr_ai.router import get_enqueue
+from app.modules.vkr_ai.schemas import VkrAiRequest
 from tests.fake_compiler import FakeCompiler
 from tests.fake_events import FakeEvents
 from tests.test_bearer_auth import issue_token
 from tests.test_vkr_proposals import model_result
 from tests.test_vkr_submissions import Scenario, submit
 from tests.test_vkr_submissions import scenario as scenario
+from tests.test_vkr_supervision import new_project
 
 
 @pytest.fixture
@@ -37,7 +44,7 @@ async def jobs(
         sent.append(job_id)
 
     async def compute(request: runner.Request) -> RunResult:
-        return model_result(str(request.payload))
+        return model_result(json.dumps(request.payload, ensure_ascii=False))
 
     for kind in ("changes_summary", "chapter_summary", "content_review"):
         monkeypatch.setitem(runner.HANDLERS, kind, compute)
@@ -147,7 +154,16 @@ async def test_draft_revision_and_assignment(
     await scenario.write("\\chapter{First}\nChanged draft.\n\\chapter{Next}\nOther text.\n")
     cached = await owner.post(url, json=await chapter())
     assert cached.status_code == 200 and cached.json()["id"] == str(jobs[1])
+    await scenario.write("\\chapter{Earlier}\nPreface.\n\\chapter{First}\nChanged draft.\n")
+    tree = (await owner.get(f"{scenario.project}/vkr/outline")).json()
+    shifted = {"kind": "chapter_summary", "section_id": tree["sections"][1]["section_id"]}
+    cached = await owner.post(url, json=shifted)
+    assert cached.status_code == 200 and cached.json()["id"] == str(jobs[1])
     assert await usage(owner) == 4
+    await scenario.write(
+        "\\chapter{First}\n\\section{Введение}\nЦель исследования.\n"
+        "\\section{Заключение}\nПолученный результат.\n"
+    )
     review = {"kind": "content_review"}
     before = await owner.post(url, json=review)
     assert before.status_code == 202
@@ -167,6 +183,10 @@ async def test_draft_revision_and_assignment(
     )
     cached = await owner.post(url, json=review)
     assert cached.status_code == 200 and "Новая цель" in cached.json()["result"]
+    sections = json.loads(cached.json()["result"])["sections"]
+    assert len(sections) == 2
+    assert sections[0]["fragments"][0]["text"].endswith("Цель исследования.")
+    assert sections[1]["fragments"][0]["text"].endswith("Полученный результат.")
     assert await usage(owner) == 8
 
 
@@ -212,10 +232,19 @@ async def test_personal_key_is_not_billed(
     jobs: list[UUID],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def personal(session: AsyncSession, user_id: UUID, settings: Settings) -> SecretStr:
-        return SecretStr("test")
+    keys = iter([SecretStr("test"), SecretStr("test")])
+
+    async def personal(
+        session: AsyncSession, user_id: UUID, settings: Settings
+    ) -> SecretStr | None:
+        return next(keys, None)
+
+    async def compute(request: runner.Request) -> RunResult:
+        assert request.user_key is not None
+        return model_result()
 
     monkeypatch.setattr(llm, "usable_key", personal)
+    monkeypatch.setitem(runner.HANDLERS, "content_review", compute)
     url = f"{scenario.project}/vkr/ai/jobs"
     response = await scenario.owner.post(url, json={"kind": "content_review"})
     assert response.status_code == 202
@@ -224,3 +253,109 @@ async def test_personal_key_is_not_billed(
     )
     assert (await scenario.owner.get(f"{url}/{jobs[0]}")).json()["status"] == "done"
     assert await usage(scenario.owner) == 0
+
+
+async def test_unlink_holds_queue_until_handler_stops(
+    live_app: FastAPI,
+    scenario: Scenario,
+    jobs: list[UUID],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sessions = live_app.state.db_sessionmaker
+    settings = live_app.state.settings
+    settings.llm_daily_token_limit = 2
+    teacher_id = UUID((await scenario.teacher.get("/api/v1/auth/me")).json()["user"]["id"])
+    sid = await submit(live_app, scenario, FakeCompiler().client())
+    comparison = await scenario.teacher.post(
+        f"{scenario.project}/vkr/comparisons",
+        json={"from_submission_id": sid, "to_submission_id": sid},
+    )
+    assert comparison.status_code == 200, comparison.text
+    url = f"{scenario.project}/vkr/ai/jobs"
+    response = await scenario.teacher.post(
+        url, json={"kind": "changes_summary", "comparison_id": comparison.json()["id"]}
+    )
+    assert response.status_code == 202, response.text
+    other = await new_project(scenario.teacher, "Отдельный проект")
+    queued = await scenario.teacher.post(
+        f"/api/v1/projects/{other}/vkr/ai/jobs", json={"kind": "content_review"}
+    )
+    assert queued.status_code == 202, queued.text
+    started, cancelled, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def compute(request: runner.Request) -> RunResult:
+        started.set()
+        try:
+            await asyncio.Future[None]()
+        except asyncio.CancelledError:
+            cancelled.set()
+            await release.wait()
+        return model_result()
+
+    monkeypatch.setitem(runner.HANDLERS, "changes_summary", compute)
+    monkeypatch.setattr(runner, "STATE_POLL_S", 0.02)
+    events = FakeEvents()
+    running = asyncio.create_task(runner.execute(jobs[0], sessions, events, settings))
+    try:
+        await asyncio.wait_for(started.wait(), 3)
+        assert (
+            await scenario.owner.delete(f"{scenario.project}/vkr/supervisor/{scenario.link}")
+        ).status_code == 204
+        await asyncio.wait_for(cancelled.wait(), 3)
+        assert (await scenario.teacher.get(f"{url}/{jobs[0]}")).status_code == 404
+        async with sessions() as session:
+            assert await session.get(Job, jobs[0]) is None
+            assert await session.get(ActiveRun, teacher_id) is not None
+        assert await runner.execute(jobs[1], sessions, events, settings) is None
+    finally:
+        release.set()
+        await asyncio.wait_for(running, 3)
+    assert await usage(scenario.teacher) == 2
+    await runner.execute(jobs[1], sessions, events, settings)
+    async with sessions() as session:
+        assert await session.get(ActiveRun, teacher_id) is None
+        waiting = await session.get(Job, jobs[1])
+        assert waiting is not None and waiting.status == "failed"
+        assert "лимит" in (waiting.error or "").lower()
+
+
+async def test_request_overlapping_account_deletion(
+    live_app: FastAPI,
+    scenario: Scenario,
+    jobs: list[UUID],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sessions = live_app.state.db_sessionmaker
+    user_id = UUID((await scenario.owner.get("/api/v1/auth/me")).json()["user"]["id"])
+    input_ready, continue_request, request_waits = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    prepare = inputs.prepare
+    lock_project = projects.lock_snapshot_revision
+
+    async def paused_prepare(
+        session: AsyncSession, pid: UUID, user: User, data: VkrAiRequest
+    ) -> inputs.Payload:
+        payload = await prepare(session, pid, user, data)
+        input_ready.set()
+        await continue_request.wait()
+        return payload
+
+    async def observed_lock(session: AsyncSession, project_id: UUID) -> int:
+        if input_ready.is_set():
+            request_waits.set()
+        return await lock_project(session, project_id)
+
+    monkeypatch.setattr(inputs, "prepare", paused_prepare)
+    monkeypatch.setattr(projects, "lock_snapshot_revision", observed_lock)
+    async with asyncio.timeout(6), asyncio.TaskGroup() as tasks:
+        requested = tasks.create_task(
+            scenario.owner.post(f"{scenario.project}/vkr/ai/jobs", json={"kind": "content_review"})
+        )
+        await input_ready.wait()
+        async with sessions() as deletion:
+            await history.lock_owner_projects(deletion, user_id)
+            continue_request.set()
+            await request_waits.wait()
+            await auth.delete_user(deletion, user_id)
+            await deletion.commit()
+    assert requested.result().status_code == 404
+    assert not jobs

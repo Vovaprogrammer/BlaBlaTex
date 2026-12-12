@@ -13,7 +13,7 @@ from app.core.config import Settings
 from app.core.events import EventType
 from app.modules.agent.contract import RunResult
 from app.modules.vkr_ai import queue, runner, tasks
-from app.modules.vkr_ai.models import Job
+from app.modules.vkr_ai.models import ActiveRun, Job
 from app.modules.vkr_proposals import tasks as proposals
 from tests.fake_events import FakeEvents
 from tests.test_vkr_proposals import live_project_url as live_project_url
@@ -98,6 +98,8 @@ async def test_recover_lost_and_interrupted(
     ]
     async with sessions() as session:
         session.add_all([lost, stopped])
+        await session.flush()
+        queue.reserve(session, uid, stopped.id, old)
         await session.commit()
     sent = []
 
@@ -110,3 +112,4 @@ async def test_recover_lost_and_interrupted(
     async with sessions() as session:
         assert await session.scalar(select(Job.status).where(Job.id == stopped.id)) == "failed"
         assert await session.scalar(select(Job.payload).where(Job.id == stopped.id)) is None
+        assert await session.get(ActiveRun, uid) is None

@@ -67,6 +67,28 @@ async def execute(
     if claim is None:
         return
     claimed, owner_id = claim
+    try:
+        await _execute_claimed(
+            claimed, owner_id, sessionmaker, storage, events, compiler, run_agent, settings
+        )
+    finally:
+        async with sessionmaker() as session:
+            await queue.release(session, owner_id, proposal_id)
+            await session.commit()
+    return owner_id
+
+
+async def _execute_claimed(
+    claimed: Proposal,
+    owner_id: UUID,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    storage: Storage,
+    events: EventPublisher,
+    compiler: CompilerClient,
+    run_agent: RunAgent,
+    settings: Settings,
+) -> None:
+    proposal_id = claimed.id
     await service.publish(events, claimed.project_id, proposal_id, "running")
 
     context = ToolContext(
@@ -89,8 +111,7 @@ async def execute(
     try:
         async with asyncio.timeout(RUN_TIMEOUT_S):
             async with sessionmaker() as session:
-                await llm.ensure_quota(session, owner_id, settings)
-                user_key = await llm.usable_key(session, owner_id, settings)
+                user_key = await llm.key_for_run(session, owner_id, settings)
                 snapshot = Snapshot.model_validate(claimed.snapshot)
                 snapshot.files = await snapshot_store.load(session, proposal_id)
             tools = ProposalTools(proposal_id, snapshot, storage, compiler)
@@ -167,7 +188,6 @@ async def execute(
         await references.release_blobs(session, [proposal_id])
         await session.commit()
     await service.publish(events, claimed.project_id, proposal_id, row.status)
-    return owner_id
 
 
 async def _claim(session: AsyncSession, proposal_id: UUID) -> tuple[Proposal, UUID] | None:
@@ -190,6 +210,9 @@ async def _claim(session: AsyncSession, proposal_id: UUID) -> tuple[Proposal, UU
         return None
     claimed.status = "running"
     claimed.started_at = datetime.now(UTC)
+    queue.reserve(
+        session, owner_id, proposal_id, claimed.started_at + timedelta(seconds=RUN_TIMEOUT_S + 30)
+    )
     await session.commit()
     return claimed, owner_id
 

@@ -51,3 +51,15 @@ class Job(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     finished_at: Mapped[datetime | None]
     result: Mapped[str | None] = mapped_column(Text)
     error: Mapped[str | None] = mapped_column(Text)
+
+
+class ActiveRun(Base):
+    """Занимает очередь до остановки воркера, в том числе после удаления задания."""
+
+    __tablename__ = "vkr_ai_active_runs"
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    job_id: Mapped[UUID]
+    expires_at: Mapped[datetime] = mapped_column(index=True)
