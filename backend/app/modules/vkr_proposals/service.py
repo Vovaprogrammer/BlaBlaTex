@@ -100,6 +100,7 @@ async def create(
     await snapshot_store.save(session, row.id, files)
     hashes = {file.sha256 for file in files.values() if file.sha256 is not None}
     session.add_all(ProposalBlob(proposal_id=row.id, sha256=sha256) for sha256 in hashes)
+    info = _info(row, await queue.positions(session, project.owner_id))
     await session.commit()
     try:
         async with asyncio.timeout(ENQUEUE_TIMEOUT_S):
@@ -116,7 +117,7 @@ async def create(
             raise AppError(
                 ErrorCode.INTERNAL, "Очередь предложений сейчас недоступна.", 500
             ) from error
-    return _info(row, await queue.positions(session, project.owner_id))
+    return info
 
 
 def _info(row: Proposal, positions: dict[UUID, int]) -> VkrProposalInfo:
@@ -140,7 +141,9 @@ async def list_proposals(
         )
     rows = (
         await session.scalars(
-            query.order_by(Proposal.created_at.desc(), Proposal.id.desc()).limit(limit + 1)
+            query.order_by(Proposal.created_at.desc(), Proposal.id.desc())
+            .limit(limit + 1)
+            .with_for_update(read=True)
         )
     ).all()
     page, has_more = split_page(rows, limit)
@@ -157,6 +160,7 @@ async def details(session: AsyncSession, project: Project, proposal_id: UUID) ->
         select(Proposal)
         .where(Proposal.project_id == project.id, Proposal.id == proposal_id)
         .options(undefer(Proposal.hunks))
+        .with_for_update(read=True)
     )
     if row is None:
         raise not_found()
