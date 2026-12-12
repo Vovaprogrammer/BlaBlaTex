@@ -6645,7 +6645,7 @@
           "vkr"
         ],
         "summary": "Vkr Activity Events",
-        "description": "Личный поток сигналов для обновления счётчиков проверки.",
+        "description": "Личный поток сигналов для обновления счётчиков проверки и очереди ИИ.",
         "operationId": "vkr_activity_events_api_v1_vkr_activity_events_get",
         "security": [
           {
@@ -6675,7 +6675,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Сигнал об обновлении счётчиков проверки текущего пользователя",
+            "description": "Сигнал об обновлении счётчиков проверки или очереди ИИ",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -6683,6 +6683,179 @@
                 },
                 "itemSchema": {
                   "$ref": "#/components/schemas/VkrActivityEvent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/ai/jobs": {
+      "post": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Request Vkr Ai Job",
+        "description": "Запросить действие или получить готовый результат для той же редакции.",
+        "operationId": "request_vkr_ai_job_api_v1_projects__pid__vkr_ai_jobs_post",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ChangesSummary"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChapterSummary"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ContentReview"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "kind",
+                  "mapping": {
+                    "changes_summary": "#/components/schemas/ChangesSummary",
+                    "chapter_summary": "#/components/schemas/ChapterSummary",
+                    "content_review": "#/components/schemas/ContentReview"
+                  }
+                },
+                "title": "Data"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrAiJob"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrAiJob"
+                }
+              }
+            },
+            "description": "Accepted"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/ai/jobs/{job_id}": {
+      "get": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Get Vkr Ai Job",
+        "description": "Узнать место в очереди и результат своего запроса.",
+        "operationId": "get_vkr_ai_job_api_v1_projects__pid__vkr_ai_jobs__job_id__get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrAiJob"
                 }
               }
             }
@@ -8704,6 +8877,27 @@
         ],
         "title": "Caption"
       },
+      "ChangesSummary": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "changes_summary",
+            "title": "Kind"
+          },
+          "comparison_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Comparison Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "comparison_id"
+        ],
+        "title": "ChangesSummary"
+      },
       "ChangesetDiff": {
         "properties": {
           "changeset": {
@@ -8885,6 +9079,28 @@
           "section_id"
         ],
         "title": "Chapter"
+      },
+      "ChapterSummary": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "chapter_summary",
+            "title": "Kind"
+          },
+          "section_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Section Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "section_id"
+        ],
+        "title": "ChapterSummary"
       },
       "ChatMessageOut": {
         "properties": {
@@ -9423,6 +9639,21 @@
           "has_more"
         ],
         "title": "CommentPage"
+      },
+      "ContentReview": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "content_review",
+            "title": "Kind"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "ContentReview"
       },
       "CreateComment": {
         "properties": {
@@ -12832,7 +13063,10 @@
           },
           "event": {
             "type": "string",
-            "const": "vkr.activity.updated",
+            "enum": [
+              "vkr.activity.updated",
+              "vkr.ai.updated"
+            ],
             "title": "Event"
           },
           "data": {
@@ -12865,7 +13099,102 @@
         "properties": {},
         "type": "object",
         "title": "VkrActivityUpdatedData",
-        "description": "Сигнал личного потока для обновления счётчиков."
+        "description": "Сигнал личного потока для обновления счётчиков или очереди ИИ."
+      },
+      "VkrAiJob": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "changes_summary",
+              "chapter_summary",
+              "content_review"
+            ],
+            "title": "Kind"
+          },
+          "revision": {
+            "type": "string",
+            "title": "Revision"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "queue_position": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Position"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "revision",
+          "status",
+          "created_at",
+          "finished_at",
+          "result",
+          "error"
+        ],
+        "title": "VkrAiJob"
       },
       "VkrAssignment": {
         "properties": {
@@ -14225,6 +14554,18 @@
             ],
             "title": "Status"
           },
+          "queue_position": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Position"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -14489,6 +14830,18 @@
               "failed"
             ],
             "title": "Status"
+          },
+          "queue_position": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Position"
           },
           "created_at": {
             "type": "string",
