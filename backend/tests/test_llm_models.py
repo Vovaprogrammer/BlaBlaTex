@@ -3,7 +3,7 @@
 from collections.abc import AsyncIterator
 
 import pytest
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 from pydantic_ai import Agent, models
 from pydantic_ai.exceptions import ModelHTTPError, ModelRequestTimeout, ModelTimeoutError
 from pydantic_ai.messages import ModelMessage, ModelResponse
@@ -57,6 +57,32 @@ async def test_factory_selects_roles_and_limits(configured: Settings, role: Mode
             assert candidate.provider.client.api_key == f"synthetic-{name}"
             assert f"synthetic-{name}" not in repr(model)
     assert all(candidate.provider.client.is_closed() for candidate in model.models)
+
+
+async def test_openrouter_reasoning_budget_applies_only_to_configured_role(
+    configured: Settings,
+) -> None:
+    primary = configured.llm_providers["primary"]
+    model_settings = primary.models["main"].model_copy(
+        update={"openrouter_reasoning_max_tokens": 1024}
+    )
+    role_settings = {**primary.models, "main": model_settings}
+    with pytest.raises(ValidationError, match="openrouter_reasoning_max_tokens"):
+        LLMProviderSettings(
+            base_url=primary.base_url, api_key=primary.api_key, models=role_settings
+        )
+    configured.llm_providers["primary"] = LLMProviderSettings(
+        base_url="https://openrouter.ai/api/v1",
+        api_key=primary.api_key,
+        models=role_settings,
+    )
+
+    async with factory.get_model("main") as main, factory.get_model("vision") as vision:
+        assert isinstance(main, FallbackModel)
+        assert main.models[0].settings["extra_body"] == {"reasoning": {"max_tokens": 1024}}
+        assert "extra_body" not in main.models[1].settings
+        assert isinstance(vision, FallbackModel)
+        assert "extra_body" not in vision.models[0].settings
 
 
 async def test_user_key_is_isolated_and_service_key_unchanged(configured: Settings) -> None:
