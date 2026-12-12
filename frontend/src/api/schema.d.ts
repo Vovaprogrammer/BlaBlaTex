@@ -1379,6 +1379,110 @@ export interface paths {
         patch: operations["update_source_api_v1_projects__pid__vkr_sources__source_id__patch"];
         trace?: never;
     };
+    "/api/v1/projects/{pid}/vkr/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Vkr Comments
+         * @description Перечислить замечания ко всем версиям от новых к старым.
+         */
+        get: operations["list_vkr_comments_api_v1_projects__pid__vkr_comments_get"];
+        put?: never;
+        /**
+         * Create Vkr Comment
+         * @description Оставить замечание к отправленной версии.
+         */
+        post: operations["create_vkr_comment_api_v1_projects__pid__vkr_comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/comments/{cid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Comment
+         * @description Прочитать замечание вместе с ответами.
+         */
+        get: operations["get_vkr_comment_api_v1_projects__pid__vkr_comments__cid__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/comments/{cid}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reply To Vkr Comment
+         * @description Добавить ответ от имени студента или руководителя.
+         */
+        post: operations["reply_to_vkr_comment_api_v1_projects__pid__vkr_comments__cid__replies_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/comments/{cid}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Vkr Comment Status
+         * @description Отметить исправление, закрыть или открыть замечание снова.
+         */
+        put: operations["set_vkr_comment_status_api_v1_projects__pid__vkr_comments__cid__status_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/comments/{cid}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Vkr Suggestion
+         * @description Применить предложенную формулировку в подтверждённой редакции черновика.
+         */
+        post: operations["apply_vkr_suggestion_api_v1_projects__pid__vkr_comments__cid__apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{pid}/vkr/submissions": {
         parameters: {
             query?: never;
@@ -1743,6 +1847,13 @@ export interface components {
              */
             password: string;
         };
+        /** AddReply */
+        AddReply: {
+            /** Link Id */
+            link_id?: string | null;
+            /** Text */
+            text: string;
+        };
         /** ApiTokenCreate */
         ApiTokenCreate: {
             /**
@@ -1803,6 +1914,24 @@ export interface components {
              * @description Когда токеном пользовались, с точностью до часа; null — ещё ни разу
              */
             last_used_at: string | null;
+        };
+        /** Applied */
+        Applied: {
+            /**
+             * Changeset Id
+             * Format: uuid
+             */
+            changeset_id: string;
+        };
+        /** ApplySuggestion */
+        ApplySuggestion: {
+            /** Version */
+            version: number;
+            /**
+             * Confirm
+             * @constant
+             */
+            confirm: true;
         };
         /** Body_upload_vkr_docx_api_v1_projects__pid__vkr_imports_docx_post */
         Body_upload_vkr_docx_api_v1_projects__pid__vkr_imports_docx_post: {
@@ -2047,6 +2176,16 @@ export interface components {
              */
             changeset_id: string;
         };
+        /** Chapter */
+        Chapter: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "chapter";
+            /** Section Id */
+            section_id: string;
+        };
         /** ChatMessageOut */
         ChatMessageOut: {
             /**
@@ -2152,6 +2291,118 @@ export interface components {
              * @description Проверки по PDF сделаны или их у шаблона нет; false — сборка ещё идёт, находок по PDF в ответе нет: повторите запрос
              */
             pdf_checked: boolean;
+        };
+        /** CommentDetail */
+        CommentDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Submission Id
+             * Format: uuid
+             */
+            submission_id: string;
+            /** Author Deleted */
+            author_deleted: boolean;
+            /** Text */
+            text: string;
+            /** Suggestion */
+            suggestion: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "fixed" | "closed";
+            /** Target */
+            target: components["schemas"]["Work"] | components["schemas"]["Chapter"] | components["schemas"]["PdfPoint"];
+            /** Section Id */
+            section_id: string | null;
+            /**
+             * Latest Submission Id
+             * Format: uuid
+             */
+            latest_submission_id: string;
+            submitted: components["schemas"]["Position"];
+            draft: components["schemas"]["Position"] | null;
+            /** Can Apply */
+            can_apply: boolean;
+            /** Replies */
+            replies: components["schemas"]["ReplyOut"][];
+        };
+        /** CommentOut */
+        CommentOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Submission Id
+             * Format: uuid
+             */
+            submission_id: string;
+            /** Author Deleted */
+            author_deleted: boolean;
+            /** Text */
+            text: string;
+            /** Suggestion */
+            suggestion: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "fixed" | "closed";
+            /** Target */
+            target: components["schemas"]["Work"] | components["schemas"]["Chapter"] | components["schemas"]["PdfPoint"];
+            /** Section Id */
+            section_id: string | null;
+            /**
+             * Latest Submission Id
+             * Format: uuid
+             */
+            latest_submission_id: string;
+            submitted: components["schemas"]["Position"];
+            draft: components["schemas"]["Position"] | null;
+            /** Can Apply */
+            can_apply: boolean;
+        };
+        /** CommentPage */
+        CommentPage: {
+            /** Items */
+            items: components["schemas"]["CommentOut"][];
+            /** Has More */
+            has_more: boolean;
+        };
+        /** CreateComment */
+        CreateComment: {
+            /**
+             * Link Id
+             * Format: uuid
+             */
+            link_id: string;
+            /**
+             * Submission Id
+             * Format: uuid
+             */
+            submission_id: string;
+            /** Text */
+            text: string;
+            /** Target */
+            target: components["schemas"]["Work"] | components["schemas"]["Chapter"] | components["schemas"]["PdfPoint"];
+            /** Suggestion */
+            suggestion?: string | null;
         };
         /** DefenseInit */
         DefenseInit: {
@@ -2592,6 +2843,22 @@ export interface components {
             /** Children */
             children?: components["schemas"]["OutlineSection"][];
         };
+        /** PdfPoint */
+        PdfPoint: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "figure" | "pdf" | "slide" | "table";
+            /** Page */
+            page: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Quote */
+            quote?: string | null;
+        };
         /** PlanOut */
         PlanOut: {
             plan: components["schemas"]["ReportPlan"];
@@ -2699,6 +2966,20 @@ export interface components {
              */
             event: "plan.updated";
             data: components["schemas"]["PlanUpdatedData"];
+        };
+        /** Position */
+        Position: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "unmapped" | "unchanged" | "moved" | "changed" | "ambiguous" | "missing";
+            /** Path */
+            path?: string | null;
+            /** Line */
+            line?: number | null;
+            /** Version */
+            version?: number | null;
         };
         /** ProfileOut */
         ProfileOut: {
@@ -2902,6 +3183,25 @@ export interface components {
              * @constant
              */
             consent: true;
+        };
+        /** ReplyOut */
+        ReplyOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Text */
+            text: string;
+            /** By Supervisor */
+            by_supervisor: boolean;
+            /** Author Deleted */
+            author_deleted: boolean;
         };
         /**
          * ReportPlan
@@ -3164,6 +3464,16 @@ export interface components {
             /** Section Id */
             section_id: string;
             source: components["schemas"]["SourceRange"];
+        };
+        /** SetStatus */
+        SetStatus: {
+            /** Link Id */
+            link_id?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "fixed" | "closed";
         };
         /** SourceRange */
         SourceRange: {
@@ -4551,6 +4861,14 @@ export interface components {
             method: "website";
             /** Url */
             url: string;
+        };
+        /** Work */
+        Work: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "work";
         };
     };
     responses: never;
@@ -8055,6 +8373,269 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VkrSourceOut"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_vkr_comments_api_v1_projects__pid__vkr_comments_get: {
+        parameters: {
+            query?: {
+                before?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentPage"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_vkr_comment_api_v1_projects__pid__vkr_comments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateComment"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentDetail"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_comment_api_v1_projects__pid__vkr_comments__cid__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                cid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentDetail"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reply_to_vkr_comment_api_v1_projects__pid__vkr_comments__cid__replies_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                cid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddReply"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentDetail"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    set_vkr_comment_status_api_v1_projects__pid__vkr_comments__cid__status_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                cid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetStatus"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentDetail"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    apply_vkr_suggestion_api_v1_projects__pid__vkr_comments__cid__apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                cid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplySuggestion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Applied"];
                 };
             };
             /** @description Неверные данные запроса */
