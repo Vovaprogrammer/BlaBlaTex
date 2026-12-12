@@ -124,8 +124,12 @@ def ref_broken(context: Context) -> Iterator[Found]:
         elif ref.kind == "cite" and ref.key not in sources:
             yield context.at("ref-broken", ref.start, REF_NO_SOURCE.format(key=ref.key))
     # Метки и ключи источников — разные имена: \label{a} и \bibitem{a} не повтор.
-    yield from _repeats(context, [(label.key, label.start) for label in report.labels])
+    yield from repeated_labels(context)
     yield from _repeats(context, [(item.key, item.start) for item in report.bibitems])
+
+
+def repeated_labels(context: Context) -> Iterator[Found]:
+    yield from _repeats(context, [(label.key, label.start) for label in context.report.labels])
 
 
 def _repeats(context: Context, definitions: list[tuple[str, int]]) -> Iterator[Found]:

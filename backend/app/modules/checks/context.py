@@ -15,8 +15,12 @@ from typing import Literal
 
 from app.modules.builds.log_parser import ParsedLog, parse_log
 from app.modules.checks.report import LineRange, Report, read_report
-from app.modules.checks.schemas import CheckId, CheckPlace
+from app.modules.checks.schemas import CheckId, CheckLevel, CheckPlace
 from app.modules.projects.schemas import Engine
+from app.modules.projects.vkr_schemas import VkrData
+
+THESIS_FRONT = "vkr/frontmatter.tex"
+THESIS_SERVICE_FILES = (THESIS_FRONT, "vkr/title.tex", "vkr/assignment.tex")
 
 MaterialStatus = Literal["pending", "ready", "failed"]
 # Фрагмент кода в отчёте: файл отчёта, файл кода и строки из \bbtCodeFile[lines=…].
@@ -88,6 +92,16 @@ class MaterialSource:
 
 
 @dataclass(frozen=True)
+class ThesisFields:
+    data: VkrData
+    last_name: str
+    first_name: str
+    group_name: str
+    department: str
+    stock_front: bool
+
+
+@dataclass(frozen=True)
 class Snapshot:
     """Проект на один момент — всё, по чему проверяется исходник."""
 
@@ -106,6 +120,7 @@ class Snapshot:
     # Каким был файл кода, когда его фрагмент вставили в файл отчёта, — только если с тех
     # пор файл изменился. Берётся из истории правок; без истории (фейк) — пусто.
     listed_code: Mapping[Listed, str] = field(default_factory=dict)
+    thesis: ThesisFields | None = None
 
 
 @dataclass(frozen=True)
@@ -116,6 +131,7 @@ class BuildOutcome:
     status: Literal["ok", "error", "timeout"]
     errors: int
     log: bytes | None
+    artifacts_missing: bool = False
 
 
 @dataclass(frozen=True)
@@ -130,6 +146,7 @@ class Found:
     position: int = 0
     place: CheckPlace = "file"
     field: str | None = None
+    level: CheckLevel | None = None
 
 
 class Context:
@@ -141,7 +158,12 @@ class Context:
 
     @cached_property
     def report(self) -> Report:
-        return read_report(self.snapshot.main_file, self.snapshot.texts)
+        texts = self.snapshot.texts
+        if self.snapshot.thesis is None:
+            return read_report(self.snapshot.main_file, texts)
+        # Служебные бланки проверяются по данным, их TeX не входит в авторский текст.
+        service = {path: "" for path in THESIS_SERVICE_FILES if path in texts}
+        return read_report(self.snapshot.main_file, {**texts, **service}, outline=True)
 
     def at(self, check: CheckId, position: int, message: str) -> Found:
         """Находка в месте position отчёта: файл и строка — по позиции."""

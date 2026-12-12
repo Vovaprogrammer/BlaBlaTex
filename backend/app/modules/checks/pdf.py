@@ -39,9 +39,11 @@ _MM_PER_PT = 25.4 / 72.27
 
 def build_failed(context: Context) -> Iterator[Found]:
     build = context.build
-    if build is None or build.status == "ok":
+    if build is None or (build.status == "ok" and not build.artifacts_missing):
         return
-    if build.status == "timeout":
+    if build.artifacts_missing:
+        message = "PDF или лог сборки недоступен. Соберите записку снова."
+    elif build.status == "timeout":
         message = BUILD_TIMEOUT
     else:
         message = BUILD_ERROR.format(count=max(build.errors, 1))

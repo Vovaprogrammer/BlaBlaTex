@@ -82,6 +82,12 @@ _NOT_TEXT_ARGS: dict[str, tuple[int, ...]] = {
     "pageref": (0,),
     "autoref": (0,),
     "cite": (0,),
+    "nocite": (0,),
+    "addbibresource": (0,),
+    "addcontentsline": (0, 1, 2),
+    "markboth": (0, 1),
+    "markright": (0,),
+    "phantom": (0,),
     "bibitem": (0,),
     "input": (0,),
     "include": (0,),
@@ -869,13 +875,19 @@ class _Scanner:
         source = self.source
         if name in ("verb", "lstinline") and end < len(source):
             return self._inline_code(name, start, end)
-        first_optional = optional(source, end)
+        option_start = _skip_space(source, end) if name == "cite" else end
+        first_optional = optional(source, option_start)
         after = end
         if first_optional is not None:
             # У \lstinputlisting в необязательном аргументе подпись — её прячет обработчик.
             if name != "lstinputlisting":
                 self.hide(first_optional.start - 1, first_optional.end + 1)
             after = first_optional.end + 1
+        if name == "cite" and first_optional is not None:
+            second = optional(source, _skip_space(source, after))
+            if second is not None:
+                self.hide(second.start - 1, second.end + 1)
+                after = second.end + 1
         if name == "begin":
             return self._begin(start, after)
         if name == "end":
