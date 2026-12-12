@@ -119,7 +119,6 @@ async def _run_single(request: RunRequest, state: RunState) -> RunResult:
         fix_loop=state.fix_loop,
         on_compile=state.record_compile,
         on_mutation=state.record_mutation,
-        embedded_guide=guide,
     )
     history = [
         ModelRequest(parts=[UserPromptPart(message.text)])

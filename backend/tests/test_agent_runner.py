@@ -6,11 +6,19 @@ from uuid import uuid4
 import pytest
 import structlog
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+)
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 
 from app.modules.agent import runner
 from app.modules.agent.contract import HistoryMessage, RunRequest
+from app.modules.agent.request_history import compact_file_history
 from app.modules.projects.tools import FileText, MaterialText, ToolContext
 from tests.fake_project_tools import FakeMaterial, FakeProjectTools, build_ok
 from tests.fake_run_events import FakeRunEvents
@@ -355,7 +363,7 @@ async def test_token_limit_counts_all_model_requests(monkeypatch: pytest.MonkeyP
     )
 
 
-async def test_guide_tool_complements_instructions_without_repeating_them(
+async def test_guide_tool_keeps_full_response_when_requested(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tools = FakeProjectTools()
@@ -370,13 +378,7 @@ async def test_guide_tool_complements_instructions_without_repeating_them(
             yield {0: DeltaToolCall("get_template_guide", "{}", tool_call_id="guide")}
         else:
             metadata = next(p.content for p in messages[-1].parts if isinstance(p, ToolReturnPart))
-            assert metadata["slug"] == guide.slug
-            assert metadata["sections"][0] == {
-                "file": guide.sections[0].file,
-                "id": guide.sections[0].id,
-            }
-            assert metadata["fields"][0]["value"] == guide.fields[0].value
-            assert "macros" not in metadata and "ai_rules" not in metadata
+            assert metadata == guide
             yield "Готово."
 
     request = RunRequest(
@@ -393,7 +395,7 @@ async def test_guide_tool_complements_instructions_without_repeating_them(
     )
     result = await runner.run_agent(request)
     assert result.status == "done"
-    assert tools.calls.count("get_template_guide") == 1
+    assert tools.calls.count("get_template_guide") == 2
 
 
 async def test_old_file_payloads_are_compacted_only_in_provider_requests(
@@ -534,3 +536,39 @@ async def test_agent_reads_large_sources_in_pages(monkeypatch: pytest.MonkeyPatc
         runner, "get_model", lambda role, key: FunctionModel(stream_function=stream)
     )
     assert (await runner.run_agent(request)).status == "done"
+
+
+def test_distinct_material_pages_remain_until_a_section_is_written() -> None:
+    pages = [
+        MaterialText(text=character * 400, offset=index * 400, total=1200)
+        for index, character in enumerate("абв")
+    ]
+    messages: list[ModelMessage] = []
+    for index, page in enumerate([*pages, pages[0]]):
+        call_id = f"page-{index}"
+        messages.extend(
+            [
+                ModelResponse(
+                    parts=[
+                        ToolCallPart(
+                            "read_material",
+                            {"path": "materials/source.txt", "offset": page.offset},
+                            call_id,
+                        )
+                    ]
+                ),
+                ModelRequest(parts=[ToolReturnPart("read_material", page, call_id)]),
+            ]
+        )
+
+    compacted = compact_file_history(messages)
+    content = {
+        part.tool_call_id: part.content
+        for message in compacted
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+        if isinstance(part, ToolReturnPart)
+    }
+    assert content["page-0"]["excerpt"] == pages[0].text[:320]
+    assert [content[f"page-{i}"] for i in (3, 1, 2)] == pages
+    assert messages[1].parts[0].content == pages[0]
