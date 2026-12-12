@@ -33,6 +33,7 @@ from app.modules.projects.router import changesets_router
 from app.modules.projects.router import router as projects_router
 from app.modules.templates.registry import load_templates
 from app.modules.templates.router import router as templates_router
+from app.modules.vkr_activity.router import router as vkr_activity_router
 from app.modules.vkr_comments.router import router as vkr_comments_router
 from app.modules.vkr_imports.router import router as vkr_imports_router
 from app.modules.vkr_outline.router import router as vkr_outline_router
@@ -74,6 +75,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             events = EventBus.from_settings(settings)
             resources.push_async_callback(events.close)
             app.state.events = events
+            app.state.activity_events = EventBus(events.redis, prefix="blablatex:vkr-activity")
             # Счётчики лимитов запросов (core/ratelimit.py) — в том же Redis, со своим клиентом.
             rate_limiter = RedisRateLimiter.from_settings(settings)
             resources.push_async_callback(rate_limiter.close)
@@ -132,6 +134,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         llm_router,
         vkr_sources_router,
         vkr_comments_router,
+        vkr_activity_router,
         vkr_submissions_router,
         vkr_comparisons_router,
         supervision_router,

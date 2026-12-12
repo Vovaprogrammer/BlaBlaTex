@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 
 from app.core.db import DbSession
 from app.core.errors import AppError, ErrorCode
+from app.core.events import ActivityEventsDep
 from app.core.http import content_disposition
 from app.core.storage import BlobNotFoundError, StorageDep
 from app.modules.auth.dependencies import BrowserUser
@@ -38,9 +39,12 @@ async def create_vkr_submission(
     session: DbSession,
     storage: StorageDep,
     templates: Templates,
+    events: ActivityEventsDep,
 ) -> VkrSubmission:
     """Отправить собранную редакцию ВКР руководителю."""
-    result, created = await service.create_submission(session, project, data, storage, templates)
+    result, created = await service.create_submission(
+        session, project, data, storage, templates, events
+    )
     response.status_code = 201 if created else 200
     response.headers["Cache-Control"] = _NO_STORE
     return result
@@ -125,10 +129,11 @@ async def review_vkr_submission(
     user: BrowserUser,
     session: DbSession,
     response: Response,
+    events: ActivityEventsDep,
 ) -> VkrSubmissionDecision:
     """Принять отправленную версию или вернуть её на доработку."""
     response.headers["Cache-Control"] = _NO_STORE
-    return await review.decide(session, pid, sid, user, data)
+    return await review.decide(session, pid, sid, user, data, events)
 
 
 @router.put("/{sid}/chapters/{section_id}/ok")
@@ -140,7 +145,8 @@ async def mark_vkr_chapter_ok(
     user: BrowserUser,
     session: DbSession,
     response: Response,
+    events: ActivityEventsDep,
 ) -> VkrChapterReview:
     """Поставить отметку «глава ок» на отправленной редакции."""
     response.headers["Cache-Control"] = _NO_STORE
-    return await review.mark_ok(session, pid, sid, section_id, user, data.link_id)
+    return await review.mark_ok(session, pid, sid, section_id, user, data.link_id, events)

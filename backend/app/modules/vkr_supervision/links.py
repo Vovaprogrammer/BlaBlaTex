@@ -7,10 +7,13 @@ from sqlalchemy import delete, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, ErrorCode
+from app.core.events import EventPublisher
 from app.modules.auth.models import User
 from app.modules.profiles import service as profiles
 from app.modules.projects import service as projects
 from app.modules.projects.models import Project
+from app.modules.vkr_activity import service as activity
+from app.modules.vkr_activity.schemas import VkrActivity
 from app.modules.vkr_submissions import review_state
 from app.modules.vkr_submissions.schemas import VkrReviewSummary
 from app.modules.vkr_supervision.models import Link, Preview, Supervisor
@@ -40,6 +43,20 @@ async def active_link(
     if lock:
         statement = statement.with_for_update(read=True)
     return await session.scalar(statement)
+
+
+async def activity_scope(
+    session: AsyncSession, project_id: UUID, user: User, *, lock: bool = False
+) -> UUID | None:
+    project = await projects.get_project(session, project_id)
+    if project is not None and project.kind == "vkr":
+        if project.owner_id == user.id:
+            return None
+        if user.role == "teacher":
+            link = await active_link(session, project_id, lock=lock)
+            if link is not None and link.supervisor_id == user.id:
+                return link.id
+    raise AppError(ErrorCode.NOT_FOUND, "Работа ВКР не найдена", 404)
 
 
 def _link_not_found() -> AppError:
@@ -159,6 +176,9 @@ async def list_projects(
     project_ids = {link.project_id for link in page}
     metadata = await projects.get_project_metadata(session, project_ids)
     summaries = await review_state.summaries(session, project_ids)
+    unread = await activity.summaries(
+        session, user.id, project_ids, link_ids=[link.id for link in page]
+    )
     people = await profiles.get_profiles(session, {item.owner_id for item in metadata.values()})
     items: list[SupervisedProject] = []
     for link in page:
@@ -182,6 +202,7 @@ async def list_projects(
                 title=project.title,
                 student_full_name=full_name,
                 student_group=profile.group_name if profile else "",
+                activity=unread.get(link.project_id, VkrActivity()),
                 **summaries.get(link.project_id, VkrReviewSummary()).model_dump(),
             )
         )
@@ -189,31 +210,42 @@ async def list_projects(
 
 
 async def _unlink(
-    session: AsyncSession, project_id: UUID, link_id: UUID, *, supervisor_id: UUID | None = None
+    session: AsyncSession,
+    project_id: UUID,
+    link_id: UUID,
+    events: EventPublisher,
+    *,
+    supervisor_id: UUID | None = None,
 ) -> None:
     await projects.lock_snapshot_revision(session, project_id)
     statement = delete(Link).where(Link.id == link_id, Link.project_id == project_id)
     if supervisor_id is not None:
         statement = statement.where(Link.supervisor_id == supervisor_id)
-    if await session.scalar(statement.returning(Link.id)) is None:
+    recipient_id = await session.scalar(statement.returning(Link.supervisor_id))
+    if recipient_id is None:
         raise _link_not_found()
     # Запоздавшие подтверждения, которые ещё не применялись, тоже не восстановят связь.
     await session.execute(
         delete(Preview).where(Preview.project_id == project_id, Preview.confirmed_link_id.is_(None))
     )
     await session.commit()
+    await activity.signal(events, recipient_id)
 
 
-async def unlink_by_owner(session: AsyncSession, project: Project, link_id: UUID) -> None:
+async def unlink_by_owner(
+    session: AsyncSession, project: Project, link_id: UUID, events: EventPublisher
+) -> None:
     _require_thesis(project)
-    await _unlink(session, project.id, link_id)
+    await _unlink(session, project.id, link_id, events)
 
 
-async def unlink_by_supervisor(session: AsyncSession, user: User, link_id: UUID) -> None:
+async def unlink_by_supervisor(
+    session: AsyncSession, user: User, link_id: UUID, events: EventPublisher
+) -> None:
     require_teacher(user)
     project_id = await session.scalar(
         select(Link.project_id).where(Link.id == link_id, Link.supervisor_id == user.id)
     )
     if project_id is None:
         raise _link_not_found()
-    await _unlink(session, project_id, link_id, supervisor_id=user.id)
+    await _unlink(session, project_id, link_id, events, supervisor_id=user.id)

@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Response
 
 from app.core.db import DbSession
+from app.core.events import ActivityEventsDep
 from app.modules.auth.dependencies import BrowserUser
 from app.modules.llm.dependencies import AppSettings
 from app.modules.projects.dependencies import BrowserOwnedProject
@@ -79,22 +80,26 @@ async def confirm_project_supervisor(
 async def list_supervised_projects(
     user: BrowserUser,
     session: DbSession,
+    response: Response,
     before: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> SupervisedProjects:
     """Показать карточки работ, связанных с текущим руководителем."""
+    response.headers["Cache-Control"] = "private, no-store"
     return await links.list_projects(session, user, before, limit)
 
 
 @project_router.delete("/{link_id}", status_code=204)
 async def unlink_project_supervisor(
-    project: BrowserOwnedProject, link_id: UUID, session: DbSession
+    project: BrowserOwnedProject, link_id: UUID, session: DbSession, events: ActivityEventsDep
 ) -> None:
     """Отвязать руководителя со стороны владельца."""
-    await links.unlink_by_owner(session, project, link_id)
+    await links.unlink_by_owner(session, project, link_id, events)
 
 
 @router.delete("/links/{link_id}", status_code=204)
-async def unlink_supervised_project(user: BrowserUser, link_id: UUID, session: DbSession) -> None:
+async def unlink_supervised_project(
+    user: BrowserUser, link_id: UUID, session: DbSession, events: ActivityEventsDep
+) -> None:
     """Отвязать работу со стороны руководителя."""
-    await links.unlink_by_supervisor(session, user, link_id)
+    await links.unlink_by_supervisor(session, user, link_id, events)

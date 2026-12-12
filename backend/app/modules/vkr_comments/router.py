@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.core.db import DbSession
-from app.core.events import EventsDep
+from app.core.events import ActivityEventsDep, EventsDep
 from app.core.storage import StorageDep
 from app.modules.auth.dependencies import BrowserUser, CurrentPrincipal
 from app.modules.builds.dependencies import ApiCompiler, start_synctex_request
@@ -41,11 +41,12 @@ async def create_vkr_comment(
     storage: StorageDep,
     compiler: ApiCompiler,
     request: Request,
+    events: ActivityEventsDep,
 ) -> CommentDetail:
     """Оставить замечание к отправленной версии."""
     if isinstance(data.target, PdfPoint):
         await start_synctex_request(request, user, session)
-    row = await service.create(session, pid, user, data, storage, compiler)
+    row = await service.create(session, pid, user, data, storage, compiler, events)
     return await views.detail(session, pid, row.id, user)
 
 
@@ -73,19 +74,29 @@ async def get_vkr_comment(
 
 @router.post("/{cid}/replies", status_code=201)
 async def reply_to_vkr_comment(
-    pid: UUID, cid: UUID, data: AddReply, user: BrowserUser, session: DbSession
+    pid: UUID,
+    cid: UUID,
+    data: AddReply,
+    user: BrowserUser,
+    session: DbSession,
+    events: ActivityEventsDep,
 ) -> CommentDetail:
     """Добавить ответ от имени студента или руководителя."""
-    await service.update(session, pid, cid, user, data)
+    await service.update(session, pid, cid, user, data, events)
     return await views.detail(session, pid, cid, user)
 
 
 @router.put("/{cid}/status")
 async def set_vkr_comment_status(
-    pid: UUID, cid: UUID, data: SetStatus, user: BrowserUser, session: DbSession
+    pid: UUID,
+    cid: UUID,
+    data: SetStatus,
+    user: BrowserUser,
+    session: DbSession,
+    events: ActivityEventsDep,
 ) -> CommentDetail:
     """Отметить исправление, закрыть или открыть замечание снова."""
-    await service.update(session, pid, cid, user, data)
+    await service.update(session, pid, cid, user, data, events)
     return await views.detail(session, pid, cid, user)
 
 

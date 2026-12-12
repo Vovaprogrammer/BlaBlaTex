@@ -5,8 +5,10 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, ErrorCode
+from app.core.events import EventPublisher
 from app.modules.auth.models import User
 from app.modules.projects import service as projects
+from app.modules.vkr_activity import service as activity
 from app.modules.vkr_outline.schemas import VkrOutline
 from app.modules.vkr_submissions import review_state, service
 from app.modules.vkr_submissions.models import (
@@ -62,7 +64,12 @@ def _decision(saved: SubmissionReview) -> VkrSubmissionDecision:
 
 
 async def decide(
-    session: AsyncSession, project_id: UUID, sid: UUID, user: User, data: VkrReviewRequest
+    session: AsyncSession,
+    project_id: UUID,
+    sid: UUID,
+    user: User,
+    data: VkrReviewRequest,
+    events: EventPublisher,
 ) -> VkrSubmissionDecision:
     _, work = await _target(session, project_id, sid, user, data.link_id)
     existing = await session.get(SubmissionReview, sid)
@@ -79,12 +86,18 @@ async def decide(
         work.accepted_submission_id = sid
     await session.flush()
     result = _decision(saved)
-    await session.commit()
+    await activity.commit_event(session, events, project_id, "statuses", user.id)
     return result
 
 
 async def mark_ok(
-    session: AsyncSession, project_id: UUID, sid: UUID, section_id: str, user: User, link_id: UUID
+    session: AsyncSession,
+    project_id: UUID,
+    sid: UUID,
+    section_id: str,
+    user: User,
+    link_id: UUID,
+    events: EventPublisher,
 ) -> VkrChapterReview:
     submission, work = await _target(session, project_id, sid, user, link_id)
     existing = await session.get(ChapterReview, (sid, section_id))
@@ -103,7 +116,7 @@ async def mark_ok(
                 digest=chapter.digest,
             )
         )
-        await session.commit()
+        await activity.commit_event(session, events, project_id, "statuses", user.id)
     return VkrChapterReview(
         section_id=section_id,
         state="ok",
