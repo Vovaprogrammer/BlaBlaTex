@@ -20,7 +20,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.modules.checks.schemas import CheckId
+from app.modules.checks.schemas import TemplateCheckId
 from app.modules.projects.schemas import (
     FIELD_VALUE_MAX_LENGTH,
     TEMPLATE_SLUG_MAX_LENGTH,
@@ -196,7 +196,7 @@ class TemplateManifest(BaseModel):
     )
     sections: list[ManifestSection] = Field(default_factory=list, description="Разделы отчёта")
     ai_rules: str = Field(default="", description="Правила для ИИ; пользователю не показываются")
-    checks: list[CheckId] = Field(
+    checks: list[TemplateCheckId] = Field(
         default_factory=list,
         description="id проверок из docs/checks.md, часть 1; пусто — у шаблона проверок нет",
     )
@@ -216,7 +216,7 @@ class TemplateManifest(BaseModel):
 
     @field_validator("checks")
     @classmethod
-    def _unique_checks(cls, checks: list[CheckId]) -> list[CheckId]:
+    def _unique_checks(cls, checks: list[TemplateCheckId]) -> list[TemplateCheckId]:
         _reject_repeats(list(checks), "проверка")
         return checks
 

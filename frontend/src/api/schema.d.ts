@@ -2291,10 +2291,10 @@ export interface components {
         CheckFinding: {
             /**
              * Check
-             * @description id проверки из docs/checks.md
+             * @description id проверки из docs/checks.md или docs/checks-vkr.md
              * @enum {string}
              */
-            check: "build-failed" | "section-empty" | "placeholder" | "caption-missing" | "caption-format" | "ref-broken" | "ref-missing" | "ref-after" | "listing-too-long" | "file-missing" | "code-not-in-materials" | "number-not-in-materials" | "heading-format" | "list-format" | "formula-format" | "bib-order" | "manual-formatting" | "title-empty" | "text-overflow" | "missing-glyph";
+            check: "build-failed" | "section-empty" | "placeholder" | "caption-missing" | "caption-format" | "ref-broken" | "ref-missing" | "ref-after" | "listing-too-long" | "file-missing" | "code-not-in-materials" | "number-not-in-materials" | "heading-format" | "list-format" | "formula-format" | "bib-order" | "manual-formatting" | "title-empty" | "text-overflow" | "missing-glyph" | "vkr-order" | "vkr-chapters" | "vkr-pages" | "vkr-consultant" | "vkr-assignment" | "vkr-row" | "vkr-percent" | "vkr-dates" | "vkr-intro" | "vkr-sources";
             /**
              * Level
              * @enum {string}
@@ -2323,7 +2323,7 @@ export interface components {
             place: "file" | "build" | "profile" | "fields";
             /**
              * Field
-             * @description Ключ поля профиля (group_name) или проекта (teacher) при place profile или fields, иначе null
+             * @description Ключ поля профиля (group_name), проекта (teacher) или путь в данных ВКР (assignment.rows[0].due_date) при place profile или fields, иначе null
              */
             field: string | null;
         };
