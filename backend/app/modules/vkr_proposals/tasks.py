@@ -26,7 +26,9 @@ async def run_proposal_job(
     events: WorkerEvents,
     compiler: WorkerCompiler,
 ) -> None:
-    await runner.execute(
+    from app.modules.vkr_ai.tasks import wake_next
+
+    user_id = await runner.execute(
         proposal_id,
         sessionmaker=sessionmaker,
         storage=storage,
@@ -35,6 +37,8 @@ async def run_proposal_job(
         run_agent=AGENT,
         settings=get_settings(),
     )
+    if user_id is not None:
+        await wake_next(sessionmaker, user_id)
 
 
 async def enqueue_proposal(proposal_id: UUID) -> None:

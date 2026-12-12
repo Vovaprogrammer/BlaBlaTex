@@ -47,7 +47,7 @@ async def read_vkr_activity(
 
 class VkrActivityEvent(BaseModel):
     id: str
-    event: Literal["vkr.activity.updated"]
+    event: Literal["vkr.activity.updated", "vkr.ai.updated"]
     data: VkrActivityUpdatedData
 
 
@@ -57,7 +57,7 @@ class VkrActivityEvent(BaseModel):
     response_model=VkrActivityEvent,
     responses={
         200: {
-            "description": "Сигнал об обновлении счётчиков проверки текущего пользователя",
+            "description": "Сигнал об обновлении счётчиков проверки или очереди ИИ",
             "content": {
                 "text/event-stream": {
                     "schema": {"type": "string"},
@@ -73,7 +73,7 @@ async def vkr_activity_events(
     shutdown: ShutdownDep,
     last_event_id: Annotated[str | None, Header()] = None,
 ) -> EventStreamResponse:
-    """Личный поток сигналов для обновления счётчиков проверки."""
+    """Личный поток сигналов для обновления счётчиков проверки и очереди ИИ."""
     seen = (last_event_id or "").strip()
     if seen and not is_event_id(seen):
         raise request_error(

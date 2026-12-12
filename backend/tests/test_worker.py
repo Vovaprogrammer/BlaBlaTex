@@ -84,6 +84,7 @@ async def test_worker_checks_builds_runs_and_materials_while_running(
         state.build_watcher,
         state.run_watcher,
         state.material_watcher,
+        state.ai_watcher,
     ]
     await asyncio.sleep(0)
     running = [not watcher.done() for watcher in watchers]
@@ -91,7 +92,7 @@ async def test_worker_checks_builds_runs_and_materials_while_running(
 
     # Проверки зависших сборок, прерванных прогонов и забытых материалов работают, пока
     # работает воркер, и останавливаются до того, как закроются их ресурсы.
-    assert running == [True, True, True]
+    assert running == [True, True, True, True]
     assert all(watcher.cancelled() for watcher in watchers)
     assert state.compiler.http.is_closed
 
@@ -119,6 +120,7 @@ def test_worker_entrypoint_runs_resources_on_worker_events() -> None:
     # В процессе API эти обработчики не запускаются: у него события CLIENT_*.
     assert startup not in broker.event_handlers[TaskiqEvents.CLIENT_STARTUP]
     # Задачи модулей зарегистрированы, хотя taskiq worker импортирует только этот модуль.
+    assert broker.find_task("vkr.ai") is not None
     assert broker.find_task("builds.run") is not None
 
 

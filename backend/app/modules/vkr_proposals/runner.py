@@ -21,6 +21,7 @@ from app.modules.builds.compiler import CompilerClient
 from app.modules.llm import service as llm
 from app.modules.projects import service as projects
 from app.modules.projects.tools import ToolContext
+from app.modules.vkr_ai import queue
 from app.modules.vkr_outline.search import find_section
 from app.modules.vkr_proposals import references, service, snapshot_store
 from app.modules.vkr_proposals.models import Proposal
@@ -60,7 +61,7 @@ async def execute(
     compiler: CompilerClient,
     run_agent: RunAgent,
     settings: Settings,
-) -> None:
+) -> UUID | None:
     async with sessionmaker() as session:
         claim = await _claim(session, proposal_id)
     if claim is None:
@@ -100,7 +101,7 @@ async def execute(
                 events=_SilentRunEvents(),
                 history=[await _instruction(tools, claimed.section_id, claimed.request_text or "")],
                 cancel=cancel,
-                max_tokens=settings.agent_run_max_tokens,
+                max_tokens=settings.vkr_ai_max_tokens or settings.agent_run_max_tokens,
                 user_key=user_key,
             )
             outcome = await run_agent(request)
@@ -166,6 +167,7 @@ async def execute(
         await references.release_blobs(session, [proposal_id])
         await session.commit()
     await service.publish(events, claimed.project_id, proposal_id, row.status)
+    return owner_id
 
 
 async def _claim(session: AsyncSession, proposal_id: UUID) -> tuple[Proposal, UUID] | None:
@@ -175,18 +177,9 @@ async def _claim(session: AsyncSession, proposal_id: UUID) -> tuple[Proposal, UU
     if project_id is None:
         return None
     project = await projects.get_project(session, project_id)
-    if project is None or not await auth.lock_user_quota_claim(session, project.owner_id):
+    if project is None or not await queue.can_start(session, project.owner_id, proposal_id):
         return None
     owner_id = project.owner_id
-    owner_projects = await projects.owner_project_ids(session, owner_id)
-    busy = await session.scalar(
-        select(Proposal.id)
-        .where(Proposal.project_id.in_(owner_projects), Proposal.status == "running")
-        .limit(1)
-    )
-    if busy is not None:
-        # Задание останется в очереди; повтор сделает фоновая проверка.
-        return None
     claimed = await session.scalar(
         select(Proposal)
         .where(Proposal.id == proposal_id, Proposal.status == "queued")

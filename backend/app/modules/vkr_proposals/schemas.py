@@ -20,6 +20,7 @@ class VkrProposalInfo(BaseModel):
     section_id: str | None
     base_revision: int
     status: VkrProposalStatus
+    queue_position: int | None = Field(default=None, ge=1)
     created_at: datetime
     finished_at: datetime | None
 
