@@ -624,7 +624,9 @@ async def test_request_budget_is_shared_across_sections(
     assert result.status == "failed"
     assert (
         result.error
-        == runner.REQUEST_LIMIT_ERROR + " Правки сохранены. Изменено путей в проекте: 1."
+        == runner.REQUEST_LIMIT_ERROR
+        + " Правки сохранены в файлах sections/one.tex."
+        + runner.PLAN_CONTINUATION
     )
     assert tools.content("sections/one.tex") == "body one"
     assert "Исходный текст." in tools.content("sections/two.tex")

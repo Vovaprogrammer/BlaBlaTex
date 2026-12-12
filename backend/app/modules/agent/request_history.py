@@ -39,13 +39,11 @@ def compact_file_history(messages: list[ModelMessage]) -> list[ModelMessage]:
     }
     reads: dict[tuple[str, str, int], FileText | MaterialText] = {}
     saved: set[str] = set()
-    later_write = False
     compacted = messages.copy()
     for index in reversed(rounds):
         message = messages[index]
         assert isinstance(message, ModelRequest)
         parts = list(message.parts)
-        write_in_round = False
         for part_index in reversed(range(len(parts))):
             part = parts[part_index]
             if not isinstance(part, ToolReturnPart) or part.outcome != "success":
@@ -53,7 +51,6 @@ def compact_file_history(messages: list[ModelMessage]) -> list[ModelMessage]:
 
             # Ошибки ProjectTools приходят как строки и сохраняются целиком.
             if part.tool_name in {"write_file", "edit_file"} and not isinstance(part.content, str):
-                write_in_round = True
                 if index < cutoff:
                     saved.add(part.tool_call_id)
             content = part.content
@@ -66,18 +63,13 @@ def compact_file_history(messages: list[ModelMessage]) -> list[ModelMessage]:
             start = content.start_line if isinstance(content, FileText) else content.offset
             key = (part.tool_name, path, start)
             duplicate = reads.get(key) == content
-            if duplicate or (later_write and index < cutoff):
+            if duplicate:
                 metadata = content.model_dump(exclude={"text"})
                 metadata["excerpt"] = content.text[:EXCERPT_CHARS]
-                metadata["note"] = (
-                    "Полный ответ уже есть в более свежем результате того же чтения."
-                    if duplicate
-                    else "Старый ответ сокращён. При необходимости перечитай источник."
-                )
+                metadata["note"] = "Полный ответ уже есть в более свежем результате чтения."
                 parts[part_index] = replace(part, content=metadata)
             else:
                 reads[key] = content
-        later_write |= write_in_round
         if parts != message.parts:
             compacted[index] = replace(message, parts=parts)
 

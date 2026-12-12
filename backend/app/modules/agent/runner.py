@@ -36,9 +36,10 @@ from app.modules.agent.request_history import CompactFileHistory
 from app.modules.agent.tools import register_tools
 from app.modules.projects.tools import BuildResult, ToolError, ToolErrorCode
 
+LIMIT_ERROR = "Превышен лимит токенов прогона."
+REQUEST_LIMIT_ERROR = "Превышен лимит запросов модели за прогон."
 LIMIT_CONTINUATION = " Работу можно продолжить следующим сообщением."
-LIMIT_ERROR = "Превышен лимит токенов прогона." + LIMIT_CONTINUATION
-REQUEST_LIMIT_ERROR = "Превышен лимит запросов модели за прогон." + LIMIT_CONTINUATION
+PLAN_CONTINUATION = " В следующем сообщении укажите, какие разделы дописать и по каким материалам."
 MODEL_ERROR = "Модель сейчас недоступна. Попробуйте ещё раз."
 CONFIG_ERROR = "Модель для чата не настроена."
 # Сколько раз модель может исправить вызов инструмента с неверными аргументами. По умолчанию
@@ -59,6 +60,7 @@ class RunState:
     model: str = ""
     pending_build: BuildResult | None = None
     changed_paths: set[str] = field(default_factory=set)
+    planned_report: bool = False
 
     def measured_usage(self) -> ModelUsage:
         """Суммирует расходы основной модели и всех описаний изображений прогона."""
@@ -76,7 +78,7 @@ class RunState:
 
 async def run_agent(request: RunRequest) -> RunResult:
     """Запускает агента с инструментами проекта и публикует текст по мере получения."""
-    state = RunState()
+    state = RunState(planned_report=request.plan is not None)
     if request.plan is not None:
         from app.modules.agent.section_generation import run_sections
 
@@ -167,7 +169,11 @@ async def _run_single(request: RunRequest, state: RunState) -> RunResult:
             status = "failed"
             error = REQUEST_LIMIT_ERROR if "request_limit" in exc.message else LIMIT_ERROR
             if state.changed_paths:
-                error += f" Правки сохранены. Изменено путей в проекте: {len(state.changed_paths)}."
+                files = ", ".join(sorted(state.changed_paths)[:5])
+                remaining = len(state.changed_paths) - 5
+                extra = f" и ещё {remaining}" if remaining > 0 else ""
+                error += f" Правки сохранены в файлах {files}{extra}."
+            error += PLAN_CONTINUATION if state.planned_report else LIMIT_CONTINUATION
             _log_failure(request, exc)
         except (ModelAPIError, FallbackExceptionGroup, UnexpectedModelBehavior) as exc:
             status, error = "failed", MODEL_ERROR

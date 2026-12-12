@@ -16,8 +16,6 @@ from app.modules.projects.tools import (
     ToolError,
 )
 
-FILE_READ_LINES = 512
-
 
 async def _call[T](
     ctx: RunContext[RunRequest],
@@ -94,12 +92,9 @@ def register_tools(
         start_line: int | None = None,
         end_line: int | None = None,
     ) -> object:
-        """Прочитать до 512 строк. Если нужны следующие строки, начни с end_line + 1."""
-        last_line = (start_line if start_line is not None else 1) + FILE_READ_LINES - 1
-        if end_line is not None:
-            last_line = min(end_line, last_line)
+        """Прочитать диапазон строк файла. Для большого файла укажи только нужные строки."""
         return await _call(
-            ctx, lambda: ctx.deps.tools.read_file(path, start_line, last_line), f"Чтение {path}"
+            ctx, lambda: ctx.deps.tools.read_file(path, start_line, end_line), f"Чтение {path}"
         )
 
     @agent.tool
@@ -189,11 +184,9 @@ def register_tools(
     async def read_material(
         ctx: RunContext[RunRequest], path: str, offset: int = 0, limit: int = DEFAULT_MATERIAL_LIMIT
     ) -> object:
-        """Прочитать до 20 000 символов. Следующий offset равен offset + длина текста."""
+        """Прочитать текст материала. Для продолжения прибавь длину текста к offset."""
         return await _call(
-            ctx,
-            lambda: ctx.deps.tools.read_material(path, offset, min(limit, DEFAULT_MATERIAL_LIMIT)),
-            f"Материал {path}",
+            ctx, lambda: ctx.deps.tools.read_material(path, offset, limit), f"Материал {path}"
         )
 
     @agent.tool(sequential=True)

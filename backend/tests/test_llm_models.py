@@ -361,5 +361,6 @@ async def test_run_token_limit_accumulates_controlled_responses(
     )
     result = await runner.run_agent(request)
     assert calls == 2
-    assert (result.status, result.error) == ("failed", runner.LIMIT_ERROR)
+    assert result.status == "failed"
+    assert result.error == runner.LIMIT_ERROR + runner.LIMIT_CONTINUATION
     assert (result.usage.tokens_in, result.usage.tokens_out) == (80, 40)

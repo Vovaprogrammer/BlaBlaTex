@@ -80,7 +80,7 @@ async def test_streamed_run(
     assert result.usage.tokens_in > 0
     assert result.text == events.text
     if status == "failed":
-        assert result.error == runner.LIMIT_ERROR
+        assert result.error == runner.LIMIT_ERROR + runner.LIMIT_CONTINUATION
         assert "Правки сохранены" not in result.error
         assert (await tools.read_file("main.tex")).text == "1\told"
         assert events.types == []
@@ -258,7 +258,7 @@ async def test_request_limit_has_own_message(monkeypatch: pytest.MonkeyPatch) ->
     )
     result = await runner.run_agent(request)
     assert result.status == "failed"
-    assert result.error == runner.REQUEST_LIMIT_ERROR
+    assert result.error == runner.REQUEST_LIMIT_ERROR + runner.LIMIT_CONTINUATION
     assert "Правки сохранены" not in result.error
     assert "следующим сообщением" in result.error
 
@@ -295,7 +295,9 @@ async def test_request_limit_after_saved_edit(monkeypatch: pytest.MonkeyPatch) -
     assert result.status == "failed"
     assert (
         result.error
-        == runner.REQUEST_LIMIT_ERROR + " Правки сохранены. Изменено путей в проекте: 1."
+        == runner.REQUEST_LIMIT_ERROR
+        + " Правки сохранены в файлах main.tex."
+        + runner.LIMIT_CONTINUATION
     )
     assert (await tools.read_file("main.tex")).text == "1\tnew"
 
@@ -357,7 +359,7 @@ async def test_token_limit_counts_all_model_requests(monkeypatch: pytest.MonkeyP
         make_request(baseline.usage.tokens_in + baseline.usage.tokens_out - 1)
     )
     assert limited.status == "failed"
-    assert limited.error == runner.LIMIT_ERROR
+    assert limited.error == runner.LIMIT_ERROR + runner.LIMIT_CONTINUATION
     assert limited.usage.tokens_in + limited.usage.tokens_out >= (
         baseline.usage.tokens_in + baseline.usage.tokens_out
     )
@@ -435,9 +437,8 @@ async def test_old_file_payloads_are_compacted_only_in_provider_requests(
         if 2 <= step < 4:
             assert requests["write"].args_as_dict()["content"] == draft
         if step == 4:
-            older = returns["material"]
-            assert isinstance(older, dict)
-            assert older["excerpt"] == material[:320] and older["total"] == len(material)
+            assert isinstance(returns["material"], MaterialText)
+            assert returns["material"].text == material
             assert requests["material"].args_as_dict()["path"] == "materials/source.txt"
             assert requests["write"].args_as_dict() == {
                 "path": "main.tex",
@@ -473,7 +474,7 @@ async def test_old_file_payloads_are_compacted_only_in_provider_requests(
     assert tools.content("main.tex") == draft
 
 
-async def test_agent_reads_large_sources_in_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_agent_honors_requested_source_ranges(monkeypatch: pytest.MonkeyPatch) -> None:
     material = "А" * 20_000 + "Контрольное значение"
     file = "\n".join(f"Строка {i}" for i in range(1, 514))
 
@@ -487,36 +488,18 @@ async def test_agent_reads_large_sources_in_pages(monkeypatch: pytest.MonkeyPatc
         }
         if not latest:
             yield {
-                0: DeltaToolCall("read_file", '{"path":"main.tex"}', tool_call_id="file-1"),
+                0: DeltaToolCall(
+                    "read_file", '{"path":"main.tex","end_line":513}', tool_call_id="file"
+                ),
                 1: DeltaToolCall(
                     "read_material",
                     '{"path":"materials/source.txt","limit":30000}',
-                    tool_call_id="material-1",
+                    tool_call_id="material",
                 ),
             }
             return
-        text = latest["read_file"]
-        loaded = latest["read_material"]
-        if text.start_line == 1:
-            assert text.end_line == 512 and text.total_lines == 513
-            assert loaded.text == material[:20_000] and loaded.total == len(material)
-            yield {
-                0: DeltaToolCall(
-                    "read_file",
-                    json.dumps({"path": "main.tex", "start_line": text.end_line + 1}),
-                    tool_call_id="file-2",
-                ),
-                1: DeltaToolCall(
-                    "read_material",
-                    json.dumps(
-                        {"path": "materials/source.txt", "offset": loaded.offset + len(loaded.text)}
-                    ),
-                    tool_call_id="material-2",
-                ),
-            }
-            return
-        assert text.text == "513\tСтрока 513"
-        assert loaded.text == "Контрольное значение"
+        assert latest["read_file"].end_line == 513
+        assert latest["read_material"].text == material
         yield "Готово."
 
     tools = FakeProjectTools(
@@ -538,7 +521,7 @@ async def test_agent_reads_large_sources_in_pages(monkeypatch: pytest.MonkeyPatc
     assert (await runner.run_agent(request)).status == "done"
 
 
-def test_distinct_material_pages_remain_until_a_section_is_written() -> None:
+def test_distinct_material_pages_remain_after_a_section_is_written() -> None:
     pages = [
         MaterialText(text=character * 400, offset=index * 400, total=1200)
         for index, character in enumerate("абв")
@@ -561,6 +544,18 @@ def test_distinct_material_pages_remain_until_a_section_is_written() -> None:
             ]
         )
 
+    messages.extend(
+        [
+            ModelResponse(
+                parts=[
+                    ToolCallPart("write_file", {"path": "main.tex", "content": "черновик"}, "draft")
+                ]
+            ),
+            ModelRequest(parts=[ToolReturnPart("write_file", {"path": "main.tex"}, "draft")]),
+            ModelResponse(parts=[ToolCallPart("list_files", {}, "files")]),
+            ModelRequest(parts=[ToolReturnPart("list_files", [], "files")]),
+        ]
+    )
     compacted = compact_file_history(messages)
     content = {
         part.tool_call_id: part.content
