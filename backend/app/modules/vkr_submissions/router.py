@@ -12,6 +12,7 @@ from app.core.events import ActivityEventsDep
 from app.core.http import content_disposition
 from app.core.storage import BlobNotFoundError, StorageDep
 from app.modules.auth.dependencies import BrowserUser
+from app.modules.builds.dependencies import ApiCompiler
 from app.modules.projects.dependencies import BrowserOwnedProject
 from app.modules.templates.dependencies import Templates
 from app.modules.vkr_submissions import review, service
@@ -40,10 +41,11 @@ async def create_vkr_submission(
     storage: StorageDep,
     templates: Templates,
     events: ActivityEventsDep,
+    compiler: ApiCompiler,
 ) -> VkrSubmission:
     """Отправить собранную редакцию ВКР руководителю."""
     result, created = await service.create_submission(
-        session, project, data, storage, templates, events
+        session, project, data, storage, templates, events, compiler
     )
     response.status_code = 201 if created else 200
     response.headers["Cache-Control"] = _NO_STORE

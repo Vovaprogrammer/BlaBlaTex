@@ -12,7 +12,7 @@ import asyncio
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import structlog
@@ -27,15 +27,18 @@ from app.modules.builds.compiler import CompilerClient, CompilerError
 from app.modules.builds.models import Build
 from app.modules.builds.schemas import BuildError
 from app.modules.checks.context import (
+    THESIS_SERVICE_FILES,
     BuildOutcome,
     Listed,
     MaterialSource,
     SectionSpec,
     Snapshot,
+    ThesisFields,
 )
-from app.modules.checks.engine import check_project
+from app.modules.checks.engine import assess_project
 from app.modules.checks.report import LineRange, read_report
 from app.modules.checks.schemas import PDF_CHECKS, CheckId, CheckResult
+from app.modules.checks.vkr_pages import page_finding
 from app.modules.materials import service as materials_service
 from app.modules.profiles import service as profiles_service
 from app.modules.projects import history as projects_history
@@ -99,7 +102,8 @@ async def run_checks(
         checks = [*checks, "section-empty"]
     outcome: BuildOutcome | None = None
     build: Build | None = None
-    if PDF_CHECKS & set(checks):
+    is_thesis = project.snapshot.thesis is not None
+    if is_thesis or PDF_CHECKS & set(checks):
         waiter = _BuildWaiter(
             sessionmaker,
             project_id,
@@ -110,9 +114,33 @@ async def run_checks(
             guard=guard,
         )
         build, current = await waiter.current_build(compiler, project)
+        if current and is_thesis and build.vkr_inputs_digest is not None:
+            expected = await asyncio.to_thread(
+                builds_service.vkr_files_digest,
+                project.build_files,
+                engine=project.engine,
+                main=project.main_file,
+                document="main",
+            )
+            current = build.vkr_inputs_digest == expected
         if current:
             outcome = await _outcome(storage, build)
-    findings = await asyncio.to_thread(check_project, project.snapshot, checks, outcome)
+            if (
+                is_thesis
+                and outcome.status == "ok"
+                and (
+                    outcome.log is None
+                    or build.pdf_sha256 is None
+                    or not await storage.exists(build.pdf_sha256)
+                )
+            ):
+                outcome = replace(outcome, log=None, artifacts_missing=True)
+    assessment = await asyncio.to_thread(assess_project, project.snapshot, checks, outcome)
+    findings = assessment.findings
+    if is_thesis and build is not None:
+        page = await page_finding(storage, compiler, build, assessment)
+        if page is not None:
+            findings.insert(0, page)
     errors = sum(finding.level == "error" for finding in findings)
     result = CheckResult(
         findings=findings,
@@ -141,6 +169,8 @@ async def _snapshot(
         project = await projects_service.get_project(session, project_id)
         if project is None:
             raise AppError(ErrorCode.NOT_FOUND, projects_service.PROJECT_NOT_FOUND_MESSAGE, 404)
+        if project.template_slug == "mtuci-vkr":
+            await projects_service.lock_snapshot_revision(session, project_id)
         rows = await projects_service.list_snapshot_files(session, project_id)
         return await snapshot_for_files(session, templates, project, rows)
 
@@ -157,7 +187,8 @@ async def snapshot_for_files(
         raise AppError(ErrorCode.NOT_FOUND, templates_service.TEMPLATE_GONE_MESSAGE, 404)
     contents = {file.path: file.content for file, _ in rows if file.content is not None}
     listed_code: dict[Listed, str] = {}
-    if "file-missing" in template.manifest.checks:
+    is_thesis = project.kind == "vkr" and project.template_slug == "mtuci-vkr"
+    if is_thesis or "file-missing" in template.manifest.checks:
         listed_code = await _listed_code(
             session, project.main_file, contents, {file.path: file for file, _ in rows}
         )
@@ -187,6 +218,21 @@ async def snapshot_for_files(
                 description=row.description if row is not None else None,
             )
         )
+    thesis = None
+    if is_thesis:
+        thesis = ThesisFields(
+            data=projects_service.get_vkr_data(project),
+            last_name=profile.last_name,
+            first_name=profile.first_name,
+            group_name=profile.group_name,
+            department=profile.department,
+            stock_front=all(
+                path in contents and contents[path] == template.files.get(path)
+                for path in THESIS_SERVICE_FILES
+            ),
+            stock_layout="vkr-layout.sty" in contents
+            and contents["vkr-layout.sty"] == template.files.get("vkr-layout.sty"),
+        )
     snapshot = Snapshot(
         main_file=main_file,
         sections=tuple(
@@ -202,6 +248,7 @@ async def snapshot_for_files(
         field_keys=frozenset(field.key for field in manifest.fields),
         engine=engine,
         listed_code=listed_code,
+        thesis=thesis,
     )
     return ProjectCheckInput(
         snapshot=snapshot,

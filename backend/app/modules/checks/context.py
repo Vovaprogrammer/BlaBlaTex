@@ -99,6 +99,7 @@ class ThesisFields:
     group_name: str
     department: str
     stock_front: bool
+    stock_layout: bool = False
 
 
 @dataclass(frozen=True)
