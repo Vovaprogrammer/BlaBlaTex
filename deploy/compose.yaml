@@ -49,6 +49,7 @@ x-backend-env: &backend-env
   LLM_FALLBACK_PROVIDER: ${LLM_FALLBACK_PROVIDER:-}
   LLM_DAILY_TOKEN_LIMIT: ${LLM_DAILY_TOKEN_LIMIT:-}
   AGENT_RUN_MAX_TOKENS: ${AGENT_RUN_MAX_TOKENS:-}
+  VKR_AI_MAX_TOKENS: ${VKR_AI_MAX_TOKENS:-}
   MATERIAL_DESCRIBE_IMAGES: ${MATERIAL_DESCRIBE_IMAGES:-}
   # Пусто — ключ из тома secrets. Задают только на время смены ключа (docs/deploy.md).
   APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:-}

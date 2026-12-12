@@ -806,3 +806,23 @@ async def test_real_compiler_keeps_proposal_pdf_out_of_working_build(
     draft_text = extract_text(io.BytesIO(preview.content))
     assert original in work_text and drafted not in work_text
     assert drafted in draft_text and original not in draft_text
+
+
+async def test_queue_position_is_captured_before_delivery(
+    app: FastAPI,
+    user_client: AsyncClient,
+    project_url: str,
+    execute_proposal: Callable[[UUID, RunAgent, FakeCompiler], Awaitable[None]],
+) -> None:
+    async def immediate(proposal_id: UUID) -> None:
+        await execute_proposal(proposal_id, edit_model, FakeCompiler())
+
+    app.dependency_overrides[get_enqueue_proposal] = lambda: immediate
+    await write_chapter(user_client, project_url, BASE_TEXT)
+    url = f"{project_url}/vkr/proposals"
+    response = await user_client.post(url, json={"text": "Исправь фразу."})
+    assert response.status_code == 202
+    info = response.json()
+    assert info["status"] == "queued" and info["queue_position"] == 1
+    completed = (await user_client.get(f"{url}/{info['id']}")).json()
+    assert completed["status"] == "done" and completed["queue_position"] is None

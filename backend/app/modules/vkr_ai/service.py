@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from taskiq.exceptions import SendTaskError
 
 from app.core.config import Settings
-from app.core.errors import AppError, ErrorCode
+from app.core.errors import AppError, ErrorCode, not_implemented
 from app.core.events import EventPublisher
 from app.modules.auth import service as auth
 from app.modules.auth.models import User
@@ -36,8 +36,11 @@ async def _view(session: AsyncSession, job: Job) -> VkrAiJob:
 
 async def get(session: AsyncSession, pid: UUID, user: User, job_id: UUID) -> VkrAiJob:
     link_id = await activity_scope(session, pid, user)
+    # Статус не должен смениться между чтением строки и вычислением позиции.
     job = await session.scalar(
-        select(Job).where(
+        select(Job)
+        .with_for_update(read=True)
+        .where(
             Job.id == job_id, Job.project_id == pid, Job.user_id == user.id, Job.link_id == link_id
         )
     )
@@ -75,7 +78,7 @@ async def request(
     if existing is not None:
         return await _view(session, existing)
     if data.kind not in runner.HANDLERS:
-        raise AppError(ErrorCode.NOT_IMPLEMENTED, "Это действие ИИ пока не подключено.", 501)
+        raise not_implemented()
     await llm.ensure_quota(session, user.id, settings)
     job = Job(
         project_id=pid,
