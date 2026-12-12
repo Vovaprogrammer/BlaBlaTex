@@ -15,6 +15,7 @@ from app.core.storage import Storage
 from app.modules.auth.models import User
 from app.modules.builds import service as builds
 from app.modules.builds import vkr as vkr_builds
+from app.modules.builds.compiler import CompilerClient
 from app.modules.checks.service import snapshot_for_files
 from app.modules.projects import service as projects
 from app.modules.projects.models import File, Project
@@ -121,6 +122,7 @@ async def create_submission(
     storage: Storage,
     templates: Registry,
     events: EventPublisher,
+    compiler: CompilerClient | None,
 ) -> tuple[VkrSubmission, bool]:
     """Два коротких захвата проекта отделены чтением лога и разбором замороженных файлов."""
     if project.kind != "vkr":
@@ -141,7 +143,9 @@ async def create_submission(
     check_input = await snapshot_for_files(session, templates, project, rows)
     await session.commit()
 
-    prepared = await prepare(storage, data, documents, check_input.snapshot, check_input.checks)
+    prepared = await prepare(
+        storage, data, documents, check_input.snapshot, check_input.checks, compiler
+    )
 
     await projects.lock_snapshot_revision(session, project_id)
     existing = await _replay(session, project_id, data)
@@ -221,15 +225,22 @@ async def _save_artifacts(
     prepared: Prepared,
     pdfs: list[SubmissionPdf],
 ) -> None:
-    hashes = {file.sha256 for file in prepared.files.values() if file.sha256 is not None}
-    hashes.update(pdf.pdf_sha256 for pdf in pdfs)
-    hashes.update(pdf.synctex_sha256 for pdf in pdfs if pdf.synctex_sha256 is not None)
-    for sha256 in sorted(hashes):
+    required = {file.sha256 for file in prepared.files.values() if file.sha256 is not None}
+    required.update(pdf.pdf_sha256 for pdf in pdfs)
+    sync = {pdf.synctex_sha256 for pdf in pdfs if pdf.synctex_sha256 is not None}
+    missing_sync = set()
+    for sha256 in sorted(required | sync):
         await blob_locks.hold_for_write(session, sha256)
-        if not await storage.exists(sha256):
+        if await storage.exists(sha256):
+            continue
+        if sha256 in required:
             raise conflict(
                 "Файл снимка или сборки недоступен. Проверьте сборку", "artifact_missing"
             )
+        missing_sync.add(sha256)
+    for pdf in pdfs:
+        if pdf.synctex_sha256 in missing_sync:
+            pdf.synctex_sha256 = None
     session.add_all(pdfs)
     # Отдельные строки и небольшие пачки, как при записи снимка B5.5.
     for batch in batched(prepared.files.items(), 32):

@@ -985,35 +985,46 @@ async def verified_source_page(
         return None
     try:
         synctex = await storage.get(build.synctex_sha256)
-        boxes_by_page: dict[int, list[SyncTexBox]] = {}
-        for line in sorted({start_line, (start_line + end_line) // 2, end_line}):
-            view = await compiler.synctex_view(synctex, path=path, line=line)
-            for box in view.boxes:
-                if box.page < 1 or (build.pages is not None and box.page > build.pages):
-                    continue
-                boxes = boxes_by_page.setdefault(box.page, [])
-                if box not in boxes and len(boxes) < 3:
-                    boxes.append(box)
-        # Редкий заголовок, отмеченный во многих местах, требует более точного сопоставления.
-        if len(boxes_by_page) > 3:
-            return None
-        verified: list[int] = []
-        for page, boxes in boxes_by_page.items():
-            for box in boxes:
-                x, y = box.x + box.width / 2, box.y + box.height / 2
-                if not (0 <= x <= 14_400 and 0 <= y <= 14_400):
-                    continue
-                source = (await compiler.synctex_edit(synctex, page=page, x=x, y=y)).source
-                if (
-                    source is not None
-                    and source.path == path
-                    and start_line <= source.line <= end_line
-                ):
-                    verified.append(page)
-                    break
-        return verified[0] if len(verified) == 1 else None
+        verified = await verified_source_pages(
+            compiler, synctex, build.pages, path, start_line, end_line
+        )
+        return next(iter(verified)) if len(verified) == 1 else None
     except (BlobNotFoundError, CompilerError):
         return None
+
+
+async def verified_source_pages(
+    compiler: CompilerClient,
+    synctex: bytes,
+    pages: int | None,
+    path: str,
+    start_line: int,
+    end_line: int,
+) -> set[int]:
+    """Страницы с подтверждённым обратным переходом в указанные строки."""
+    boxes_by_page: dict[int, list[SyncTexBox]] = {}
+    for line in sorted({start_line, (start_line + end_line) // 2, end_line}):
+        view = await compiler.synctex_view(synctex, path=path, line=line)
+        for box in view.boxes:
+            if box.page < 1 or (pages is not None and box.page > pages):
+                continue
+            boxes = boxes_by_page.setdefault(box.page, [])
+            if box not in boxes and len(boxes) < 3:
+                boxes.append(box)
+    # Редкий заголовок, отмеченный во многих местах, требует более точного сопоставления.
+    if len(boxes_by_page) > 3:
+        return set()
+    verified: set[int] = set()
+    for page, boxes in boxes_by_page.items():
+        for box in boxes:
+            x, y = box.x + box.width / 2, box.y + box.height / 2
+            if not (0 <= x <= 14_400 and 0 <= y <= 14_400):
+                continue
+            source = (await compiler.synctex_edit(synctex, page=page, x=x, y=y)).source
+            if source is not None and source.path == path and start_line <= source.line <= end_line:
+                verified.add(page)
+                break
+    return verified
 
 
 async def _synctex_file(storage: Storage, build: Build) -> bytes:
