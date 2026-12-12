@@ -73,7 +73,7 @@ def register_tools(
     *,
     fix_loop: FixLoop | None = None,
     on_compile: Callable[[BuildResult], None] | None = None,
-    on_mutation: Callable[[], None] | None = None,
+    on_mutation: Callable[[str], None] | None = None,
 ) -> VisionCosts:
     costs = VisionCosts()
     fix_loop = fix_loop if fix_loop is not None else FixLoop()
@@ -92,7 +92,7 @@ def register_tools(
         start_line: int | None = None,
         end_line: int | None = None,
     ) -> object:
-        """Прочитать текст файла по пути от корня. Номера строк начинаются с 1."""
+        """Прочитать диапазон строк файла. Для большого файла укажи только нужные строки."""
         return await _call(
             ctx, lambda: ctx.deps.tools.read_file(path, start_line, end_line), f"Чтение {path}"
         )
@@ -115,7 +115,7 @@ def register_tools(
         async def write() -> object:
             result = await ctx.deps.tools.write_file(path, content)
             if on_mutation is not None:
-                on_mutation()
+                on_mutation(path)
             return result
 
         return await _call(ctx, write, f"Запись {path}")
@@ -128,7 +128,7 @@ def register_tools(
         async def edit() -> object:
             result = await ctx.deps.tools.edit_file(path, old, new)
             if on_mutation is not None:
-                on_mutation()
+                on_mutation(path)
             return result
 
         return await _call(ctx, edit, f"Правка {path}")
@@ -141,7 +141,7 @@ def register_tools(
         async def delete() -> None:
             await ctx.deps.tools.delete_file(path)
             if on_mutation is not None:
-                on_mutation()
+                on_mutation(path)
 
         return await _call(ctx, delete, f"Удаление {path}")
 
@@ -184,7 +184,7 @@ def register_tools(
     async def read_material(
         ctx: RunContext[RunRequest], path: str, offset: int = 0, limit: int = DEFAULT_MATERIAL_LIMIT
     ) -> object:
-        """Прочитать извлечённый текст материала. Смещение и лимит задаются в символах."""
+        """Прочитать текст материала. Для продолжения прибавь длину текста к offset."""
         return await _call(
             ctx, lambda: ctx.deps.tools.read_material(path, offset, limit), f"Материал {path}"
         )
@@ -198,7 +198,7 @@ def register_tools(
     @agent.tool
     @_ignore_extra_arguments
     async def get_template_guide(ctx: RunContext[RunRequest]) -> object:
-        """Получить разделы, правила, поля и макросы текущего шаблона."""
+        """Получить полное руководство шаблона, включая текущие поля и идентификаторы."""
         return await _call(ctx, ctx.deps.tools.get_template_guide, "Руководство по шаблону")
 
     @agent.tool

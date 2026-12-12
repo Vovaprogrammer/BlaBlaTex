@@ -20,6 +20,8 @@ def test_renders_sections_rules_and_macros_from_guide() -> None:
     assert DEFAULT_GUIDE.macros[0].usage in instructions
     assert r"Номер работы — `\bbtLabNumber`" in instructions
     assert r"Группа — `\bbtGroup`" in instructions
+    assert "Не вызывай\n`get_template_guide` повторно" in instructions
+    assert "для запроса нужны другие данные руководства" in instructions
 
 
 def test_renders_rules_for_editing_and_reporting() -> None:
@@ -33,8 +35,15 @@ def test_renders_rules_for_editing_and_reporting() -> None:
         "Не редактируй `meta.tex`",
         "кратко и по-русски",
         "вернул статус `ok`",
-        "вызови `run_checks`",
+        "Вызови `run_checks`",
         "`pdf_checked` равно false",
+        "не перечитывай весь отчёт и все материалы без необходимости",
+        "необходимые для раздела",
+        "независимые чтения объединяй в один ответ",
+        "Передай независимые записи разделов одним набором\nвызовов",
+        "По подтверждённому плану приложение само собирает PDF после разделов",
+        "Для вставки готового листинга",
+        "только ради ссылок не нужна",
     ):
         assert rule in instructions
 
@@ -44,3 +53,19 @@ def test_repair_instructions_preserve_unresolved_references() -> None:
         instructions = render_instructions(guide)
         assert "оставь на их месте читаемую пометку с исходным именем" in instructions
         assert "не подменяй содержимое пустой страницей" in instructions
+
+
+def test_lab_code_file_example_uses_path_as_first_required_argument() -> None:
+    lab = DEFAULT_GUIDE.model_copy(update={"slug": "mtuci-lab"})
+    example = (
+        r"\bbtCodeFile[Python, lines=35-51]{materials/example.py}{Фрагмент программы}{lst:example}"
+    )
+    assert example in render_instructions(lab)
+    assert example not in render_instructions()
+
+
+def test_lab_guidance_uses_supported_graph_and_math_syntax() -> None:
+    lab = DEFAULT_GUIDE.model_copy(update={"slug": "mtuci-lab"})
+    instructions = render_instructions(lab)
+    assert r"\bbtScreenshot[0.8\linewidth]{materials/plot.png}{График}{fig:plot}" in instructions
+    assert r"В формулах пиши `\geq` и `\leq`" in instructions

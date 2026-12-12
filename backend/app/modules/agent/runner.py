@@ -32,11 +32,14 @@ from app.modules.agent.contract import ModelUsage, RunRequest, RunResult, RunSta
 from app.modules.agent.fix_loop import FixLoop, FixLoopStopped
 from app.modules.agent.models import get_model
 from app.modules.agent.prompt_loader import render_instructions
+from app.modules.agent.request_history import CompactFileHistory
 from app.modules.agent.tools import register_tools
 from app.modules.projects.tools import BuildResult, ToolError, ToolErrorCode
 
 LIMIT_ERROR = "Превышен лимит токенов прогона."
 REQUEST_LIMIT_ERROR = "Превышен лимит запросов модели за прогон."
+LIMIT_CONTINUATION = " Работу можно продолжить следующим сообщением."
+PLAN_CONTINUATION = " В следующем сообщении укажите, какие разделы дописать и по каким материалам."
 MODEL_ERROR = "Модель сейчас недоступна. Попробуйте ещё раз."
 CONFIG_ERROR = "Модель для чата не настроена."
 # Сколько раз модель может исправить вызов инструмента с неверными аргументами. По умолчанию
@@ -56,6 +59,8 @@ class RunState:
     vision_cost: Decimal = Decimal(0)
     model: str = ""
     pending_build: BuildResult | None = None
+    changed_paths: set[str] = field(default_factory=set)
+    planned_report: bool = False
 
     def measured_usage(self) -> ModelUsage:
         """Суммирует расходы основной модели и всех описаний изображений прогона."""
@@ -65,14 +70,15 @@ class RunState:
         """Запоминает ошибку последней сборки модели до обработки оркестратором."""
         self.pending_build = result if result.status != "ok" else None
 
-    def invalidate_compile(self) -> None:
-        """После изменения файлов прежняя диагностика больше не актуальна."""
+    def record_mutation(self, path: str) -> None:
+        """Запоминает успешно изменённый путь и сбрасывает прежнюю диагностику."""
+        self.changed_paths.add(path)
         self.pending_build = None
 
 
 async def run_agent(request: RunRequest) -> RunResult:
     """Запускает агента с инструментами проекта и публикует текст по мере получения."""
-    state = RunState()
+    state = RunState(planned_report=request.plan is not None)
     if request.plan is not None:
         from app.modules.agent.section_generation import run_sections
 
@@ -108,12 +114,13 @@ async def _run_single(request: RunRequest, state: RunState) -> RunResult:
         deps_type=RunRequest,
         instructions=instructions,
         retries={"tools": TOOL_RETRIES},
+        capabilities=[CompactFileHistory()],
     )
     costs = register_tools(
         agent,
         fix_loop=state.fix_loop,
         on_compile=state.record_compile,
-        on_mutation=state.invalidate_compile,
+        on_mutation=state.record_mutation,
     )
     history = [
         ModelRequest(parts=[UserPromptPart(message.text)])
@@ -161,6 +168,12 @@ async def _run_single(request: RunRequest, state: RunState) -> RunResult:
         except UsageLimitExceeded as exc:
             status = "failed"
             error = REQUEST_LIMIT_ERROR if "request_limit" in exc.message else LIMIT_ERROR
+            if state.changed_paths:
+                files = ", ".join(sorted(state.changed_paths)[:5])
+                remaining = len(state.changed_paths) - 5
+                extra = f" и ещё {remaining}" if remaining > 0 else ""
+                error += f" Правки сохранены в файлах {files}{extra}."
+            error += PLAN_CONTINUATION if state.planned_report else LIMIT_CONTINUATION
             _log_failure(request, exc)
         except (ModelAPIError, FallbackExceptionGroup, UnexpectedModelBehavior) as exc:
             status, error = "failed", MODEL_ERROR

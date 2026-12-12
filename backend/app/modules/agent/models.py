@@ -6,6 +6,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
+from pydantic_ai.settings import ModelSettings
 
 from app.core.config import LLMProviderSettings, ModelRole, get_settings
 
@@ -20,16 +21,22 @@ def _should_fallback(error: Exception) -> bool:
 def _provider_model(provider: LLMProviderSettings, role: ModelRole, key: SecretStr) -> Model:
     if not key.get_secret_value().strip():
         raise ValueError("Для выбранного LLM-провайдера не задан API-ключ")
+    model = provider.models[role]
+    # Без повторов внутри SDK; резерв возможен только до первого события потока.
+    settings: ModelSettings = {
+        "timeout": provider.timeout,
+        "first_event_timeout": provider.timeout,
+        "request_timeout": provider.request_timeout,
+        "max_retries": 0,
+    }
+    if model.openrouter_reasoning_max_tokens is not None:
+        settings["extra_body"] = {
+            "reasoning": {"max_tokens": model.openrouter_reasoning_max_tokens}
+        }
     return OpenAIChatModel(
-        provider.models[role].name,
+        model.name,
         provider=OpenAIProvider(base_url=str(provider.base_url), api_key=key.get_secret_value()),
-        # Без повторов внутри SDK; резерв возможен только до первого события потока.
-        settings={
-            "timeout": provider.timeout,
-            "first_event_timeout": provider.timeout,
-            "request_timeout": provider.request_timeout,
-            "max_retries": 0,
-        },
+        settings=settings,
     )
 
 

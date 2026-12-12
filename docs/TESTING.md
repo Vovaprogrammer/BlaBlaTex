@@ -19,6 +19,12 @@ uv run --locked pytest
 В `models` обязательны роли `main`, `fast`, `vision`; каждая содержит `name`,
 `input_price` и `output_price` — неотрицательные цены в USD за миллион токенов.
 Цены задаются явно; `timeout` — положительное число секунд, по умолчанию 30.
+Для роли на OpenRouter можно указать `openrouter_reasoning_max_tokens`, если модель поддерживает
+бюджет рассуждения. Например, `"openrouter_reasoning_max_tokens": 1024` внутри `models.main`
+передаёт `reasoning.max_tokens` в запросах этой роли. Каждый ответ модели имеет отдельный бюджет.
+Вход, ответ и токены рассуждения учитываются в общем лимите прогона и дневной квоте.
+[Параметры OpenRouter](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens)
+
 Ключ допускается пустым для работы со своим ключом пользователя.
 
 `LLM_DEFAULT_PROVIDER` выбирает имя из объекта, `LLM_FALLBACK_PROVIDER` — необязательный
