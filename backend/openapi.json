@@ -9014,10 +9014,20 @@
               "manual-formatting",
               "title-empty",
               "text-overflow",
-              "missing-glyph"
+              "missing-glyph",
+              "vkr-order",
+              "vkr-chapters",
+              "vkr-pages",
+              "vkr-consultant",
+              "vkr-assignment",
+              "vkr-row",
+              "vkr-percent",
+              "vkr-dates",
+              "vkr-intro",
+              "vkr-sources"
             ],
             "title": "Check",
-            "description": "id проверки из docs/checks.md"
+            "description": "id проверки из docs/checks.md или docs/checks-vkr.md"
           },
           "level": {
             "type": "string",
@@ -9077,7 +9087,7 @@
               }
             ],
             "title": "Field",
-            "description": "Ключ поля профиля (group_name) или проекта (teacher) при place profile или fields, иначе null"
+            "description": "Ключ поля профиля (group_name), проекта (teacher) или путь в данных ВКР (assignment.rows[0].due_date) при place profile или fields, иначе null"
           }
         },
         "type": "object",
