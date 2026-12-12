@@ -22,6 +22,7 @@ from app.modules.projects.history import ProjectChange, Writer
 from app.modules.projects.models import Project
 from app.modules.templates import service as template_service
 from app.modules.templates.registry import Registry
+from app.modules.vkr_ai import queue
 from app.modules.vkr_proposals import snapshot_store
 from app.modules.vkr_proposals.models import Proposal, ProposalBlob
 from app.modules.vkr_proposals.schemas import (
@@ -115,7 +116,14 @@ async def create(
             raise AppError(
                 ErrorCode.INTERNAL, "Очередь предложений сейчас недоступна.", 500
             ) from error
-    return VkrProposalInfo.model_validate(row, from_attributes=True)
+    return _info(row, await queue.positions(session, project.owner_id))
+
+
+def _info(row: Proposal, positions: dict[UUID, int]) -> VkrProposalInfo:
+    info = VkrProposalInfo.model_validate(row, from_attributes=True)
+    if row.status == "queued":
+        info.queue_position = positions.get(row.id)
+    return info
 
 
 async def list_proposals(
@@ -136,8 +144,9 @@ async def list_proposals(
         )
     ).all()
     page, has_more = split_page(rows, limit)
+    positions = await queue.positions(session, project.owner_id)
     return VkrProposalList(
-        items=[VkrProposalInfo.model_validate(row, from_attributes=True) for row in page],
+        items=[_info(row, positions) for row in page],
         has_more=has_more,
     )
 
@@ -151,7 +160,7 @@ async def details(session: AsyncSession, project: Project, proposal_id: UUID) ->
     )
     if row is None:
         raise not_found()
-    info = VkrProposalInfo.model_validate(row, from_attributes=True)
+    info = _info(row, await queue.positions(session, project.owner_id))
     return VkrProposal(
         **info.model_dump(),
         summary=row.summary,

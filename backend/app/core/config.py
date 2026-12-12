@@ -137,6 +137,7 @@ class Settings(BaseSettings):
 
     # Лимит токенов на один прогон агента, вход и выход вместе (RunRequest.max_tokens, 9.4).
     agent_run_max_tokens: PositiveInt = 200_000
+    vkr_ai_max_tokens: PositiveInt | None = None
     # Защита от бесконечной цепочки запросов модели за один прогон.
     agent_run_max_requests: PositiveInt = 50
     # Дневной лимит токенов (вход и выход) на студента на ключе сервиса; день — по Москве

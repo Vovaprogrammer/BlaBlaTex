@@ -34,6 +34,7 @@ logger = structlog.get_logger(__name__)
 
 # Ключ журнала — <префикс>:<id проекта>. Свой префикс, а не «events»: Redis может быть общим.
 STREAM_PREFIX = "blablatex:events"
+ACTIVITY_PREFIX = "blablatex:vkr-activity"
 # Сколько событий хранит журнал (9.3). Redis обрезает его примерно: длина бывает чуть больше.
 STREAM_MAXLEN = 1000
 # Журнал проекта, где сутки ничего не происходило, удаляется. Иначе в памяти Redis навсегда
@@ -82,6 +83,7 @@ class EventType(StrEnum):
     PROJECT_UNLOCKED = "project.unlocked"
     PLAN_UPDATED = "plan.updated"
     VKR_PROPOSAL_UPDATED = "vkr.proposal.updated"
+    VKR_AI_UPDATED = "vkr.ai.updated"
     VKR_ACTIVITY_UPDATED = "vkr.activity.updated"
 
 
@@ -199,7 +201,7 @@ class VkrProposalUpdatedData(EventData):
 
 
 class VkrActivityUpdatedData(EventData):
-    """Сигнал личного потока для обновления счётчиков."""
+    """Сигнал личного потока для обновления счётчиков или очереди ИИ."""
 
 
 # Тип события → модель его data.
@@ -219,6 +221,7 @@ EVENT_DATA: dict[EventType, type[EventData]] = {
     EventType.PROJECT_UNLOCKED: ProjectUnlockedData,
     EventType.PLAN_UPDATED: PlanUpdatedData,
     EventType.VKR_PROPOSAL_UPDATED: VkrProposalUpdatedData,
+    EventType.VKR_AI_UPDATED: VkrActivityUpdatedData,
     EventType.VKR_ACTIVITY_UPDATED: VkrActivityUpdatedData,
 }
 

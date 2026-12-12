@@ -9,7 +9,7 @@ from app.core.broker import broker
 from app.core.config import Settings, get_settings
 from app.core.db import create_engine, create_sessionmaker
 from app.core.errors import ERROR_RESPONSES, register_error_handlers
-from app.core.events import EventBus
+from app.core.events import ACTIVITY_PREFIX, EventBus
 from app.core.logging import configure_logging
 from app.core.ratelimit import RedisRateLimiter
 from app.core.security_headers import SecurityHeadersMiddleware
@@ -75,7 +75,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             events = EventBus.from_settings(settings)
             resources.push_async_callback(events.close)
             app.state.events = events
-            app.state.activity_events = EventBus(events.redis, prefix="blablatex:vkr-activity")
+            app.state.activity_events = EventBus(events.redis, prefix=ACTIVITY_PREFIX)
             # Счётчики лимитов запросов (core/ratelimit.py) — в том же Redis, со своим клиентом.
             rate_limiter = RedisRateLimiter.from_settings(settings)
             resources.push_async_callback(rate_limiter.close)

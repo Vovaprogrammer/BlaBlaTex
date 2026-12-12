@@ -650,6 +650,7 @@ async def test_one_owner_cannot_spend_quota_on_concurrent_proposals(
         url = f"{project_url}/vkr/proposals"
         created = await live_client.post(url, json={"text": "Исправь фразу."})
         assert created.status_code == 202, created.text
+        assert created.json()["queue_position"] == len(proposals) + 1
         proposals.append((url, UUID(created.json()["id"])))
     started, release = asyncio.Event(), asyncio.Event()
     calls = 0
@@ -682,7 +683,10 @@ async def test_one_owner_cannot_spend_quota_on_concurrent_proposals(
             done, _ = await asyncio.wait(jobs, timeout=3, return_when=asyncio.FIRST_COMPLETED)
             assert len(done) == 1
             blocked_url, blocked = jobs[next(iter(done))]
-            assert (await live_client.get(f"{blocked_url}/{blocked}")).json()["status"] == "queued"
+            assert blocked == proposals[1][1]
+            waiting = (await live_client.get(f"{blocked_url}/{blocked}")).json()
+            assert waiting["status"] == "queued" and waiting["queue_position"] == 1
+            assert (await live_client.get(blocked_url)).json()["items"][0]["queue_position"] == 1
             await write_chapter(live_client, live_project_url, EDITOR_TEXT)
         finally:
             release.set()
