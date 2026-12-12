@@ -34,6 +34,7 @@ from app.modules.projects.router import router as projects_router
 from app.modules.templates.registry import load_templates
 from app.modules.templates.router import router as templates_router
 from app.modules.vkr_activity.router import router as vkr_activity_router
+from app.modules.vkr_ai.router import router as vkr_ai_router
 from app.modules.vkr_comments.router import router as vkr_comments_router
 from app.modules.vkr_imports.router import router as vkr_imports_router
 from app.modules.vkr_outline.router import router as vkr_outline_router
@@ -135,6 +136,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         vkr_sources_router,
         vkr_comments_router,
         vkr_activity_router,
+        vkr_ai_router,
         vkr_submissions_router,
         vkr_comparisons_router,
         supervision_router,
