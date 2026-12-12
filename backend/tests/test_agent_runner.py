@@ -469,3 +469,68 @@ async def test_old_file_payloads_are_compacted_only_in_provider_requests(
     assert result.status == "done"
     assert result.usage.tokens_in > 0
     assert tools.content("main.tex") == draft
+
+
+async def test_agent_reads_large_sources_in_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    material = "А" * 12_000 + "Контрольное значение"
+    file = "\n".join(f"Строка {i}" for i in range(1, 162))
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | DeltaToolCalls]:
+        latest = {
+            part.tool_name: part.content
+            for part in messages[-1].parts
+            if isinstance(part, ToolReturnPart)
+        }
+        if not latest:
+            yield {
+                0: DeltaToolCall("read_file", '{"path":"main.tex"}', tool_call_id="file-1"),
+                1: DeltaToolCall(
+                    "read_material",
+                    '{"path":"materials/source.txt","limit":20000}',
+                    tool_call_id="material-1",
+                ),
+            }
+            return
+        text = latest["read_file"]
+        loaded = latest["read_material"]
+        if text.start_line == 1:
+            assert text.end_line == 160 and text.total_lines == 161
+            assert loaded.text == material[:12_000] and loaded.total == len(material)
+            yield {
+                0: DeltaToolCall(
+                    "read_file",
+                    json.dumps({"path": "main.tex", "start_line": text.end_line + 1}),
+                    tool_call_id="file-2",
+                ),
+                1: DeltaToolCall(
+                    "read_material",
+                    json.dumps(
+                        {"path": "materials/source.txt", "offset": loaded.offset + len(loaded.text)}
+                    ),
+                    tool_call_id="material-2",
+                ),
+            }
+            return
+        assert text.text == "161\tСтрока 161"
+        assert loaded.text == "Контрольное значение"
+        yield "Готово."
+
+    tools = FakeProjectTools(
+        {"main.tex": file},
+        materials={"materials/source.txt": FakeMaterial(content=material, text=material)},
+    )
+    request = RunRequest(
+        uuid4(),
+        [HistoryMessage(role="user", text="Посмотри конец материалов")],
+        ToolContext(uuid4(), uuid4(), "ai", None),
+        tools,
+        FakeRunEvents(),
+        asyncio.Event(),
+        100_000,
+    )
+    monkeypatch.setattr(
+        runner, "get_model", lambda role, key: FunctionModel(stream_function=stream)
+    )
+    assert (await runner.run_agent(request)).status == "done"

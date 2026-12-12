@@ -10,12 +10,14 @@ from app.modules.agent.contract import RunRequest
 from app.modules.agent.fix_loop import FixLoop, FixLoopStopped
 from app.modules.agent.vision import VisionCosts
 from app.modules.projects.tools import (
-    DEFAULT_MATERIAL_LIMIT,
     DEFAULT_MAX_RESULTS,
     BuildResult,
     TemplateGuide,
     ToolError,
 )
+
+FILE_READ_LINES = 160
+MATERIAL_READ_CHARS = 12_000
 
 
 async def _call[T](
@@ -94,9 +96,12 @@ def register_tools(
         start_line: int | None = None,
         end_line: int | None = None,
     ) -> object:
-        """Прочитать текст файла по пути от корня. Номера строк начинаются с 1."""
+        """Прочитать до 160 строк. Если нужны следующие строки, начни с end_line + 1."""
+        last_line = (start_line if start_line is not None else 1) + FILE_READ_LINES - 1
+        if end_line is not None:
+            last_line = min(end_line, last_line)
         return await _call(
-            ctx, lambda: ctx.deps.tools.read_file(path, start_line, end_line), f"Чтение {path}"
+            ctx, lambda: ctx.deps.tools.read_file(path, start_line, last_line), f"Чтение {path}"
         )
 
     @agent.tool
@@ -184,11 +189,13 @@ def register_tools(
     @agent.tool
     @_ignore_extra_arguments
     async def read_material(
-        ctx: RunContext[RunRequest], path: str, offset: int = 0, limit: int = DEFAULT_MATERIAL_LIMIT
+        ctx: RunContext[RunRequest], path: str, offset: int = 0, limit: int = MATERIAL_READ_CHARS
     ) -> object:
-        """Прочитать извлечённый текст материала. Смещение и лимит задаются в символах."""
+        """Прочитать до 12 000 символов. Следующий offset равен offset + длина текста."""
         return await _call(
-            ctx, lambda: ctx.deps.tools.read_material(path, offset, limit), f"Материал {path}"
+            ctx,
+            lambda: ctx.deps.tools.read_material(path, offset, min(limit, MATERIAL_READ_CHARS)),
+            f"Материал {path}",
         )
 
     @agent.tool(sequential=True)
