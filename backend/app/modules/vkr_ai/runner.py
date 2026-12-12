@@ -9,6 +9,7 @@ from uuid import UUID
 import structlog
 from pydantic import JsonValue, SecretStr
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import undefer
 
@@ -23,6 +24,7 @@ from app.modules.vkr_ai.models import Job, Kind
 
 logger = structlog.get_logger(__name__)
 TIMEOUT_S = 20 * 60
+STATE_POLL_S = 1.0
 FAILED = "Не удалось выполнить запрос. Попробуйте ещё раз."
 INTERRUPTED = "Запрос прерван. Запустите его ещё раз."
 type Sessions = async_sessionmaker[AsyncSession]
@@ -55,6 +57,7 @@ async def _claim(session: AsyncSession, job_id: UUID) -> Job | None:
     if job is not None:
         job.status = "running"
         job.started_at = datetime.now(UTC)
+        queue.reserve(session, user_id, job.id, job.started_at + timedelta(seconds=TIMEOUT_S + 30))
         await session.commit()
     return job
 
@@ -73,21 +76,21 @@ async def execute(
     try:
         async with asyncio.timeout(TIMEOUT_S):
             async with sessions() as session:
-                await llm.ensure_quota(session, job.user_id, settings)
-                key = await llm.usable_key(session, job.user_id, settings)
-                # Удаление работы или отвязка каскадно удаляет задание.
-                if await session.get(Job, job.id) is None:
-                    return None
-            assert job.payload is not None
-            request = Request(
-                job.id,
-                job.kind,
-                job.payload,
-                settings.vkr_ai_max_tokens or settings.agent_run_max_tokens,
-                key,
-            )
-            result = await HANDLERS[job.kind](request)
-            if result.status != "done":
+                key = await llm.key_for_run(session, job.user_id, settings)
+                active = await _is_running(session, job.id)
+            if active:
+                assert job.payload is not None
+                request = Request(
+                    job.id,
+                    job.kind,
+                    job.payload,
+                    settings.vkr_ai_max_tokens or settings.agent_run_max_tokens,
+                    key,
+                )
+                result = await _execute_handler(sessions, request)
+            if result is None:
+                error = INTERRUPTED
+            elif result.status != "done":
                 error = result.error or FAILED
     except AppError as exc:
         error = exc.message
@@ -101,6 +104,40 @@ async def execute(
         error = FAILED
     await asyncio.shield(_finish(sessions, events, job, result, error, key is None))
     return job.user_id
+
+
+async def _is_running(session: AsyncSession, job_id: UUID) -> bool:
+    status = await session.scalar(select(Job.status).where(Job.id == job_id))
+    return status == "running"
+
+
+async def _execute_handler(sessions: Sessions, request: Request) -> RunResult | None:
+    async def compute() -> RunResult:
+        return await HANDLERS[request.kind](request)
+
+    handler = asyncio.create_task(compute())
+    try:
+        while not handler.done():
+            done, _ = await asyncio.wait((handler,), timeout=STATE_POLL_S)
+            if done:
+                break
+            try:
+                async with sessions() as session:
+                    running = await _is_running(session, request.job_id)
+            except SQLAlchemyError as error:
+                logger.warning("vkr_ai_state_failed", error_type=type(error).__name__)
+                continue
+            if not running:
+                # Отвязка или удаление работы удаляет строку. Место в очереди
+                # освобождается только после остановки обработчика и записи расхода.
+                handler.cancel()
+                (result,) = await asyncio.gather(handler, return_exceptions=True)
+                return result if isinstance(result, RunResult) else None
+        return handler.result()
+    finally:
+        if not handler.done():
+            handler.cancel()
+            await asyncio.gather(handler, return_exceptions=True)
 
 
 async def _finish(
@@ -130,6 +167,7 @@ async def _finish(
                 payload=None,
             )
         )
+        await queue.release(session, job.user_id, job.id)
         await session.commit()
     await notify(events, job.user_id)
 
@@ -149,6 +187,7 @@ async def sweep(
                 .returning(Job.user_id)
             )
         ).all()
+        await queue.release_expired(session)
         due = (
             select(Job.id)
             .where(Job.status == "queued", Job.last_enqueued_at < func.now() - timedelta(minutes=2))

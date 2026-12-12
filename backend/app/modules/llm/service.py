@@ -320,13 +320,17 @@ async def get_quota(session: AsyncSession, user_id: uuid.UUID, settings: Setting
 
 
 async def ensure_quota(session: AsyncSession, user_id: uuid.UUID, settings: Settings) -> None:
-    """Перед прогоном: со своим ключом квота не проверяется; лимит исчерпан — 429.
+    """Проверяет доступ к ИИ перед постановкой задачи."""
+    await key_for_run(session, user_id, settings)
 
-    Начатый прогон квота не обрывает, поэтому перерасход — не больше одного прогона
-    (architecture.md 8).
-    """
-    if await usable_key(session, user_id, settings) is not None:
-        return
+
+async def key_for_run(
+    session: AsyncSession, user_id: uuid.UUID, settings: Settings
+) -> SecretStr | None:
+    """Возвращает личный ключ или проверяет квоту перед использованием ключа сервиса."""
+    key = await usable_key(session, user_id, settings)
+    if key is not None:
+        return key
     quota = await get_quota(session, user_id, settings)
     if quota.exhausted:
         logger.info("quota_exceeded", user_id=str(user_id), tokens_used=quota.tokens_used)
@@ -336,3 +340,4 @@ async def ensure_quota(session: AsyncSession, user_id: uuid.UUID, settings: Sett
             429,
             {"resets_at": _DATETIME.dump_python(quota.resets_at, mode="json")},
         )
+    return None
