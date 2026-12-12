@@ -6512,6 +6512,204 @@
         }
       }
     },
+    "/api/v1/projects/{pid}/vkr/activity": {
+      "get": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Get Vkr Activity",
+        "description": "Прочитать счётчики и курсор событий проверки работы.",
+        "operationId": "get_vkr_activity_api_v1_projects__pid__vkr_activity_get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VkrActivity"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/activity/read": {
+      "put": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Read Vkr Activity",
+        "description": "Отметить события проверки до курсора включительно.",
+        "operationId": "read_vkr_activity_api_v1_projects__pid__vkr_activity_read_put",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VkrActivityRead"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vkr/activity/events": {
+      "get": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Vkr Activity Events",
+        "description": "Личный поток сигналов для обновления счётчиков проверки.",
+        "operationId": "vkr_activity_events_api_v1_vkr_activity_events_get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "last-event-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Сигнал об обновлении счётчиков проверки текущего пользователя",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "itemSchema": {
+                  "$ref": "#/components/schemas/VkrActivityEvent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{pid}/vkr/submissions": {
       "post": {
         "tags": [
@@ -11771,6 +11969,9 @@
           "student_group": {
             "type": "string",
             "title": "Student Group"
+          },
+          "activity": {
+            "$ref": "#/components/schemas/VkrActivity"
           }
         },
         "type": "object",
@@ -11779,7 +11980,8 @@
           "project_id",
           "title",
           "student_full_name",
-          "student_group"
+          "student_group",
+          "activity"
         ],
         "title": "SupervisedProject"
       },
@@ -12578,6 +12780,82 @@
         ],
         "title": "ValidationErrorResponse",
         "description": "Ответ 422: ErrorResponse, у которого в details — ошибки по полям."
+      },
+      "VkrActivity": {
+        "properties": {
+          "submissions": {
+            "type": "integer",
+            "title": "Submissions",
+            "default": 0
+          },
+          "comments": {
+            "type": "integer",
+            "title": "Comments",
+            "default": 0
+          },
+          "statuses": {
+            "type": "integer",
+            "title": "Statuses",
+            "default": 0
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          }
+        },
+        "type": "object",
+        "title": "VkrActivity"
+      },
+      "VkrActivityEvent": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "event": {
+            "type": "string",
+            "const": "vkr.activity.updated",
+            "title": "Event"
+          },
+          "data": {
+            "$ref": "#/components/schemas/VkrActivityUpdatedData"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "event",
+          "data"
+        ],
+        "title": "VkrActivityEvent"
+      },
+      "VkrActivityRead": {
+        "properties": {
+          "through": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Through"
+          }
+        },
+        "type": "object",
+        "required": [
+          "through"
+        ],
+        "title": "VkrActivityRead"
+      },
+      "VkrActivityUpdatedData": {
+        "properties": {},
+        "type": "object",
+        "title": "VkrActivityUpdatedData",
+        "description": "Сигнал личного потока для обновления счётчиков."
       },
       "VkrAssignment": {
         "properties": {
