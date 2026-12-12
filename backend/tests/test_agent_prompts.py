@@ -62,3 +62,10 @@ def test_lab_code_file_example_uses_path_as_first_required_argument() -> None:
     )
     assert example in render_instructions(lab)
     assert example not in render_instructions()
+
+
+def test_lab_guidance_uses_supported_graph_and_math_syntax() -> None:
+    lab = DEFAULT_GUIDE.model_copy(update={"slug": "mtuci-lab"})
+    instructions = render_instructions(lab)
+    assert r"\bbtScreenshot[0.8\linewidth]{materials/plot.png}{График}{fig:plot}" in instructions
+    assert r"В формулах пиши `\geq` и `\leq`" in instructions
