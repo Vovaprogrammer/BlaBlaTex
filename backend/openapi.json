@@ -6027,6 +6027,491 @@
         }
       }
     },
+    "/api/v1/projects/{pid}/vkr/comments": {
+      "post": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Create Vkr Comment",
+        "description": "Оставить замечание к отправленной версии.",
+        "operationId": "create_vkr_comment_api_v1_projects__pid__vkr_comments_post",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateComment"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "List Vkr Comments",
+        "description": "Перечислить замечания ко всем версиям от новых к старым.",
+        "operationId": "list_vkr_comments_api_v1_projects__pid__vkr_comments_get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/comments/{cid}": {
+      "get": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Get Vkr Comment",
+        "description": "Прочитать замечание вместе с ответами.",
+        "operationId": "get_vkr_comment_api_v1_projects__pid__vkr_comments__cid__get",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/comments/{cid}/replies": {
+      "post": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Reply To Vkr Comment",
+        "description": "Добавить ответ от имени студента или руководителя.",
+        "operationId": "reply_to_vkr_comment_api_v1_projects__pid__vkr_comments__cid__replies_post",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddReply"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/comments/{cid}/status": {
+      "put": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Set Vkr Comment Status",
+        "description": "Отметить исправление, закрыть или открыть замечание снова.",
+        "operationId": "set_vkr_comment_status_api_v1_projects__pid__vkr_comments__cid__status_put",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetStatus"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/vkr/comments/{cid}/apply": {
+      "post": {
+        "tags": [
+          "vkr"
+        ],
+        "summary": "Apply Vkr Suggestion",
+        "description": "Применить предложенную формулировку в подтверждённой редакции черновика.",
+        "operationId": "apply_vkr_suggestion_api_v1_projects__pid__vkr_comments__cid__apply_post",
+        "security": [
+          {
+            "csrf": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplySuggestion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Applied"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверные данные запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка: код и текст для пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{pid}/vkr/submissions": {
       "post": {
         "tags": [
@@ -7511,6 +7996,34 @@
         ],
         "title": "AccountDelete"
       },
+      "AddReply": {
+        "properties": {
+          "link_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Id"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 10000,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "AddReply"
+      },
       "ApiTokenCreate": {
         "properties": {
           "name": {
@@ -7631,6 +8144,41 @@
           "last_used_at"
         ],
         "title": "ApiTokenOut"
+      },
+      "Applied": {
+        "properties": {
+          "changeset_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Changeset Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "changeset_id"
+        ],
+        "title": "Applied"
+      },
+      "ApplySuggestion": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "confirm": {
+            "type": "boolean",
+            "const": true,
+            "title": "Confirm"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "confirm"
+        ],
+        "title": "ApplySuggestion"
       },
       "Body_upload_vkr_docx_api_v1_projects__pid__vkr_imports_docx_post": {
         "properties": {
@@ -8118,6 +8666,28 @@
         "title": "ChangesetPart",
         "description": "Карточка правок прогона: есть, только если прогон что-то записал."
       },
+      "Chapter": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "chapter",
+            "title": "Kind"
+          },
+          "section_id": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Section Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "section_id"
+        ],
+        "title": "Chapter"
+      },
       "ChatMessageOut": {
         "properties": {
           "id": {
@@ -8372,6 +8942,346 @@
         ],
         "title": "CheckResult",
         "description": "Итог проверок проекта: находки по месту и что с проверками по PDF."
+      },
+      "CommentDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "submission_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Submission Id"
+          },
+          "author_deleted": {
+            "type": "boolean",
+            "title": "Author Deleted"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "fixed",
+              "closed"
+            ],
+            "title": "Status"
+          },
+          "target": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Work"
+              },
+              {
+                "$ref": "#/components/schemas/Chapter"
+              },
+              {
+                "$ref": "#/components/schemas/PdfPoint"
+              }
+            ],
+            "title": "Target",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "chapter": "#/components/schemas/Chapter",
+                "figure": "#/components/schemas/PdfPoint",
+                "pdf": "#/components/schemas/PdfPoint",
+                "slide": "#/components/schemas/PdfPoint",
+                "table": "#/components/schemas/PdfPoint",
+                "work": "#/components/schemas/Work"
+              }
+            }
+          },
+          "section_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section Id"
+          },
+          "latest_submission_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Latest Submission Id"
+          },
+          "submitted": {
+            "$ref": "#/components/schemas/Position"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Position"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "can_apply": {
+            "type": "boolean",
+            "title": "Can Apply"
+          },
+          "replies": {
+            "items": {
+              "$ref": "#/components/schemas/ReplyOut"
+            },
+            "type": "array",
+            "title": "Replies"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "submission_id",
+          "author_deleted",
+          "text",
+          "suggestion",
+          "status",
+          "target",
+          "section_id",
+          "latest_submission_id",
+          "submitted",
+          "draft",
+          "can_apply",
+          "replies"
+        ],
+        "title": "CommentDetail"
+      },
+      "CommentOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "submission_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Submission Id"
+          },
+          "author_deleted": {
+            "type": "boolean",
+            "title": "Author Deleted"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "fixed",
+              "closed"
+            ],
+            "title": "Status"
+          },
+          "target": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Work"
+              },
+              {
+                "$ref": "#/components/schemas/Chapter"
+              },
+              {
+                "$ref": "#/components/schemas/PdfPoint"
+              }
+            ],
+            "title": "Target",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "chapter": "#/components/schemas/Chapter",
+                "figure": "#/components/schemas/PdfPoint",
+                "pdf": "#/components/schemas/PdfPoint",
+                "slide": "#/components/schemas/PdfPoint",
+                "table": "#/components/schemas/PdfPoint",
+                "work": "#/components/schemas/Work"
+              }
+            }
+          },
+          "section_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section Id"
+          },
+          "latest_submission_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Latest Submission Id"
+          },
+          "submitted": {
+            "$ref": "#/components/schemas/Position"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Position"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "can_apply": {
+            "type": "boolean",
+            "title": "Can Apply"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "submission_id",
+          "author_deleted",
+          "text",
+          "suggestion",
+          "status",
+          "target",
+          "section_id",
+          "latest_submission_id",
+          "submitted",
+          "draft",
+          "can_apply"
+        ],
+        "title": "CommentOut"
+      },
+      "CommentPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CommentOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "title": "CommentPage"
+      },
+      "CreateComment": {
+        "properties": {
+          "link_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Link Id"
+          },
+          "submission_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Submission Id"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 10000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "target": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Work"
+              },
+              {
+                "$ref": "#/components/schemas/Chapter"
+              },
+              {
+                "$ref": "#/components/schemas/PdfPoint"
+              }
+            ],
+            "title": "Target",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "chapter": "#/components/schemas/Chapter",
+                "figure": "#/components/schemas/PdfPoint",
+                "pdf": "#/components/schemas/PdfPoint",
+                "slide": "#/components/schemas/PdfPoint",
+                "table": "#/components/schemas/PdfPoint",
+                "work": "#/components/schemas/Work"
+              }
+            }
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "link_id",
+          "submission_id",
+          "text",
+          "target"
+        ],
+        "title": "CreateComment"
       },
       "DefenseInit": {
         "properties": {
@@ -9393,6 +10303,61 @@
         ],
         "title": "OutlineSection"
       },
+      "PdfPoint": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "pdf",
+              "figure",
+              "table",
+              "slide"
+            ],
+            "title": "Kind"
+          },
+          "page": {
+            "type": "integer",
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Page"
+          },
+          "x": {
+            "type": "number",
+            "maximum": 14400.0,
+            "minimum": 0.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "maximum": 14400.0,
+            "minimum": 0.0,
+            "title": "Y"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000,
+                "minLength": 1,
+                "pattern": "^[^\\r\\n]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "page",
+          "x",
+          "y"
+        ],
+        "title": "PdfPoint"
+      },
       "PlanOut": {
         "properties": {
           "plan": {
@@ -9564,6 +10529,60 @@
           "data"
         ],
         "title": "PlanUpdatedEvent"
+      },
+      "Position": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "unmapped",
+              "unchanged",
+              "moved",
+              "changed",
+              "ambiguous",
+              "missing"
+            ],
+            "title": "State"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "Position"
       },
       "ProfileOut": {
         "properties": {
@@ -10073,6 +11092,41 @@
         ],
         "title": "RegisterRequest"
       },
+      "ReplyOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "by_supervisor": {
+            "type": "boolean",
+            "title": "By Supervisor"
+          },
+          "author_deleted": {
+            "type": "boolean",
+            "title": "Author Deleted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "text",
+          "by_supervisor",
+          "author_deleted"
+        ],
+        "title": "ReplyOut"
+      },
       "ReportPlan": {
         "properties": {
           "sections": {
@@ -10570,6 +11624,37 @@
           "source"
         ],
         "title": "SearchLocation"
+      },
+      "SetStatus": {
+        "properties": {
+          "link_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "fixed",
+              "closed"
+            ],
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "SetStatus"
       },
       "SourceRange": {
         "properties": {
@@ -14352,6 +15437,21 @@
           "url"
         ],
         "title": "VkrWebsiteSource"
+      },
+      "Work": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "work",
+            "title": "Kind"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "Work"
       }
     },
     "securitySchemes": {
