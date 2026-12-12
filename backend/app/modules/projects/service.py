@@ -791,6 +791,19 @@ async def read_file(session: AsyncSession, project_id: uuid.UUID, path: str) -> 
     return file
 
 
+async def source_files_by_id(
+    session: AsyncSession, project_id: uuid.UUID, ids: Collection[uuid.UUID]
+) -> Sequence[File]:
+    """Текущие исходники по устойчивым идентификаторам, включая перенесённые."""
+    return (
+        await session.scalars(
+            select(File)
+            .where(File.project_id == project_id, File.id.in_(ids), File.role == "source")
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+
+
 async def get_file(session: AsyncSession, file_id: uuid.UUID) -> File | None:
     """Файл по id вместе с содержимым, как read_file, или None. Для задач воркера, которые
     знают только id файла (извлечение текста материалов)."""

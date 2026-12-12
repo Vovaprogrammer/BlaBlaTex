@@ -23,12 +23,19 @@ async def submitted_files(
     paths: Collection[str] | None = None,
     *,
     thesis_only: bool = False,
+    file_ids: Collection[UUID] | None = None,
 ) -> dict[str, SnapshotFile]:
     if paths is not None and not paths:
         return {}
     statement = select(SubmissionFile.path, SubmissionFile.data).where(
         SubmissionFile.submission_id == submission_id,
     )
+    if file_ids is not None:
+        if not file_ids:
+            return {}
+        statement = statement.where(
+            SubmissionFile.data["file_id"].astext.in_([str(key) for key in file_ids])
+        )
     if thesis_only:
         statement = statement.where(SubmissionFile.path.not_in(DEFENSE_PATHS))
     if paths is not None:

@@ -1,5 +1,6 @@
 """Место замечания в отправке и его положение в другой редакции."""
 
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -49,6 +50,7 @@ class CreateComment(BaseModel):
     submission_id: UUID
     text: Message
     target: Target
+    suggestion: Message | None = None
 
 
 class Fragment(BaseModel):
@@ -71,3 +73,62 @@ class Position(BaseModel):
     path: str | None = None
     line: int | None = None
     version: int | None = None
+
+
+CommentStatus = Literal["open", "fixed", "closed"]
+
+
+class CommentAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    link_id: UUID | None = None
+
+
+class AddReply(CommentAction):
+    text: Message
+
+
+class SetStatus(CommentAction):
+    status: CommentStatus
+
+
+class ApplySuggestion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(ge=1)
+    confirm: Literal[True]
+
+
+class Applied(BaseModel):
+    changeset_id: UUID
+
+
+class ReplyOut(BaseModel):
+    id: UUID
+    created_at: datetime
+    text: str
+    by_supervisor: bool
+    author_deleted: bool
+
+
+class CommentOut(BaseModel):
+    id: UUID
+    created_at: datetime
+    submission_id: UUID
+    author_deleted: bool
+    text: str
+    suggestion: str | None
+    status: CommentStatus
+    target: Target
+    section_id: str | None
+    latest_submission_id: UUID
+    submitted: Position
+    draft: Position | None
+    can_apply: bool
+
+
+class CommentDetail(CommentOut):
+    replies: list[ReplyOut]
+
+
+class CommentPage(BaseModel):
+    items: list[CommentOut]
+    has_more: bool
