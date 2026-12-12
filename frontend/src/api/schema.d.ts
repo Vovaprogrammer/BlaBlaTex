@@ -1483,6 +1483,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{pid}/vkr/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Activity
+         * @description Прочитать счётчики и курсор событий проверки работы.
+         */
+        get: operations["get_vkr_activity_api_v1_projects__pid__vkr_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/activity/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Read Vkr Activity
+         * @description Отметить события проверки до курсора включительно.
+         */
+        put: operations["read_vkr_activity_api_v1_projects__pid__vkr_activity_read_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vkr/activity/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vkr Activity Events
+         * @description Личный поток сигналов для обновления счётчиков проверки.
+         */
+        get: operations["vkr_activity_events_api_v1_vkr_activity_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{pid}/vkr/submissions": {
         parameters: {
             query?: never;
@@ -3523,6 +3583,7 @@ export interface components {
             student_full_name: string;
             /** Student Group */
             student_group: string;
+            activity: components["schemas"]["VkrActivity"];
         };
         /** SupervisedProjects */
         SupervisedProjects: {
@@ -3889,6 +3950,50 @@ export interface components {
         ValidationErrorResponse: {
             error: components["schemas"]["ValidationErrorBody"];
         };
+        /** VkrActivity */
+        VkrActivity: {
+            /**
+             * Submissions
+             * @default 0
+             */
+            submissions: number;
+            /**
+             * Comments
+             * @default 0
+             */
+            comments: number;
+            /**
+             * Statuses
+             * @default 0
+             */
+            statuses: number;
+            /** Cursor */
+            cursor?: string | null;
+        };
+        /** VkrActivityEvent */
+        VkrActivityEvent: {
+            /** Id */
+            id: string;
+            /**
+             * Event
+             * @constant
+             */
+            event: "vkr.activity.updated";
+            data: components["schemas"]["VkrActivityUpdatedData"];
+        };
+        /** VkrActivityRead */
+        VkrActivityRead: {
+            /**
+             * Through
+             * Format: uuid
+             */
+            through: string;
+        };
+        /**
+         * VkrActivityUpdatedData
+         * @description Сигнал личного потока для обновления счётчиков.
+         */
+        VkrActivityUpdatedData: Record<string, never>;
         /** VkrAssignment */
         VkrAssignment: {
             /** Approved On */
@@ -8636,6 +8741,128 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Applied"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_activity_api_v1_projects__pid__vkr_activity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrActivity"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    read_vkr_activity_api_v1_projects__pid__vkr_activity_read_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrActivityRead"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    vkr_activity_events_api_v1_vkr_activity_events_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "last-event-id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Сигнал об обновлении счётчиков проверки текущего пользователя */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
                 };
             };
             /** @description Неверные данные запроса */
