@@ -67,6 +67,7 @@ async def test_frozen_anchor(live_app: FastAPI, scenario: Scenario, mapped: bool
             data,
             live_app.state.storage,
             fake.client(),
+            live_app.state.activity_events,
         )
         anchor = Anchor.model_validate(row.anchor)
         assert fake.synctex_requests[0].synctex == SYNCTEX
@@ -93,7 +94,13 @@ async def test_suggestion_and_review(live_app: FastAPI, scenario: Scenario) -> N
             target=PdfPoint(kind="pdf", page=1, x=54, y=120, quote="Original"),
         )
         row = await service.create(
-            session, pid, teacher, data, live_app.state.storage, fake.client()
+            session,
+            pid,
+            teacher,
+            data,
+            live_app.state.storage,
+            fake.client(),
+            live_app.state.activity_events,
         )
         cid = row.id
         events = FakeEvents()
@@ -123,7 +130,9 @@ async def test_suggestion_and_review(live_app: FastAPI, scenario: Scenario) -> N
             await scenario.owner.get(f"{scenario.project}/files/chapters/intro.tex")
         ).text == "Вставка\nUpdated paragraph."
         assert not (await views.detail(session, pid, cid, owner)).can_apply
-        await service.update(session, pid, cid, owner, SetStatus(status="fixed"))
+        await service.update(
+            session, pid, cid, owner, SetStatus(status="fixed"), live_app.state.activity_events
+        )
         check = await views.detail(session, pid, cid, teacher)
         assert check.draft is None and check.submitted.state == "unchanged"
         after = await submit(live_app, scenario, fake.client())
@@ -131,7 +140,14 @@ async def test_suggestion_and_review(live_app: FastAPI, scenario: Scenario) -> N
         assert reviewed.submitted.state == "changed" and str(reviewed.latest_submission_id) == after
         assert reviewed.section_id == initial.section_id
         for status in ("closed", "open"):
-            await service.update(session, pid, cid, teacher, SetStatus(link_id=link, status=status))
+            await service.update(
+                session,
+                pid,
+                cid,
+                teacher,
+                SetStatus(link_id=link, status=status),
+                live_app.state.activity_events,
+            )
             assert (await views.detail(session, pid, cid, owner)).status == status
 
 
@@ -145,10 +161,27 @@ async def test_review_account_lifecycle(live_app: FastAPI, scenario: Scenario) -
         data = CreateComment.model_validate(
             {"link_id": link, "submission_id": sid, "text": "Проверьте", "target": {"kind": "work"}}
         )
-        row = await service.create(session, pid, teacher, data, live_app.state.storage, None)
+        row = await service.create(
+            session,
+            pid,
+            teacher,
+            data,
+            live_app.state.storage,
+            None,
+            live_app.state.activity_events,
+        )
         cid = row.id
-        await service.update(session, pid, cid, owner, AddReply(text="Уточните"))
-        await service.update(session, pid, cid, teacher, AddReply(link_id=link, text="Заголовок"))
+        await service.update(
+            session, pid, cid, owner, AddReply(text="Уточните"), live_app.state.activity_events
+        )
+        await service.update(
+            session,
+            pid,
+            cid,
+            teacher,
+            AddReply(link_id=link, text="Заголовок"),
+            live_app.state.activity_events,
+        )
     deleted = await scenario.teacher.request(
         "DELETE", "/api/v1/account", json={"password": PASSWORD}
     )

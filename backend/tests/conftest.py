@@ -100,6 +100,7 @@ def app(
     Задания на извлечение текста не уходят в Redis, а складываются в extractions."""
     app = create_app(settings)
     app.state.events = events
+    app.state.activity_events = FakeEvents()
     app.state.rate_limiter = rate_limits
 
     async def extract(file_ids: Sequence[uuid.UUID]) -> None:

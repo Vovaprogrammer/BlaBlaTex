@@ -12,6 +12,7 @@ from app.modules.auth.models import User
 from app.modules.builds.compiler import CompilerClient
 from app.modules.projects import service as projects
 from app.modules.projects.history import Writer
+from app.modules.vkr_activity import service as activity
 from app.modules.vkr_comments import anchors
 from app.modules.vkr_comments.models import Comment, Reply
 from app.modules.vkr_comments.schemas import (
@@ -46,6 +47,7 @@ async def create(
     data: CreateComment,
     storage: Storage,
     compiler: CompilerClient | None,
+    events: EventPublisher,
 ) -> Comment:
     await require_supervisor(session, pid, user, data.link_id)
     anchor = await anchors.bind(
@@ -67,7 +69,7 @@ async def create(
         anchor=anchor.model_dump(mode="json"),
     )
     session.add(row)
-    await session.commit()
+    await activity.commit_event(session, events, pid, "comments", user.id)
     return row
 
 
@@ -88,12 +90,20 @@ async def find(session: AsyncSession, pid: UUID, cid: UUID, *, lock: bool = Fals
 
 
 async def update(
-    session: AsyncSession, pid: UUID, cid: UUID, user: User, data: AddReply | SetStatus
+    session: AsyncSession,
+    pid: UUID,
+    cid: UUID,
+    user: User,
+    data: AddReply | SetStatus,
+    events: EventPublisher,
 ) -> None:
     owner = await projects.get_owned_project(session, pid, user.id)
     if owner is None:
         if data.link_id is None:
             raise submissions.not_found()
+        await require_supervisor(session, pid, user, data.link_id)
+    await projects.lock_snapshot_revision(session, pid)
+    if owner is None and data.link_id is not None:
         await require_supervisor(session, pid, user, data.link_id, lock=True)
     row = await find(session, pid, cid, lock=True)
     if isinstance(data, AddReply):
@@ -105,8 +115,19 @@ async def update(
             raise AppError(ErrorCode.FORBIDDEN, "Эту отметку ставит другой участник", 403)
         if data.status == "fixed" and row.status == "closed":
             raise conflict()
+        if row.status == data.status:
+            return
         row.status = data.status
-    await session.commit()
+
+    kind = "comments" if isinstance(data, AddReply) else "statuses"
+    if owner is None:
+        await activity.commit_event(session, events, pid, kind, user.id)
+    elif (link := await active_link(session, pid, lock=True)) is not None:
+        await activity.commit_event(
+            session, events, pid, kind, user.id, recipient_id=link.supervisor_id, link_id=link.id
+        )
+    else:
+        await session.commit()
 
 
 async def apply(

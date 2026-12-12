@@ -107,6 +107,7 @@ async def test_supervisor_sees_only_card_until_either_side_unlinks(
                 "accepted_submission_id": None,
                 "latest_submitted_at": None,
                 "has_unreviewed_submission": False,
+                "activity": {"submissions": 0, "comments": 0, "statuses": 0, "cursor": None},
             }
         ],
         "has_more": False,

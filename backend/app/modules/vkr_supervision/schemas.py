@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, StringConstraints
 
 from app.core.text import NoNul
+from app.modules.vkr_activity.schemas import VkrActivity
 from app.modules.vkr_submissions.schemas import VkrReviewSummary
 
 PROFILE_TEXT_MAX_LENGTH = 200
@@ -62,6 +63,7 @@ class SupervisedProject(VkrReviewSummary):
     title: str
     student_full_name: str
     student_group: str
+    activity: VkrActivity
 
 
 class SupervisedProjects(BaseModel):

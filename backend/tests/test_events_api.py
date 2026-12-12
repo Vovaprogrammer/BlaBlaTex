@@ -347,9 +347,22 @@ def test_openapi_describes_every_event(app: FastAPI) -> None:
     }
     # Ошибки — обычный JSON по 9.2, а не поток.
     assert set(responses["default"]["content"]) == {"application/json"}
-    assert set(mapping) == {type_.value for type_ in EventType}
+    expected_types = set(EventType) - {EventType.VKR_ACTIVITY_UPDATED}
+    assert set(mapping) == {type_.value for type_ in expected_types}
     for type_, ref in mapping.items():
         message = schemas[ref.rsplit("/", 1)[1]]
         data_model = EVENT_DATA[EventType(type_)].__name__
         assert message["properties"]["data"] == {"$ref": f"#/components/schemas/{data_model}"}
         assert set(message["required"]) == {"id", "event", "data"}
+
+
+def test_openapi_describes_personal_activity_event(app: FastAPI) -> None:
+    spec = app.openapi()
+    responses = spec["paths"]["/api/v1/vkr/activity/events"]["get"]["responses"]
+    assert responses["200"]["content"]["text/event-stream"]["itemSchema"] == {
+        "$ref": "#/components/schemas/VkrActivityEvent"
+    }
+    schemas = spec["components"]["schemas"]
+    message = schemas["VkrActivityEvent"]["properties"]
+    assert message["event"]["const"] == "vkr.activity.updated"
+    assert message["data"] == {"$ref": "#/components/schemas/VkrActivityUpdatedData"}

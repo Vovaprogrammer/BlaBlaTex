@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import blob_locks
 from app.core.errors import AppError, ErrorCode
+from app.core.events import EventPublisher
 from app.core.storage import Storage
 from app.modules.auth.models import User
 from app.modules.builds import service as builds
@@ -19,6 +20,7 @@ from app.modules.projects import service as projects
 from app.modules.projects.models import File, Project
 from app.modules.projects.paths import SLIDES_PATH
 from app.modules.templates.registry import Registry
+from app.modules.vkr_activity import service as activity
 from app.modules.vkr_outline.schemas import VkrOutline
 from app.modules.vkr_submissions import review_state
 from app.modules.vkr_submissions.models import (
@@ -39,6 +41,7 @@ from app.modules.vkr_submissions.schemas import (
     VkrSubmittedPdf,
 )
 from app.modules.vkr_supervision.links import active_link
+from app.modules.vkr_supervision.models import Link
 
 
 def not_found() -> AppError:
@@ -62,10 +65,11 @@ async def check_access(
 
 async def _check_owner_link(
     session: AsyncSession, project_id: UUID, link_id: UUID, *, lock: bool = False
-) -> None:
+) -> Link:
     link = await active_link(session, project_id, lock=lock)
     if link is None or link.id != link_id:
         raise conflict("Подтвердите действующего руководителя", "link_changed")
+    return link
 
 
 def _project_info(project: Project) -> dict[str, str | int]:
@@ -116,6 +120,7 @@ async def create_submission(
     data: VkrSubmissionRequest,
     storage: Storage,
     templates: Registry,
+    events: EventPublisher,
 ) -> tuple[VkrSubmission, bool]:
     """Два коротких захвата проекта отделены чтением лога и разбором замороженных файлов."""
     if project.kind != "vkr":
@@ -142,7 +147,7 @@ async def create_submission(
     existing = await _replay(session, project_id, data)
     if existing is not None:
         return existing, False
-    await _check_owner_link(session, project_id, data.link_id, lock=True)
+    link = await _check_owner_link(session, project_id, data.link_id, lock=True)
     if _project_info(project) != project_info or (
         await projects.snapshot_file_versions(session, project_id) != versions
     ):
@@ -168,7 +173,15 @@ async def create_submission(
     await _save_artifacts(session, storage, submission.id, prepared, pdfs)
     await review_state.note_submission(session, submission)
     result = await _detail(session, submission, pdfs)
-    await session.commit()
+    await activity.commit_event(
+        session,
+        events,
+        project_id,
+        "submissions",
+        project.owner_id,
+        recipient_id=link.supervisor_id,
+        link_id=link.id,
+    )
     return result, True
 
 
