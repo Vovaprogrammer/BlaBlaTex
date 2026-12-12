@@ -1532,9 +1532,49 @@ export interface paths {
         };
         /**
          * Vkr Activity Events
-         * @description Личный поток сигналов для обновления счётчиков проверки.
+         * @description Личный поток сигналов для обновления счётчиков проверки и очереди ИИ.
          */
         get: operations["vkr_activity_events_api_v1_vkr_activity_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/ai/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Vkr Ai Job
+         * @description Запросить действие или получить готовый результат для той же редакции.
+         */
+        post: operations["request_vkr_ai_job_api_v1_projects__pid__vkr_ai_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/ai/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Ai Job
+         * @description Узнать место в очереди и результат своего запроса.
+         */
+        get: operations["get_vkr_ai_job_api_v1_projects__pid__vkr_ai_jobs__job_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2151,6 +2191,19 @@ export interface components {
             text: string;
             source: components["schemas"]["SourceRange"];
         };
+        /** ChangesSummary */
+        ChangesSummary: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "changes_summary";
+            /**
+             * Comparison Id
+             * Format: uuid
+             */
+            comparison_id: string;
+        };
         /** ChangesetDiff */
         ChangesetDiff: {
             changeset: components["schemas"]["ChangesetOut"];
@@ -2243,6 +2296,16 @@ export interface components {
              * @enum {string}
              */
             kind: "chapter";
+            /** Section Id */
+            section_id: string;
+        };
+        /** ChapterSummary */
+        ChapterSummary: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "chapter_summary";
             /** Section Id */
             section_id: string;
         };
@@ -2444,6 +2507,14 @@ export interface components {
             items: components["schemas"]["CommentOut"][];
             /** Has More */
             has_more: boolean;
+        };
+        /** ContentReview */
+        ContentReview: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "content_review";
         };
         /** CreateComment */
         CreateComment: {
@@ -3976,9 +4047,9 @@ export interface components {
             id: string;
             /**
              * Event
-             * @constant
+             * @enum {string}
              */
-            event: "vkr.activity.updated";
+            event: "vkr.activity.updated" | "vkr.ai.updated";
             data: components["schemas"]["VkrActivityUpdatedData"];
         };
         /** VkrActivityRead */
@@ -3991,9 +4062,42 @@ export interface components {
         };
         /**
          * VkrActivityUpdatedData
-         * @description Сигнал личного потока для обновления счётчиков.
+         * @description Сигнал личного потока для обновления счётчиков или очереди ИИ.
          */
         VkrActivityUpdatedData: Record<string, never>;
+        /** VkrAiJob */
+        VkrAiJob: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "changes_summary" | "chapter_summary" | "content_review";
+            /** Revision */
+            revision: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "done" | "failed";
+            /** Queue Position */
+            queue_position?: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Result */
+            result: string | null;
+            /** Error */
+            error: string | null;
+        };
         /** VkrAssignment */
         VkrAssignment: {
             /** Approved On */
@@ -4456,6 +4560,8 @@ export interface components {
              * @enum {string}
              */
             status: "queued" | "running" | "done" | "failed";
+            /** Queue Position */
+            queue_position?: number | null;
             /**
              * Created At
              * Format: date-time
@@ -4539,6 +4645,8 @@ export interface components {
              * @enum {string}
              */
             status: "queued" | "running" | "done" | "failed";
+            /** Queue Position */
+            queue_position?: number | null;
             /**
              * Created At
              * Format: date-time
@@ -8856,13 +8964,107 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Сигнал об обновлении счётчиков проверки текущего пользователя */
+            /** @description Сигнал об обновлении счётчиков проверки или очереди ИИ */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "text/event-stream": string;
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    request_vkr_ai_job_api_v1_projects__pid__vkr_ai_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangesSummary"] | components["schemas"]["ChapterSummary"] | components["schemas"]["ContentReview"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrAiJob"];
+                };
+            };
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrAiJob"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_ai_job_api_v1_projects__pid__vkr_ai_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrAiJob"];
                 };
             };
             /** @description Неверные данные запроса */
