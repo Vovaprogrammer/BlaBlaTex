@@ -10,13 +10,13 @@ from app.modules.agent.contract import RunRequest
 from app.modules.agent.fix_loop import FixLoop, FixLoopStopped
 from app.modules.agent.vision import VisionCosts
 from app.modules.projects.tools import (
+    DEFAULT_MATERIAL_LIMIT,
     DEFAULT_MAX_RESULTS,
     BuildResult,
     ToolError,
 )
 
 FILE_READ_LINES = 160
-MATERIAL_READ_CHARS = 12_000
 
 
 async def _call[T](
@@ -187,12 +187,12 @@ def register_tools(
     @agent.tool
     @_ignore_extra_arguments
     async def read_material(
-        ctx: RunContext[RunRequest], path: str, offset: int = 0, limit: int = MATERIAL_READ_CHARS
+        ctx: RunContext[RunRequest], path: str, offset: int = 0, limit: int = DEFAULT_MATERIAL_LIMIT
     ) -> object:
-        """Прочитать до 12 000 символов. Следующий offset равен offset + длина текста."""
+        """Прочитать до 20 000 символов. Следующий offset равен offset + длина текста."""
         return await _call(
             ctx,
-            lambda: ctx.deps.tools.read_material(path, offset, min(limit, MATERIAL_READ_CHARS)),
+            lambda: ctx.deps.tools.read_material(path, offset, min(limit, DEFAULT_MATERIAL_LIMIT)),
             f"Материал {path}",
         )
 
