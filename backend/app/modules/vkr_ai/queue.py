@@ -1,13 +1,14 @@
 """Одна очередь по времени поступления для всех проектов инициатора."""
 
+from datetime import datetime
 from typing import NamedTuple
 from uuid import UUID
 
-from sqlalchemy import literal, select
+from sqlalchemy import delete, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.auth import service as auth
-from app.modules.vkr_ai.models import Job
+from app.modules.vkr_ai.models import ActiveRun, Job
 from app.modules.vkr_proposals import queue as proposals
 
 
@@ -41,5 +42,21 @@ async def can_start(session: AsyncSession, user_id: UUID, job_id: UUID) -> bool:
     # Блокировку держим до перевода задания в running в той же транзакции.
     if not await auth.lock_user_quota_claim(session, user_id):
         return False
+    if await session.get(ActiveRun, user_id) is not None:
+        return False
     jobs = await pending(session, user_id)
     return bool(jobs) and jobs[0].id == job_id and not any(job.running for job in jobs)
+
+
+def reserve(session: AsyncSession, user_id: UUID, job_id: UUID, expires_at: datetime) -> None:
+    session.add(ActiveRun(user_id=user_id, job_id=job_id, expires_at=expires_at))
+
+
+async def release(session: AsyncSession, user_id: UUID, job_id: UUID) -> None:
+    await session.execute(
+        delete(ActiveRun).where(ActiveRun.user_id == user_id, ActiveRun.job_id == job_id)
+    )
+
+
+async def release_expired(session: AsyncSession) -> None:
+    await session.execute(delete(ActiveRun).where(ActiveRun.expires_at <= func.now()))

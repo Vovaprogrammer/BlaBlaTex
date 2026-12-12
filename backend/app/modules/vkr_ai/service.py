@@ -61,12 +61,15 @@ async def request(
     payload = await inputs.prepare(session, pid, user, data)
     revision = await asyncio.to_thread(inputs.digest, payload)
     # Два одновременных POST видят одну строку даже до отправки задания брокеру.
+    # Удаление аккаунта тоже сначала блокирует его проекты, затем пользователя.
+    await projects.lock_snapshot_revision(session, pid)
     if not await auth.lock_user_quota_claim(session, user.id):
         raise not_found()
-    await projects.lock_snapshot_revision(session, pid)
     link_id = await activity_scope(session, pid, user, lock=True)
     existing = await session.scalar(
-        select(Job).where(
+        select(Job)
+        .with_for_update(read=True)
+        .where(
             Job.project_id == pid,
             Job.user_id == user.id,
             Job.link_id == link_id,

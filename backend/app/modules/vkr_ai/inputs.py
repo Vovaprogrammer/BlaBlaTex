@@ -14,7 +14,7 @@ from app.modules.projects import service as projects
 from app.modules.vkr_ai.schemas import ChangesSummary, ChapterSummary, ContentReview, VkrAiRequest
 from app.modules.vkr_outline import service as outline
 from app.modules.vkr_outline.schemas import OutlineSection
-from app.modules.vkr_outline.search import find_section
+from app.modules.vkr_outline.search import find_section, sections_in_order
 from app.modules.vkr_submissions import comparison
 
 type Payload = dict[str, JsonValue]
@@ -31,11 +31,11 @@ def _draft(
     tree = sources.index()
     lines = {path: file.content.split("\n") for path, file in sources.files.items()}
 
-    def fragments(section: OutlineSection) -> list[JsonValue]:
+    def fragments(section: OutlineSection, *, with_positions: bool) -> list[JsonValue]:
         return [
             {
                 "path": span.path,
-                "start_line": span.start_line,
+                **({"start_line": span.start_line} if with_positions else {}),
                 "text": "\n".join(lines[span.path][span.start_line - 1 : span.end_line]),
             }
             for span in section.ranges
@@ -43,14 +43,14 @@ def _draft(
 
     if isinstance(data, ChapterSummary):
         section = find_section(tree, data.section_id)
-        return {"title": section.title, "fragments": fragments(section)}
+        return {"title": section.title, "fragments": fragments(section, with_positions=False)}
 
     return {
         "assignment": assignment,
         "outline": tree.model_dump(mode="json"),
         "sections": [
-            {"section_id": section.section_id, "fragments": fragments(section)}
-            for section in tree.sections
+            {"section_id": section.section_id, "fragments": fragments(section, with_positions=True)}
+            for section in sections_in_order(tree.sections)
             if section.title.strip().casefold() in {"введение", "заключение"}
         ],
     }
