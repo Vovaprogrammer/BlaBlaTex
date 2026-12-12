@@ -5,7 +5,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import JsonValue
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, func
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -22,6 +22,15 @@ class Job(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         CheckConstraint(f"kind IN ({literal_values(Kind)})", name="kind"),
         Index("ix_vkr_ai_jobs_queue", "user_id", "status", "created_at"),
         Index("ix_vkr_ai_jobs_delivery", "status", "last_enqueued_at"),
+        Index(
+            "uq_vkr_ai_jobs_input",
+            "user_id",
+            "project_id",
+            "kind",
+            "revision",
+            unique=True,
+            postgresql_where=text("status <> 'failed'"),
+        ),
     )
 
     project_id: Mapped[UUID] = mapped_column(
