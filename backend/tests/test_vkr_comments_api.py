@@ -1,5 +1,6 @@
 """HTTP-контракт замечаний, границы доступа и перенос формулировок."""
 
+import asyncio
 from uuid import uuid4
 
 import pytest
@@ -114,9 +115,19 @@ async def test_comment_on_slide(live_app: FastAPI, scenario: Scenario) -> None:
     ambiguous = (await owner.get(item)).json()
     assert ambiguous["draft"]["state"] == "ambiguous" and not ambiguous["can_apply"]
     assert (await owner.post(apply, json=action)).status_code == 409
+    for value in ("TezisLonger", "Другой текст", "Tezis Tezis"):
+        await scenario.write(value, path)
+        current_file = await owner.get(f"{scenario.project}/files/{path}")
+        version = int(current_file.headers["etag"].strip('"'))
+        refused = await owner.post(apply, json={"confirm": True, "version": version})
+        assert refused.status_code == 409, refused.text
+        assert (await owner.get(f"{scenario.project}/files/{path}")).text == value
     await scenario.write("Tezis", path)
     action["version"] = (await owner.get(item)).json()["draft"]["version"]
-    saved = await owner.post(apply, json=action)
+    saved, repeated = await asyncio.gather(
+        owner.post(apply, json=action), owner.post(apply, json=action)
+    )
+    assert repeated.status_code == 200 and saved.json() == repeated.json()
     assert saved.status_code == 200, saved.text
     assert (await owner.post(apply, json=action)).json() == saved.json()
     assert (await owner.get(f"{scenario.project}/files/{path}")).text == "Тезис"

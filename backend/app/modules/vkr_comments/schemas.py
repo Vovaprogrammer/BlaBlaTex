@@ -60,6 +60,8 @@ class Fragment(BaseModel):
     version: int
     phrase: str
     unique: bool
+    inside_left: bool = False
+    inside_right: bool = False
 
 
 class Anchor(BaseModel):
