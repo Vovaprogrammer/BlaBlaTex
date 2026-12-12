@@ -255,3 +255,23 @@ def test_fields_have_exact_destinations(filled: dict[str, str]) -> None:
         ("vkr-dates", "fields", "assignment.rows[1].due_date"),
         ("vkr-consultant", "fields", "title.consultants[0].section"),
     }
+
+
+def test_compact_bibtex_and_comments(filled: dict[str, str]) -> None:
+    filled["references.bib"] = (
+        "% @book{commented, title={По комментарию}}\n"
+        "@comment(Служебное: @book{hidden, title={Не источник}})\n"
+        '@book(a0, title="Запись (в скобках)") '
+        + " ".join(filled["references.bib"].splitlines()[1:])
+    )
+    filled["sections/inner.tex"] += r"\cite{hidden,commented}"
+    result = findings(filled)
+    assert [item.check for item in result] == ["ref-broken", "ref-broken"]
+    assert "hidden" in result[0].message and "commented" in result[1].message
+
+
+def test_unreadable_bibliography_requests_manual_check(filled: dict[str, str]) -> None:
+    filled["references.bib"] = "@book{missing,"
+    result = findings(filled)
+    [finding] = result
+    assert finding.check == "vkr-sources" and "вручную" in finding.message

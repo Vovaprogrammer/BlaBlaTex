@@ -159,12 +159,19 @@ async def test_missing_synctex_is_a_warning(live_app: FastAPI, thesis: Scenario)
 
 
 @pytest.mark.compiler
-async def test_real_pdf_counts_to_last_text_before_a_blank_page(
+@pytest.mark.parametrize("with_figure", [False, True])
+async def test_real_pdf_counts_to_last_content_before_a_blank_page(
     live_app: FastAPI,
     thesis: Scenario,
     compiler: CompilerClient,
+    with_figure: bool,
 ) -> None:
     live_app.dependency_overrides[get_api_compiler] = lambda: compiler
+    figure = ""
+    if with_figure:
+        figure = (
+            "\\begin{figure}[p]\n\\centering\n\\rule{3cm}{3cm}\n\\caption{Схема}\n\\end{figure}\n"
+        )
     for name, heading, body in (
         ("introduction", "\\section*{Введение}", "Цель работы — проверить подсчёт."),
         ("analysis", "\\section{Анализ}", "Анализ подходов."),
@@ -172,7 +179,7 @@ async def test_real_pdf_counts_to_last_text_before_a_blank_page(
         (
             "conclusion",
             "\\section*{Заключение}",
-            "Подведены итоги.\n\n\\clearpage\n\\null\\newpage",
+            "Подведены итоги.\n\n" + figure + "\\clearpage\n\\null\\newpage",
         ),
     ):
         await thesis.write(f"{heading}\n\n{body}\n", f"sections/{name}.tex")
@@ -181,7 +188,7 @@ async def test_real_pdf_counts_to_last_text_before_a_blank_page(
     result = await thesis.owner.post(f"{thesis.project}/checks")
     assert result.status_code == 200, result.text
     [volume] = [item for item in result.json()["findings"] if item["check"] == "vkr-pages"]
-    assert "4 страниц" in volume["message"], result.text
+    assert f"{4 + int(with_figure)} страниц" in volume["message"], result.text
     submitted = await thesis.owner.post(thesis.submissions, json=thesis.payload(str(built.id)))
     assert submitted.status_code == 201, submitted.text
     report_url = f"{thesis.submissions}/{submitted.json()['id']}/report"

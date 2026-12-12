@@ -10,22 +10,48 @@ from app.modules.checks.report import Command, argument_path, group, key_values,
 from app.modules.templates.meta import LIBRARY_BIB_PATH
 from app.modules.templates.registry import META_FILE
 
-_ENTRY = re.compile(r"(?m)^[ \t]*@([a-zA-Z]+)\s*([({])")
-_KEY = re.compile(r"\s*([^,\s{}()\\]+)\s*,")
+_ENTRY = re.compile(r"(?m)^[ \t]*%[^\n]*|@([a-zA-Z]+)\s*([({])")
+_KEY = re.compile(r"\s*([^,\s{}()\\]+)\s*(?=,|[})])")
+_DELIMITER = re.compile(r'\\.|[{}()"]')
 _CITATION = re.compile(r"(?:[a-zA-Z]*cite[a-zA-Z]*|[a-zA-Z]*cites)\Z", re.IGNORECASE)
 _META_LIBRARY = r"\addbibresource{" + LIBRARY_BIB_PATH + "}"
 
 
-def _bib_keys(source: str) -> Iterator[str]:
+def _entry_end(source: str, opening: int, delimiter: str) -> int | None:
+    if delimiter == "{":
+        block = group(source, opening)
+        return block.end + 1 if block is not None else None
+    depth = 0
+    quoted = False
+    for token in _DELIMITER.finditer(source, opening + 1):
+        if token[0] == "{":
+            depth += 1
+        elif token[0] == "}" and depth:
+            depth -= 1
+        elif token[0] == '"' and not depth:
+            quoted = not quoted
+        elif token[0] == ")" and not depth and not quoted:
+            return token.end()
+    return None
+
+
+def _bib_keys(source: str) -> list[str] | None:
+    keys: list[str] = []
     cursor = 0
-    for entry in _ENTRY.finditer(source):
-        if entry.start() < cursor:
+    while entry := _ENTRY.search(source, cursor):
+        cursor = entry.end()
+        if entry[1] is None:
             continue
-        if entry[2] == "{" and (block := group(source, entry.end() - 1)) is not None:
-            cursor = block.end + 1
+        end = _entry_end(source, entry.end() - 1, entry[2])
+        if end is None:
+            return None
+        cursor = end
         if entry[1].casefold() not in ("comment", "string", "preamble"):
-            if key := _KEY.match(source, entry.end()):
-                yield key[1]
+            key = _KEY.match(source, entry.end(), end)
+            if key is None:
+                return None
+            keys.append(key[1])
+    return keys
 
 
 def _options(source: str, cmd: Command) -> dict[str, str]:
@@ -71,14 +97,16 @@ def inspect(context: Context, bibliography_position: int | None) -> list[Found]:
         resources.add(LIBRARY_BIB_PATH)
 
     texts = context.snapshot.texts
-    keys = Counter(key for path in sorted(resources) for key in _bib_keys(texts.get(path, "")))
+    key_lists = [_bib_keys(texts[path]) for path in sorted(resources & texts.keys())]
+    resources_read = resources <= texts.keys() and all(keys is not None for keys in key_lists)
+    keys = Counter(key for parsed in key_lists if parsed is not None for key in parsed)
     citations = [
         ref
         for ref in report.refs
         if ref.kind == "cite" and report.body.start <= ref.start < report.body.end
     ]
     cited = {ref.key for ref in citations}
-    missing = tuple(ref for ref in citations if ref.key not in keys)
+    missing = [ref for ref in citations if ref.key not in keys] if resources_read else []
     findings = [
         context.at(
             "ref-broken", ref.start, f"Ключ «{ref.key}» отсутствует в подключённых источниках."
@@ -113,7 +141,7 @@ def inspect(context: Context, bibliography_position: int | None) -> list[Found]:
     unsupported = (
         len(packages) != 1
         or not resources
-        or bool(resources - texts.keys())
+        or not resources_read
         or bool(report.bibitems)
         or any(keys[key] > 1 for key in cited)
         or len(prints) > 1
