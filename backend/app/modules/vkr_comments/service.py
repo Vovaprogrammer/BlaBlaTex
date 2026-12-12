@@ -132,12 +132,17 @@ async def apply(
         file is None
         or file.project_id != pid
         or file.version != data.version
+        or file.content is None
         or file.role != "source"
     ):
         raise conflict()
 
     def replace(current: str | None) -> str:
-        if current is None or anchors.unique_offset(current, fragment.phrase) is None:
+        if (
+            current is None
+            or (start := anchors.unique_offset(current, fragment.phrase)) is None
+            or not anchors.matches_edges(current, start, fragment)
+        ):
             raise conflict()
         return current.replace(fragment.phrase, suggestion, 1)
 

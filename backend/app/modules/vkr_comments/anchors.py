@@ -21,6 +21,18 @@ def unique_offset(content: str, phrase: str) -> int | None:
     return start
 
 
+def inside_word(content: str, offset: int) -> bool:
+    return 0 < offset < len(content) and content[offset - 1].isalnum() and content[offset].isalnum()
+
+
+def matches_edges(content: str, start: int, fragment: Fragment) -> bool:
+    # Например, «метод» после замены на «методика» всё ещё встречается ровно один раз.
+    return (
+        inside_word(content, start) == fragment.inside_left
+        and inside_word(content, start + len(fragment.phrase)) == fragment.inside_right
+    )
+
+
 def locate(fragment: Fragment, path: str, version: int, content: str) -> Position:
     """Вызывается только для того же UUID файла. Путь может измениться."""
     if version == fragment.version:
@@ -29,6 +41,8 @@ def locate(fragment: Fragment, path: str, version: int, content: str) -> Positio
         return Position(state="changed")
     elif not fragment.unique or (start := unique_offset(content, fragment.phrase)) is None:
         return Position(state="ambiguous")
+    elif not matches_edges(content, start, fragment):
+        return Position(state="changed")
     else:
         line = content.count("\n", 0, start) + 1
     moved = (path, line) != (fragment.path, fragment.line)
@@ -89,7 +103,10 @@ async def bind(
     phrase = target.quote or line.strip()
     if not phrase.strip() or len(phrase) > 2000 or phrase not in line:
         return anchor
+    start = line.index(phrase)
     anchor.fragment = Fragment(
+        inside_left=inside_word(line, start),
+        inside_right=inside_word(line, start + len(phrase)),
         path=source.path,
         file_id=file.file_id,
         version=file.info.version,
