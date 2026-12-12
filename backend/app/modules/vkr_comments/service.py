@@ -2,14 +2,26 @@
 
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import AppError, ErrorCode, request_error
+from app.core.events import EventPublisher
 from app.core.storage import Storage
 from app.modules.auth.models import User
 from app.modules.builds.compiler import CompilerClient
+from app.modules.projects import service as projects
+from app.modules.projects.history import Writer
 from app.modules.vkr_comments import anchors
-from app.modules.vkr_comments.models import Comment
-from app.modules.vkr_comments.schemas import CreateComment
+from app.modules.vkr_comments.models import Comment, Reply
+from app.modules.vkr_comments.schemas import (
+    AddReply,
+    Anchor,
+    ApplySuggestion,
+    CreateComment,
+    PdfPoint,
+    SetStatus,
+)
 from app.modules.vkr_submissions import service as submissions
 from app.modules.vkr_supervision.links import active_link
 
@@ -40,14 +52,98 @@ async def create(
         session, pid, data.submission_id, user, data.target, storage, compiler
     )
     # За время ожидания компилятора связь могла измениться.
+    await projects.lock_snapshot_revision(session, pid)
     await require_supervisor(session, pid, user, data.link_id, lock=True)
+    if data.suggestion is not None and not (
+        isinstance(data.target, PdfPoint) and data.target.quote and data.target.quote.strip()
+    ):
+        raise request_error(["body", "target", "quote"], "Укажите заменяемую фразу в PDF")
     row = Comment(
         project_id=pid,
         submission_id=data.submission_id,
         author_id=user.id,
         text=data.text,
+        suggestion=data.suggestion,
         anchor=anchor.model_dump(mode="json"),
     )
     session.add(row)
     await session.commit()
     return row
+
+
+def conflict() -> AppError:
+    return AppError(
+        ErrorCode.REVIEW_CONFLICT, "Замечание или текст изменились. Обновите страницу", 409
+    )
+
+
+async def find(session: AsyncSession, pid: UUID, cid: UUID, *, lock: bool = False) -> Comment:
+    query = select(Comment).where(Comment.project_id == pid, Comment.id == cid)
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    row = await session.scalar(query)
+    if row is None:
+        raise AppError(ErrorCode.NOT_FOUND, "Замечание не найдено", 404)
+    return row
+
+
+async def update(
+    session: AsyncSession, pid: UUID, cid: UUID, user: User, data: AddReply | SetStatus
+) -> None:
+    owner = await projects.get_owned_project(session, pid, user.id)
+    if owner is None:
+        if data.link_id is None:
+            raise submissions.not_found()
+        await require_supervisor(session, pid, user, data.link_id, lock=True)
+    row = await find(session, pid, cid, lock=True)
+    if isinstance(data, AddReply):
+        session.add(
+            Reply(comment_id=cid, author_id=user.id, text=data.text, by_supervisor=owner is None)
+        )
+    else:
+        if (owner is not None) != (data.status == "fixed"):
+            raise AppError(ErrorCode.FORBIDDEN, "Эту отметку ставит другой участник", 403)
+        if data.status == "fixed" and row.status == "closed":
+            raise conflict()
+        row.status = data.status
+    await session.commit()
+
+
+async def apply(
+    session: AsyncSession,
+    pid: UUID,
+    cid: UUID,
+    user: User,
+    data: ApplySuggestion,
+    events: EventPublisher,
+) -> UUID:
+    if await projects.get_owned_project(session, pid, user.id) is None:
+        raise submissions.not_found()
+    await projects.lock_snapshot_revision(session, pid)
+    row = await find(session, pid, cid, lock=True)
+    if row.changeset_id is not None:
+        return row.changeset_id
+    fragment = Anchor.model_validate(row.anchor).fragment
+    suggestion = row.suggestion
+    if row.status == "closed" or not fragment or not fragment.unique or suggestion is None:
+        raise conflict()
+    file = await projects.get_file(session, fragment.file_id)
+    if (
+        file is None
+        or file.project_id != pid
+        or file.version != data.version
+        or file.role != "source"
+    ):
+        raise conflict()
+
+    def replace(current: str | None) -> str:
+        if current is None or anchors.unique_offset(current, fragment.phrase) is None:
+            raise conflict()
+        return current.replace(fragment.phrase, suggestion, 1)
+
+    row.changeset_id, change = await projects.apply_proposal_text(
+        session, Writer(events, "user", user.id), pid, file.path, file.id, replace
+    )
+    await session.commit()
+    await change.publish()
+    return row.changeset_id
