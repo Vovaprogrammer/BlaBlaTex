@@ -16,7 +16,7 @@ from app.modules.projects.tools import (
     ToolError,
 )
 
-FILE_READ_LINES = 160
+FILE_READ_LINES = 512
 
 
 async def _call[T](
@@ -94,7 +94,7 @@ def register_tools(
         start_line: int | None = None,
         end_line: int | None = None,
     ) -> object:
-        """Прочитать до 160 строк. Если нужны следующие строки, начни с end_line + 1."""
+        """Прочитать до 512 строк. Если нужны следующие строки, начни с end_line + 1."""
         last_line = (start_line if start_line is not None else 1) + FILE_READ_LINES - 1
         if end_line is not None:
             last_line = min(end_line, last_line)
