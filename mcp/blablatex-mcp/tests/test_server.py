@@ -25,6 +25,7 @@ async def test_stdio_server_starts_and_lists_tools() -> None:
             "upload_materials",
             "list_files",
             "read_file",
+            "read_result",
             "write_file",
             "edit_file",
             "compile",

@@ -22,11 +22,13 @@ from blablatex_mcp.local_files import (
     save_pdf,
     validate_project_path,
 )
+from blablatex_mcp.responses import ResultPages
 
 # SDK на INFO пишет аргументы и сообщения API; они могут содержать данные пользователя.
 logging.getLogger("mcp.server.mcpserver.server").setLevel(logging.WARNING)
 instructions = files("blablatex_mcp").joinpath("lab-report.md").read_text(encoding="utf-8")
 server = MCPServer("BlaBlaTex", version="0.1.0", instructions=instructions)
+result_pages = ResultPages()
 
 
 def safe_tool[**P, T](func: Callable[P, Awaitable[T]]) -> Callable[P, Awaitable[T]]:
@@ -53,11 +55,15 @@ def safe_tool[**P, T](func: Callable[P, Awaitable[T]]) -> Callable[P, Awaitable[
 
 
 def compact(value: object) -> str:
-    """Ограничить размер выдачи, явно обозначая усечение."""
-    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-    if len(text) > 5000:
-        return text[:4960] + "… [ответ сокращён]"
-    return text
+    """Вернуть полный ответ или первую страницу снимка результата."""
+    return result_pages.encode(value)
+
+
+@server.tool()
+@safe_tool
+async def read_result(result_id: str, offset: int) -> str:
+    """Дочитать длинный JSON-ответ: передать result_id и next_offset предыдущей страницы."""
+    return result_pages.page(result_id, offset)
 
 
 def project_url(project_id: str) -> str:
