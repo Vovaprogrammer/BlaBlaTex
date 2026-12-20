@@ -14,11 +14,25 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import ModelRequestContext
 
 from app.modules.agent.contract import RunRequest
-from app.modules.projects.tools import FileText, MaterialText
+from app.modules.projects.tools import FileText, MaterialText, TemplateGuide
 
 RECENT_TOOL_ROUNDS = 2
-EXCERPT_CHARS = 320
+COMPACT_THRESHOLD = 320
 SAVED_PAYLOAD = "[Правка уже сохранена. Актуальный текст можно прочитать через read_file.]"
+
+
+def _covered(previous: FileText | MaterialText, latest: FileText | MaterialText | None) -> bool:
+    """Сравниваем только диапазоны одного пути с одинаковым началом."""
+    if isinstance(previous, MaterialText) and isinstance(latest, MaterialText):
+        return previous.total == latest.total and latest.text.startswith(previous.text)
+    if isinstance(previous, FileText) and isinstance(latest, FileText):
+        return (
+            previous.version == latest.version
+            and previous.total_lines == latest.total_lines
+            and previous.end_line <= latest.end_line
+            and latest.text.startswith(previous.text)
+        )
+    return False
 
 
 def compact_file_history(messages: list[ModelMessage]) -> list[ModelMessage]:
@@ -38,6 +52,7 @@ def compact_file_history(messages: list[ModelMessage]) -> list[ModelMessage]:
         if isinstance(part, ToolCallPart) and part.tool_name in {"read_file", "read_material"}
     }
     reads: dict[tuple[str, str, int], FileText | MaterialText] = {}
+    latest_guide: TemplateGuide | None = None
     saved: set[str] = set()
     compacted = messages.copy()
     for index in reversed(rounds):
@@ -54,19 +69,26 @@ def compact_file_history(messages: list[ModelMessage]) -> list[ModelMessage]:
                 if index < cutoff:
                     saved.add(part.tool_call_id)
             content = part.content
+            if isinstance(content, TemplateGuide):
+                if content == latest_guide:
+                    parts[part_index] = replace(
+                        part,
+                        content="Полное руководство есть в следующем ответе get_template_guide.",
+                    )
+                latest_guide = content
+                continue
             call = calls.get(part.tool_call_id)
             if call is None or not isinstance(content, (FileText, MaterialText)):
                 continue
             path = call.args_as_dict().get("path")
-            if not isinstance(path, str) or len(content.text) <= EXCERPT_CHARS:
+            if not isinstance(path, str) or len(content.text) <= COMPACT_THRESHOLD:
                 continue
             start = content.start_line if isinstance(content, FileText) else content.offset
             key = (part.tool_name, path, start)
-            duplicate = reads.get(key) == content
+            duplicate = _covered(content, reads.get(key))
             if duplicate:
                 metadata = content.model_dump(exclude={"text"})
-                metadata["excerpt"] = content.text[:EXCERPT_CHARS]
-                metadata["note"] = "Полный ответ уже есть в более свежем результате чтения."
+                metadata["note"] = "См. следующее чтение этого диапазона."
                 parts[part_index] = replace(part, content=metadata)
             else:
                 reads[key] = content
@@ -85,7 +107,7 @@ def compact_file_history(messages: list[ModelMessage]) -> list[ModelMessage]:
                 name: SAVED_PAYLOAD
                 if name in {"content", "old", "new"}
                 and isinstance(value, str)
-                and len(value) > EXCERPT_CHARS
+                and len(value) > COMPACT_THRESHOLD
                 else value
                 for name, value in args.items()
             }

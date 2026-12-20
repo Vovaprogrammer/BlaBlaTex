@@ -118,6 +118,7 @@ async def _run_single(request: RunRequest, state: RunState) -> RunResult:
     )
     costs = register_tools(
         agent,
+        guide=guide,
         fix_loop=state.fix_loop,
         on_compile=state.record_compile,
         on_mutation=state.record_mutation,

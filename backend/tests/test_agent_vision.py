@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from pydantic import SecretStr
-from pydantic_ai import Agent, BinaryContent
+from pydantic_ai import Agent, BinaryContent, RunContext
 from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
 from pydantic_ai.messages import (
     ModelMessage,
@@ -24,6 +24,7 @@ from app.modules.agent import planner, vision
 from app.modules.agent.contract import RunRequest
 from app.modules.agent.tools import register_tools
 from app.modules.materials import tasks
+from app.modules.projects.tools import ImageData
 from tests.fake_make_plan import plan_request
 from tests.fake_project_tools import FakeMaterial, FakeProjectTools
 from tests.fake_run_events import FakeRunEvents
@@ -214,3 +215,30 @@ async def test_image_tool_shares_budget_and_returns_only_text(
     output_tokens = result.usage.tokens_out if route == "plan" else usage.output_tokens
     assert output_tokens == [4, 54, 58][expected_calls - 1]
     assert cost == (Decimal("0.0004") if limit >= 2 else Decimal(0))
+
+
+async def test_image_description_reused_only_for_same_data_in_one_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data = b"first"
+
+    class Images(FakeProjectTools):
+        async def get_image(self, path: str) -> ImageData:
+            return ImageData(data=data, mime="image/png")
+
+    calls = 0
+
+    def image(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        nonlocal calls
+        calls += 1
+        return ModelResponse(parts=[TextPart(str(calls))])
+
+    model = FunctionModel(image)
+    monkeypatch.setattr(vision, "get_model", lambda role, key: model)
+    ctx = RunContext(deps=await plan_request(Images()), model=model, usage=RunUsage())
+    costs = vision.VisionCosts()
+    assert await costs.read(ctx, "a.png") == "1"
+    assert await costs.read(ctx, "a.png") == "1"
+    data = b"changed"
+    assert await costs.read(ctx, "a.png") == "2"
+    assert await vision.VisionCosts().read(ctx, "a.png") == "3"

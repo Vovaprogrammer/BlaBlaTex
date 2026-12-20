@@ -20,7 +20,7 @@ from app.modules.agent import runner
 from app.modules.agent.contract import HistoryMessage, RunRequest
 from app.modules.agent.request_history import compact_file_history
 from app.modules.projects.tools import FileText, MaterialText, ToolContext
-from tests.fake_project_tools import FakeMaterial, FakeProjectTools, build_ok
+from tests.fake_project_tools import DEFAULT_GUIDE, FakeMaterial, FakeProjectTools, build_ok
 from tests.fake_run_events import FakeRunEvents
 
 
@@ -397,7 +397,7 @@ async def test_guide_tool_keeps_full_response_when_requested(
     )
     result = await runner.run_agent(request)
     assert result.status == "done"
-    assert tools.calls.count("get_template_guide") == 2
+    assert tools.calls.count("get_template_guide") == 1
 
 
 async def test_old_file_payloads_are_compacted_only_in_provider_requests(
@@ -564,6 +564,63 @@ def test_distinct_material_pages_remain_after_a_section_is_written() -> None:
         for part in message.parts
         if isinstance(part, ToolReturnPart)
     }
-    assert content["page-0"]["excerpt"] == pages[0].text[:320]
+    assert set(content["page-0"]) == {"offset", "total", "note"}
     assert [content[f"page-{i}"] for i in (3, 1, 2)] == pages
     assert messages[1].parts[0].content == pages[0]
+
+
+def test_larger_read_covers_only_unchanged_prefix() -> None:
+    first = MaterialText(text="а" * 1200, offset=0, total=3000)
+    larger = MaterialText(text=first.text + "б" * 1000, offset=0, total=3000)
+    changed = larger.model_copy(update={"text": "в" * 2200})
+    messages: list[ModelMessage] = []
+    for index, value in enumerate([first, larger, changed]):
+        call_id = str(index)
+        messages.extend(
+            [
+                ModelResponse(
+                    parts=[ToolCallPart("read_material", {"path": "materials/a.txt"}, call_id)]
+                ),
+                ModelRequest(parts=[ToolReturnPart("read_material", value, call_id)]),
+            ]
+        )
+    compact = compact_file_history(messages)
+    assert set(compact[1].parts[0].content) == {"offset", "total", "note"}
+    assert compact[3].parts[0].content == larger
+    assert compact[5].parts[0].content == changed
+    assert messages[1].parts[0].content == first
+
+
+def test_only_identical_guides_and_same_file_versions_are_compacted() -> None:
+    file = FileText(
+        path="main.tex", version=1, text="1\t" + "a" * 1000, start_line=1, end_line=1, total_lines=1
+    )
+    messages: list[ModelMessage] = [
+        ModelRequest(
+            parts=[
+                ToolReturnPart("get_template_guide", DEFAULT_GUIDE, "g1"),
+                ToolReturnPart("get_template_guide", DEFAULT_GUIDE, "g2"),
+            ]
+        )
+    ]
+    for i, version in enumerate((1, 2, 2)):
+        call_id = str(i)
+        messages.extend(
+            [
+                ModelResponse(parts=[ToolCallPart("read_file", {"path": file.path}, call_id)]),
+                ModelRequest(
+                    parts=[
+                        ToolReturnPart(
+                            "read_file", file.model_copy(update={"version": version}), call_id
+                        )
+                    ]
+                ),
+            ]
+        )
+    compact = compact_file_history(messages)
+    assert isinstance(compact[0].parts[0].content, str)
+    assert compact[0].parts[1].content == DEFAULT_GUIDE
+    assert compact[2].parts[0].content == file
+    assert "text" not in compact[4].parts[0].content
+    assert compact[4].parts[0].content["version"] == 2
+    assert compact[6].parts[0].content.text == file.text

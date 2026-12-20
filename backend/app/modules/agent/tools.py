@@ -13,6 +13,7 @@ from app.modules.projects.tools import (
     DEFAULT_MATERIAL_LIMIT,
     DEFAULT_MAX_RESULTS,
     BuildResult,
+    TemplateGuide,
     ToolError,
 )
 
@@ -71,17 +72,25 @@ def _ignore_extra_arguments(
 def register_tools(
     agent: Agent[RunRequest, str],
     *,
+    guide: TemplateGuide | None = None,
     fix_loop: FixLoop | None = None,
     on_compile: Callable[[BuildResult], None] | None = None,
     on_mutation: Callable[[str], None] | None = None,
 ) -> VisionCosts:
     costs = VisionCosts()
+    built: tuple[int, BuildResult] | None = None
     fix_loop = fix_loop if fix_loop is not None else FixLoop()
+
+    def mutated(path: str) -> None:
+        nonlocal built
+        built = None
+        if on_mutation is not None:
+            on_mutation(path)
 
     @agent.tool
     @_ignore_extra_arguments
     async def list_files(ctx: RunContext[RunRequest]) -> object:
-        """Показать дерево файлов и папок проекта."""
+        """Дерево файлов проекта."""
         return await _call(ctx, ctx.deps.tools.list_files, "Список файлов")
 
     @agent.tool
@@ -92,7 +101,7 @@ def register_tools(
         start_line: int | None = None,
         end_line: int | None = None,
     ) -> object:
-        """Прочитать диапазон строк файла. Для большого файла укажи только нужные строки."""
+        """Прочитать нужные строки файла по диапазону."""
         return await _call(
             ctx, lambda: ctx.deps.tools.read_file(path, start_line, end_line), f"Чтение {path}"
         )
@@ -110,12 +119,11 @@ def register_tools(
     @agent.tool(sequential=True)
     @_ignore_extra_arguments
     async def write_file(ctx: RunContext[RunRequest], path: str, content: str) -> object:
-        """Создать текстовый файл или записать в него полное содержимое."""
+        """Создать или целиком перезаписать текстовый файл."""
 
         async def write() -> object:
             result = await ctx.deps.tools.write_file(path, content)
-            if on_mutation is not None:
-                on_mutation(path)
+            mutated(path)
             return result
 
         return await _call(ctx, write, f"Запись {path}")
@@ -123,12 +131,11 @@ def register_tools(
     @agent.tool(sequential=True)
     @_ignore_extra_arguments
     async def edit_file(ctx: RunContext[RunRequest], path: str, old: str, new: str) -> object:
-        """Заменить точный фрагмент old на new. Фрагмент должен встречаться ровно один раз."""
+        """Заменить единственное точное вхождение old на new."""
 
         async def edit() -> object:
             result = await ctx.deps.tools.edit_file(path, old, new)
-            if on_mutation is not None:
-                on_mutation(path)
+            mutated(path)
             return result
 
         return await _call(ctx, edit, f"Правка {path}")
@@ -140,17 +147,20 @@ def register_tools(
 
         async def delete() -> None:
             await ctx.deps.tools.delete_file(path)
-            if on_mutation is not None:
-                on_mutation(path)
+            mutated(path)
 
         return await _call(ctx, delete, f"Удаление {path}")
 
     @agent.tool(sequential=True)
     @_ignore_extra_arguments
     async def compile(ctx: RunContext[RunRequest]) -> object:
-        """Собрать отчёт в PDF и вернуть статус сборки и диагностику."""
+        """Собрать PDF, вернуть статус и диагностику."""
 
         async def build() -> BuildResult:
+            nonlocal built
+            # В одном ответе модель может запросить несколько сборок подряд.
+            if built is not None and built[0] == ctx.run_step:
+                return built[1]
             result = await ctx.deps.tools.compile()
             if on_compile is not None:
                 on_compile(result)
@@ -159,24 +169,28 @@ def register_tools(
                     "Сборка ещё выполняется. Дождитесь её завершения и проверьте результат."
                 )
             fix_loop.check(result)
-            return result.model_copy(
+            result = result.model_copy(
                 update={
                     "errors": [error for error in result.errors if error.severity == "error"][:5]
                 }
             )
+
+            if result.status == "ok":
+                built = (ctx.run_step, result)
+            return result
 
         return await _call(ctx, build, "Сборка PDF")
 
     @agent.tool(sequential=True)
     @_ignore_extra_arguments
     async def run_checks(ctx: RunContext[RunRequest]) -> object:
-        """Проверить отчёт и получить находки и состояние проверки PDF."""
+        """Вернуть замечания и статус проверки PDF."""
         return await _call(ctx, ctx.deps.tools.run_checks, "Проверка отчёта")
 
     @agent.tool
     @_ignore_extra_arguments
     async def list_materials(ctx: RunContext[RunRequest]) -> object:
-        """Показать загруженные материалы и готовность извлечённого текста."""
+        """Список материалов и готовность текста."""
         return await _call(ctx, ctx.deps.tools.list_materials, "Список материалов")
 
     @agent.tool
@@ -192,14 +206,18 @@ def register_tools(
     @agent.tool(sequential=True)
     @_ignore_extra_arguments
     async def get_image(ctx: RunContext[RunRequest], path: str) -> str:
-        """Получить текстовое описание загруженного изображения PNG или JPEG."""
+        """Описать изображение PNG или JPEG."""
         return await _call(ctx, lambda: costs.read(ctx, path), f"Изображение {path}")
 
     @agent.tool
     @_ignore_extra_arguments
     async def get_template_guide(ctx: RunContext[RunRequest]) -> object:
         """Получить полное руководство шаблона, включая текущие поля и идентификаторы."""
-        return await _call(ctx, ctx.deps.tools.get_template_guide, "Руководство по шаблону")
+
+        async def current_guide() -> TemplateGuide:
+            return guide if guide is not None else await ctx.deps.tools.get_template_guide()
+
+        return await _call(ctx, current_guide, "Руководство по шаблону")
 
     @agent.tool
     @_ignore_extra_arguments
