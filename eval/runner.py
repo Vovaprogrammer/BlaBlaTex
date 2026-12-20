@@ -125,6 +125,12 @@ def load_case(folder: Path) -> tuple[dict, list[tuple[str, Path]]]:
         not isinstance(case, dict)
         or case.get("id") != folder.name
         or not isinstance(case.get("meta"), dict)
+        # Поля проекта в API (ProjectCreate.fields) — строки или целые числа.
+        # Необязательное поле без значения в case.yaml опускается, а не передаётся как null.
+        or any(
+            not isinstance(key, str) or type(value) not in (str, int)
+            for key, value in case["meta"].items()
+        )
     ):
         raise CaseError("invalid_case")
     root = materials.resolve(strict=True)

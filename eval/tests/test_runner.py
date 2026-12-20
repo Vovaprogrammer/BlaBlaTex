@@ -175,6 +175,15 @@ def test_rejects_case_id_mismatch_and_symlink_folder(case: Path, tmp_path: Path)
         load_case(case)
 
 
+@pytest.mark.parametrize("value", ["null", "false", "1.5", "[1]", "{name: abc}"])
+def test_rejects_metadata_values_not_supported_by_projects_api(case: Path, value: str):
+    (case / "case.yaml").write_text(
+        f"id: demo-01\nmeta:\n  lab_number: 1\n  variant: {value}\n", encoding="utf-8"
+    )
+    with pytest.raises(CaseError, match="invalid_case"):
+        load_case(case)
+
+
 @pytest.mark.parametrize(
     "url",
     [
