@@ -278,7 +278,7 @@
    По этому документу пишутся проверки B3.5.
 
 ### T3.2 Проверка сценария на своих лабораторных
-**Статус:** в работе — [#141](https://github.com/Vovaprogrammer/BlaBlaTex/issues/141)
+**Статус:** сделана — [#194](https://github.com/Vovaprogrammer/BlaBlaTex/pull/194) · [Итоги #141](https://github.com/Vovaprogrammer/BlaBlaTex/issues/141#issuecomment-7893660504)
 
 **Ветка:** `chore/t3.2-final-check` (для шаблона issue) · **Зависит от:** A4.4 и готовности сайта и установочного пакета этапов 0–4.
 
