@@ -9,7 +9,8 @@ import io
 import re
 
 import pytest
-from pdfminer.high_level import extract_text
+from pdfminer.high_level import extract_pages, extract_text
+from pdfminer.layout import LTFigure, LTTextBox
 
 from app.core.config import TEMPLATES_DIR
 from app.modules.builds.compiler import CompilerClient
@@ -134,6 +135,55 @@ async def test_example_builds_without_overflow(compiler: CompilerClient, name: s
     assert result.status == "ok"
     # text-overflow ловит и абзацы, и таблицы, и формулы шире поля.
     assert [(f.check, f.file, f.line, f.message) for f in found] == []
+
+
+@pytest.mark.compiler
+async def test_screenshot_after_table_stays_inside_page(compiler: CompilerClient) -> None:
+    # Первый рисунок занимает верх следующего листа. Таблица не должна вернуть
+    # его место в расчёт свободной высоты для второго рисунка (#201).
+    source = r"""\documentclass{mtuci-report}
+\begin{document}
+\vspace*{0.85\textheight}
+Предшествующий текст.
+\bbtScreenshot{schema.png}{Первый рисунок}{fig:first}
+\newpage
+Вводный абзац перед таблицей.
+\begin{bbttable}{Параметры}{tab:example}
+\begin{tabular}{|l|c|c|}
+\hline
+Устройство & Адрес & Маска \\ \hline
+Первое & 1 & 10 \\ \hline
+Второе & 2 & 20 \\ \hline
+\end{tabular}
+\end{bbttable}
+\noindent Пояснение к таблице.\par
+\noindent Ещё одна строка пояснения.\par
+\noindent Последняя строка пояснения.\par
+\bbtScreenshot{schema.png}{Второй рисунок}{fig:second}
+\subsection{Последующий раздел}
+Текст после второго рисунка должен быть полностью виден.
+\end{document}
+"""
+    image = (TEMPLATES_DIR / "_class-test" / "materials" / "schema.png").read_bytes()
+    shared_class = (TEMPLATES_DIR / "_shared" / "mtuci-report.cls").read_bytes()
+    archive = pack_project(
+        [("main.tex", source.encode()), ("schema.png", image), ("mtuci-report.cls", shared_class)]
+    )
+    result = await compiler.compile(archive, main="main.tex", engine="xelatex")
+    assert result.status == "ok" and result.pdf is not None, result.log[-4000:]
+
+    pages = list(extract_pages(io.BytesIO(result.pdf)))
+    figures = [element for page in pages for element in page if isinstance(element, LTFigure)]
+    assert len(figures) == 2
+    assert all(70 <= figure.y0 < figure.y1 <= 786 for figure in figures)
+    for label in ("Первый рисунок", "Второй рисунок", "Последующий раздел"):
+        [box] = [
+            element
+            for page in pages
+            for element in page
+            if isinstance(element, LTTextBox) and label in element.get_text()
+        ]
+        assert box.y0 >= 70, label
 
 
 def test_examples_are_not_templates() -> None:
