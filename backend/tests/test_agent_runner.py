@@ -263,17 +263,24 @@ async def test_request_limit_has_own_message(monkeypatch: pytest.MonkeyPatch) ->
     assert "следующим сообщением" in result.error
 
 
-async def test_request_limit_after_saved_edit(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("deleted", [False, True])
+async def test_request_limit_after_saved_edit(
+    monkeypatch: pytest.MonkeyPatch, deleted: bool
+) -> None:
     from app.core.config import Settings
 
     async def stream(
         messages: list[ModelMessage], info: AgentInfo
     ) -> AsyncIterator[str | DeltaToolCalls]:
-        yield {
+        calls = {
             0: DeltaToolCall(
                 "edit_file", '{"path":"main.tex","old":"old","new":"new"}', tool_call_id="edit"
             )
         }
+
+        if deleted:
+            calls[1] = DeltaToolCall("delete_file", '{"path":"main.tex"}', tool_call_id="delete")
+        yield calls
 
     tools = FakeProjectTools({"main.tex": "old"})
     request = RunRequest(
@@ -296,10 +303,11 @@ async def test_request_limit_after_saved_edit(monkeypatch: pytest.MonkeyPatch) -
     assert (
         result.error
         == runner.REQUEST_LIMIT_ERROR
-        + " Правки сохранены в файлах main.tex."
+        + (" Удалены main.tex." if deleted else " Правки сохранены в файлах main.tex.")
         + runner.LIMIT_CONTINUATION
     )
-    assert (await tools.read_file("main.tex")).text == "1\tnew"
+    if not deleted:
+        assert (await tools.read_file("main.tex")).text == "1\tnew"
 
 
 async def test_unexpected_model_output_is_not_logged(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -624,3 +632,38 @@ def test_only_identical_guides_and_same_file_versions_are_compacted() -> None:
     assert "text" not in compact[4].parts[0].content
     assert compact[4].parts[0].content["version"] == 2
     assert compact[6].parts[0].content.text == file.text
+
+
+def test_reused_call_id_does_not_cross_rounds() -> None:
+    text = "a" * 1200
+    page = MaterialText(text=text, offset=0, total=len(text))
+    messages: list[ModelMessage] = []
+    for name, path, content in [
+        ("write_file", "a.tex", "Ошибка записи"),
+        ("write_file", "b.tex", {"path": "b.tex"}),
+        ("read_material", "materials/a", page),
+        ("read_material", "materials/b", page),
+    ]:
+        args = {"path": path}
+        if name == "write_file":
+            args["content"] = text
+        messages.extend(
+            [
+                ModelResponse(parts=[ToolCallPart(name, args, "same")]),
+                ModelRequest(parts=[ToolReturnPart(name, content, "same")]),
+            ]
+        )
+    compact = compact_file_history(messages)
+    assert compact[0].parts[0].args_as_dict()["content"] == text
+    assert compact[2].parts[0].args_as_dict()["content"] != text
+    assert compact[5].parts[0].content == compact[7].parts[0].content == page
+
+
+def test_recreated_file_is_not_reported_as_deleted() -> None:
+    state = runner.RunState()
+    state.record_mutation("sections/a.tex", False)
+    state.record_mutation("sections", True)
+    assert not state.changed_paths
+    state.record_mutation("sections/a.tex", False)
+    assert state.changed_paths == {"sections/a.tex"}
+    assert not state.deleted_paths

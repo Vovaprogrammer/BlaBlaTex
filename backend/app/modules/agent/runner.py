@@ -60,6 +60,7 @@ class RunState:
     model: str = ""
     pending_build: BuildResult | None = None
     changed_paths: set[str] = field(default_factory=set)
+    deleted_paths: set[str] = field(default_factory=set)
     planned_report: bool = False
 
     def measured_usage(self) -> ModelUsage:
@@ -70,9 +71,18 @@ class RunState:
         """Запоминает ошибку последней сборки модели до обработки оркестратором."""
         self.pending_build = result if result.status != "ok" else None
 
-    def record_mutation(self, path: str) -> None:
+    def record_mutation(self, path: str, deleted: bool) -> None:
         """Запоминает успешно изменённый путь и сбрасывает прежнюю диагностику."""
-        self.changed_paths.add(path)
+        if deleted:
+            self.changed_paths = {
+                p for p in self.changed_paths if p != path and not p.startswith(path + "/")
+            }
+            self.deleted_paths.add(path)
+        else:
+            self.deleted_paths = {
+                p for p in self.deleted_paths if p != path and not path.startswith(p + "/")
+            }
+            self.changed_paths.add(path)
         self.pending_build = None
 
 
@@ -169,11 +179,15 @@ async def _run_single(request: RunRequest, state: RunState) -> RunResult:
         except UsageLimitExceeded as exc:
             status = "failed"
             error = REQUEST_LIMIT_ERROR if "request_limit" in exc.message else LIMIT_ERROR
-            if state.changed_paths:
-                files = ", ".join(sorted(state.changed_paths)[:5])
-                remaining = len(state.changed_paths) - 5
-                extra = f" и ещё {remaining}" if remaining > 0 else ""
-                error += f" Правки сохранены в файлах {files}{extra}."
+            for paths, label in (
+                (state.changed_paths, "Правки сохранены в файлах"),
+                (state.deleted_paths, "Удалены"),
+            ):
+                if paths:
+                    files = ", ".join(sorted(paths)[:5])
+                    remaining = len(paths) - 5
+                    extra = f" и ещё {remaining}" if remaining > 0 else ""
+                    error += f" {label} {files}{extra}."
             error += PLAN_CONTINUATION if state.planned_report else LIMIT_CONTINUATION
             _log_failure(request, exc)
         except (ModelAPIError, FallbackExceptionGroup, UnexpectedModelBehavior) as exc:

@@ -75,17 +75,17 @@ def register_tools(
     guide: TemplateGuide | None = None,
     fix_loop: FixLoop | None = None,
     on_compile: Callable[[BuildResult], None] | None = None,
-    on_mutation: Callable[[str], None] | None = None,
+    on_mutation: Callable[[str, bool], None] | None = None,
 ) -> VisionCosts:
     costs = VisionCosts()
     built: tuple[int, BuildResult] | None = None
     fix_loop = fix_loop if fix_loop is not None else FixLoop()
 
-    def mutated(path: str) -> None:
+    def mutated(path: str, *, deleted: bool = False) -> None:
         nonlocal built
         built = None
         if on_mutation is not None:
-            on_mutation(path)
+            on_mutation(path, deleted)
 
     @agent.tool
     @_ignore_extra_arguments
@@ -147,7 +147,7 @@ def register_tools(
 
         async def delete() -> None:
             await ctx.deps.tools.delete_file(path)
-            mutated(path)
+            mutated(path, deleted=True)
 
         return await _call(ctx, delete, f"Удаление {path}")
 

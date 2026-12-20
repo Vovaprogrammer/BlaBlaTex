@@ -44,16 +44,17 @@ def compact_file_history(messages: list[ModelMessage]) -> list[ModelMessage]:
         and any(isinstance(part, ToolReturnPart) for part in message.parts)
     ]
     cutoff = rounds[-RECENT_TOOL_ROUNDS] if len(rounds) > RECENT_TOOL_ROUNDS else 0
+    # Провайдер может повторить идентификатор в следующем ответе.
     calls = {
-        part.tool_call_id: part
-        for response in messages
+        (i, part.tool_call_id): part
+        for i, response in enumerate(messages)
         if isinstance(response, ModelResponse)
         for part in response.parts
         if isinstance(part, ToolCallPart) and part.tool_name in {"read_file", "read_material"}
     }
     reads: dict[tuple[str, str, int], FileText | MaterialText] = {}
     latest_guide: TemplateGuide | None = None
-    saved: set[str] = set()
+    saved: set[tuple[int, str]] = set()
     compacted = messages.copy()
     for index in reversed(rounds):
         message = messages[index]
@@ -67,7 +68,7 @@ def compact_file_history(messages: list[ModelMessage]) -> list[ModelMessage]:
             # Ошибки ProjectTools приходят как строки и сохраняются целиком.
             if part.tool_name in {"write_file", "edit_file"} and not isinstance(part.content, str):
                 if index < cutoff:
-                    saved.add(part.tool_call_id)
+                    saved.add((index - 1, part.tool_call_id))
             content = part.content
             if isinstance(content, TemplateGuide):
                 if content == latest_guide:
@@ -77,7 +78,7 @@ def compact_file_history(messages: list[ModelMessage]) -> list[ModelMessage]:
                     )
                 latest_guide = content
                 continue
-            call = calls.get(part.tool_call_id)
+            call = calls.get((index - 1, part.tool_call_id))
             if call is None or not isinstance(content, (FileText, MaterialText)):
                 continue
             path = call.args_as_dict().get("path")
@@ -100,7 +101,7 @@ def compact_file_history(messages: list[ModelMessage]) -> list[ModelMessage]:
             continue
         result_parts = list(message.parts)
         for part_index, part in enumerate(result_parts):
-            if not isinstance(part, ToolCallPart) or part.tool_call_id not in saved:
+            if not isinstance(part, ToolCallPart) or (index, part.tool_call_id) not in saved:
                 continue
             args = part.args_as_dict()
             reduced = {
