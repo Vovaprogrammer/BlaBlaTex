@@ -685,7 +685,7 @@
 Задачи из GitHub Issues с меткой `check` (T3.2, B4.5), а когда будет пилот вуза — и с меткой `pilot`. Каждая — отдельный PR.
 
 ### B4.5 Итоговое тестирование и ревью проекта
-**Статус:** в работе — [#142](https://github.com/Vovaprogrammer/BlaBlaTex/issues/142)
+**Статус:** сделана — [#194](https://github.com/Vovaprogrammer/BlaBlaTex/pull/194) · [Итоги #142](https://github.com/Vovaprogrammer/BlaBlaTex/issues/142#issuecomment-7893661703)
 
 **Ветка:** не нужна — результат в issue и итог команде · **Зависит от:** остальных задач этапов 0–4; с T3.2 — одновременно
 
