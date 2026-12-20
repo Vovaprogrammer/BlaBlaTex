@@ -587,6 +587,18 @@
     {\llap{\lsthk@EveryLine\kern\lst@breakcurrindent \kern-\@totalleftmargin}%
      \let\space\lst@spacekern\lst@postbreak}{}}
 \lst@AddToHook{Init}{\hyphenpenalty\z@ \exhyphenpenalty 3000\relax}
+\RequirePackage{needspace}
+% Перед листингом оставляем место для подписи (в том числе многострочной) и
+% первой строки с рамкой и отбивками. Остальной листинг свободно переносится.
+\newcommand\bbt@keepcodecaption[1]{%
+  \ifblank{#1}{}{%
+    \par\begingroup
+      \setbox\@tempboxa\vbox{%
+        \hsize\linewidth\normalfont\normalsize\raggedright\parindent\z@
+        \advance\c@lstlisting\@ne
+        \lstlistingname~\thelstlisting\nobreakspace\textendash\space#1\par}%
+      \Needspace{\dimexpr\ht\@tempboxa+\dp\@tempboxa+36pt\relax}%
+    \endgroup}}
 % Подряд идущие знаки (« # -------- », «========») listings набирает одним куском,
 % который не разорвать: длинная строка из них вылезала за рамку. Режем такие серии
 % по 8 знаков. Короткие операторы («->», «**=») и разбор комментариев не меняются.
@@ -867,12 +879,16 @@
     \group_end:
   }
 \cs_new_protected:Npn \__bbt_code_input:nnnn #1 #2 #3 #4
-  { \lstinputlisting [ #1, caption = {#3}, label = {#4} ] {#2} }
+  {
+    \bbt@keepcodecaption {#3}
+    \lstinputlisting [ #1, caption = {#3}, label = {#4} ] {#2}
+  }
 \cs_generate_variant:Nn \__bbt_code_input:nnnn { V }
 
 % Окружение bbtcode{язык}{подпись}{метка} — листинг текстом. Код — со следующей строки.
 \lstnewenvironment { bbtcode } [3]
   {
+    \bbt@keepcodecaption {#2}
     \__bbt_code_language:nn {#1} { }
     \lstset { caption = {#2}, label = {#3} }
   }

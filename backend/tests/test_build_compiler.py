@@ -189,6 +189,50 @@ async def test_listing_by_bbtcode_hint_keeps_first_code_line(
     assert "print(222)" in text
 
 
+@pytest.mark.parametrize("inline", [False, True])
+async def test_listing_caption_stays_with_first_line(
+    compiler: CompilerClient, inline: bool
+) -> None:
+    # У второго листинга подпись помещалась внизу страницы, а код уходил на следующую (#199).
+    source = r"""\documentclass{mtuci-report}
+\begin{document}
+\vspace*{600pt}
+\bbtCodeFile[python,lines=1]{code.py}{Первый листинг}{}
+"""
+    if inline:
+        source += r"""\begin{bbtcode}{python}{Второй листинг}{}
+print("SECONDLINE")
+print("THIRDLINE")
+\end{bbtcode}
+"""
+    else:
+        source += r"\bbtCodeFile[python,lines=2-3]{code.py}{Второй листинг}{}" + "\n"
+    source += r"""\clearpage
+\bbtCodeFile[python]{long.py}{Длинный листинг}{}
+\end{document}
+"""
+    code = b'print("FIRSTLINE")\nprint("SECONDLINE")\nprint("THIRDLINE")\n'
+    long_code = "\n".join(f'print("ROW{number:03}")' for number in range(80)).encode()
+    shared_class = (TEMPLATES_DIR / "_shared" / "mtuci-report.cls").read_bytes()
+    archive = pack_project(
+        [
+            ("main.tex", source.encode()),
+            ("code.py", code),
+            ("long.py", long_code),
+            ("mtuci-report.cls", shared_class),
+        ]
+    )
+    result = await compiler.compile(archive, main="main.tex", engine="xelatex")
+    assert result.status == "ok" and result.pdf is not None, result.log[-4000:]
+    pages = extract_text(io.BytesIO(result.pdf)).split("\f")
+    [caption_page] = [page for page in pages if "Второй листинг" in page]
+    assert "SECONDLINE" in caption_page
+    [long_first] = [index for index, page in enumerate(pages) if "ROW000" in page]
+    [long_last] = [index for index, page in enumerate(pages) if "ROW079" in page]
+    assert "Длинный листинг" in pages[long_first]
+    assert long_first < long_last
+
+
 async def test_api_serves_pdf_built_by_real_compiler(
     user_client: AsyncClient,
     build_worker: BuildWorker,
