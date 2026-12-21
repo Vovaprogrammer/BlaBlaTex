@@ -371,14 +371,28 @@ def test_jsonl_preserves_completed_run_on_interruption(tmp_path, monkeypatch, ca
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Проверка DACL Windows")
-def test_jsonl_rejects_missing_dacl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("problem", ["missing", "inheritable", "owner"])
+def test_jsonl_rejects_unsafe_acl(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str
+) -> None:
     import win32security
 
     from llm_bench.runner import _create_jsonl
 
-    descriptor = win32security.SECURITY_DESCRIPTOR()
-    descriptor.SetSecurityDescriptorDacl(True, None, False)
-    monkeypatch.setattr(win32security, "GetSecurityInfo", lambda *_: descriptor)
+    get_info = win32security.GetSecurityInfo
+
+    def unsafe_info(*args):
+        descriptor = get_info(*args)
+        if problem == "missing":
+            descriptor.SetSecurityDescriptorDacl(True, None, False)
+        elif problem == "inheritable":
+            descriptor.SetSecurityDescriptorControl(win32security.SE_DACL_PROTECTED, 0)
+        else:
+            other = win32security.ConvertStringSidToSid("S-1-1-0")
+            descriptor.SetSecurityDescriptorOwner(other, False)
+        return descriptor
+
+    monkeypatch.setattr(win32security, "GetSecurityInfo", unsafe_info)
     output = tmp_path / "unsafe.jsonl"
     with pytest.raises(PermissionError):
         _create_jsonl(output)
