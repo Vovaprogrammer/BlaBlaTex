@@ -44,7 +44,8 @@ def _parents(root: Path, relative: Path, *, create: bool) -> Iterator[Path]:
                         pass
                 handle = files.CreateFile(
                     str(current),
-                    ntsecuritycon.FILE_READ_ATTRIBUTES,
+                    # Одного чтения атрибутов недостаточно для блокировки удаления.
+                    ntsecuritycon.FILE_LIST_DIRECTORY | ntsecuritycon.FILE_READ_ATTRIBUTES,
                     con.FILE_SHARE_READ,
                     None,
                     con.OPEN_EXISTING,
@@ -62,7 +63,7 @@ def _parents(root: Path, relative: Path, *, create: bool) -> Iterator[Path]:
                     raise InputError("Скрытые папки запрещены")
             yield current / relative.name
     except pywintypes.error as exc:
-        raise OSError(exc.winerror, "Ошибка доступа к файлу") from exc
+        raise OSError(0, "Ошибка доступа к файлу", None, exc.winerror) from exc
 
 
 def open_material(root: Path, relative: Path) -> int:
