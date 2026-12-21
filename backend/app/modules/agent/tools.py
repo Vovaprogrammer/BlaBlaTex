@@ -14,7 +14,6 @@ from app.modules.projects.tools import (
     DEFAULT_MATERIAL_LIMIT,
     DEFAULT_MAX_RESULTS,
     BuildResult,
-    MaterialText,
     ToolError,
     invalid_argument,
 )
@@ -53,6 +52,20 @@ async def _call[T](
             summary = f"Отчёт не заполнен. Пустых или отсутствующих обязательных разделов: {empty}."
     await ctx.deps.events.tool_result(call_id, True, summary)
     return result
+
+
+async def _read_file(
+    ctx: RunContext[RunRequest], path: str, start_line: int | None, end_line: int | None
+) -> object:
+    """У DOCX в материалах доступен извлечённый текст, а не строки исходного файла."""
+    if path.startswith("materials/") and path.lower().endswith(".docx"):
+        if start_line is not None or end_line is not None:
+            raise invalid_argument(
+                "Для DOCX вызови read_material с тем же путём. "
+                "Используй offset и limit в символах вместо номеров строк.",
+            )
+        return await ctx.deps.tools.read_material(path)
+    return await ctx.deps.tools.read_file(path, start_line, end_line)
 
 
 def _ignore_extra_arguments(
@@ -100,21 +113,9 @@ def register_tools(
         start_line: int | None = None,
         end_line: int | None = None,
     ) -> object:
-        """Прочитать текстовый файл по строкам с 1. Для DOCX используй read_material."""
-        if path.startswith("materials/") and path.lower().endswith(".docx"):
-
-            async def read_docx() -> MaterialText:
-                if start_line is not None or end_line is not None:
-                    raise invalid_argument(
-                        "Для DOCX вызови read_material с тем же путём. "
-                        "Используй offset и limit в символах вместо номеров строк.",
-                    )
-                return await ctx.deps.tools.read_material(path)
-
-            return await _call(ctx, read_docx, f"Текст DOCX {path}")
-
+        """Прочитать текст файла по пути от корня. Номера строк начинаются с 1."""
         return await _call(
-            ctx, lambda: ctx.deps.tools.read_file(path, start_line, end_line), f"Чтение {path}"
+            ctx, lambda: _read_file(ctx, path, start_line, end_line), f"Чтение {path}"
         )
 
     @agent.tool
