@@ -7,3 +7,10 @@ def test_plan_prompt_describes_evidence_and_missing_data() -> None:
     assert "Не выдумывай" in prompt
     assert "section_id" in prompt
     assert "2000" in prompt
+
+
+def test_plan_distinguishes_practice_from_examples() -> None:
+    prompt = render_plan_instructions()
+    assert "пример из методички" in prompt
+    assert "исходный файл" in prompt
+    assert "уточнение студента" in prompt
