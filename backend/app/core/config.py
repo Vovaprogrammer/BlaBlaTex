@@ -45,6 +45,7 @@ class LLMModelSettings(BaseModel):
     name: str = Field(min_length=1)
     input_price: TokenPrice
     output_price: TokenPrice
+    openrouter_reasoning_max_tokens: PositiveInt | None = None
 
 
 class LLMProviderSettings(BaseModel):
@@ -73,6 +74,14 @@ class LLMProviderSettings(BaseModel):
         if set(value) != {"main", "fast", "vision"}:
             raise ValueError("Нужны модели для всех ролей: main, fast, vision")
         return value
+
+    @model_validator(mode="after")
+    def check_openrouter_reasoning(self) -> Self:
+        if self.base_url.host != "openrouter.ai" and any(
+            model.openrouter_reasoning_max_tokens is not None for model in self.models.values()
+        ):
+            raise ValueError("openrouter_reasoning_max_tokens доступен для openrouter.ai")
+        return self
 
 
 def _upper(value: object) -> object:
@@ -141,7 +150,7 @@ class Settings(BaseSettings):
     # Защита от бесконечной цепочки запросов модели за один прогон.
     agent_run_max_requests: PositiveInt = 50
     # Дневной лимит токенов (вход и выход) на студента на ключе сервиса; день — по Москве
-    # (architecture.md 8). «Сделай отчёт» — 45–110 тыс., так что это 5–10 отчётов в день.
+    # (architecture.md 8). Расход отчёта зависит от модели, состава материалов и числа запросов.
     llm_daily_token_limit: PositiveInt = 500_000
     # Детерминированная модель для e2e; вне тестового окружения запрещена.
     llm_test_mode: Literal["scripted"] | None = None
