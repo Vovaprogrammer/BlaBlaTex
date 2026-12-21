@@ -172,3 +172,61 @@ async def test_extra_arguments_and_ctx_are_ignored_without_losing_validation() -
     register_tools(agent)
     assert (await agent.run("Открой", deps=request)).output == "Готово"
     assert [event.data["call_id"] for event in events.events] == ["read", "read", "list", "list"]
+
+
+async def test_image_descriptions_keep_path_and_sign_after_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pydantic_ai import BinaryContent
+    from pydantic_ai.messages import UserPromptPart
+
+    from app.modules.agent import vision
+    from tests.fake_project_tools import FakeMaterial
+
+    paths = [f"materials/{name}.png" for name in ("a", "b", "c", "d")]
+    tools = FakeProjectTools(
+        materials={
+            paths[0]: FakeMaterial(content=b"graph", description="График"),
+            paths[1]: FakeMaterial(content=b"positive"),
+            paths[2]: FakeMaterial(content=b"unavailable"),
+            paths[3]: FakeMaterial(content=b"negative"),
+        }
+    )
+    events = FakeRunEvents()
+    request = RunRequest(
+        uuid4(), [], ToolContext(uuid4(), uuid4(), "ai", None), tools, events, asyncio.Event(), 5000
+    )
+
+    def image(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        prompt = messages[-1].parts[0]
+        assert isinstance(prompt, UserPromptPart)
+        data = next(item.data for item in prompt.content if isinstance(item, BinaryContent))
+        if data == b"unavailable":
+            raise ValueError("Нет описания")
+        return ModelResponse(parts=[TextPart({b"negative": "−12 В", b"positive": "12 В"}[data])])
+
+    def model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if len(messages) == 1:
+            return ModelResponse(parts=[ToolCallPart("list_materials", {})])
+        parts = [p for p in messages[-1].parts if isinstance(p, ToolReturnPart)]
+        if parts[0].tool_name == "list_materials":
+            saved = {item.path: item.description for item in parts[0].content}
+            assert saved == {paths[0]: "График", **dict.fromkeys(paths[1:])}
+            return ModelResponse(
+                parts=[
+                    ToolCallPart("get_image", {"path": paths[i]}, tool_call_id=f"call-{i}")
+                    for i in (3, 2, 1)
+                ]
+            )
+        replies = {p.tool_call_id: p.content for p in parts}
+        assert replies["call-3"] == "−12 В"
+        assert replies["call-1"] == "12 В"
+        failure = next(e for e in events.events if e.type == "run.tool_result" and not e.data["ok"])
+        assert failure.data["call_id"] == "call-2"
+        assert replies["call-2"] == failure.data["summary"]
+        return ModelResponse(parts=[TextPart("Уточните содержимое c.png")])
+
+    monkeypatch.setattr(vision, "get_model", lambda *_: FunctionModel(image))
+    agent = Agent(FunctionModel(model), deps_type=RunRequest)
+    register_tools(agent)
+    await agent.run("Сверь показания", deps=request)
