@@ -195,3 +195,17 @@ def test_pdf_publish_is_exclusive(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert list(target.parent.iterdir()) == [target]
     save_pdf(name, b"third", True)
     assert target.read_bytes() == b"third"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Короткие имена NTFS")
+def test_windows_working_directory_alias(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import win32api
+
+    from blablatex_mcp.local_files import save_pdf
+
+    folder = tmp_path / "long working directory"
+    folder.mkdir()
+    # На томах без имён 8.3 Windows вернёт исходное длинное имя.
+    monkeypatch.chdir(win32api.GetShortPathName(str(folder)))
+    save_pdf("report.pdf", b"sample", False)
+    assert (folder / "report.pdf").read_bytes() == b"sample"

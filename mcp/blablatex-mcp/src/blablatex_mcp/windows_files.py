@@ -116,7 +116,10 @@ def save_pdf(relative: Path, content: bytes, overwrite: bool) -> None:
         else:
             if attrs & (stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_DIRECTORY):
                 raise PermissionError("Недопустимый путь PDF")
-        tmp = target.with_name(f".blablatex-{secrets.token_hex(16)}.tmp")
+        # Рабочая папка может быть задана коротким именем 8.3, а дескриптор
+        # возвращает длинный путь. Нормализуем уже проверенный каталог.
+        directory = Path(win32api.GetLongPathName(str(target.parent)))
+        tmp = directory / f".blablatex-{secrets.token_hex(16)}.tmp"
         handle = files.CreateFile(
             str(tmp),
             con.GENERIC_WRITE | con.DELETE,
