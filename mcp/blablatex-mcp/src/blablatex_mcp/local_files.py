@@ -1,9 +1,11 @@
 """Безопасное чтение локальных материалов относительно рабочей папки."""
 
+import importlib
 import mimetypes
 import os
 import secrets
 import stat
+import sys
 import unicodedata
 from pathlib import Path
 
@@ -21,6 +23,12 @@ BINARY_EXTENSIONS = frozenset(".png .jpg .jpeg .svg .pdf .docx .pptx .xlsx .ipyn
 
 def require_secure_files(*, write: bool = False) -> None:
     """Отказать, если ОС не обеспечивает нужные операции без перехода по ссылкам."""
+    if sys.platform == "win32":
+        try:
+            importlib.import_module("blablatex_mcp.windows_files")
+        except ImportError:
+            raise InputError("Безопасная работа с локальными файлами требует pywin32") from None
+        return
     required = ("O_DIRECTORY", "O_NOFOLLOW", "O_NONBLOCK")
     functions = (os.open, os.mkdir, os.link, os.unlink, os.rename) if write else (os.open,)
     if (
@@ -59,6 +67,11 @@ def save_pdf(path: str, content: bytes, overwrite: bool) -> str:
     validate_project_path(path)
     if not path.lower().endswith(".pdf"):
         raise InputError("Имя файла должно оканчиваться на .pdf")
+    if sys.platform == "win32":
+        from blablatex_mcp import windows_files
+
+        windows_files.save_pdf(Path(path), content, overwrite)
+        return path
     parts = path.split("/")
     fd = os.open(Path.cwd(), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     tmp = None
@@ -94,12 +107,28 @@ def save_pdf(path: str, content: bytes, overwrite: bool) -> str:
         os.close(fd)
 
 
+def _open_material(root: Path, relative: Path) -> int:
+    if sys.platform == "win32":
+        from blablatex_mcp import windows_files
+
+        return windows_files.open_material(root, relative)
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for part in relative.parts[:-1]:
+            next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = next_fd
+        return os.open(relative.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+    finally:
+        os.close(fd)
+
+
 def load_materials(paths: list[str]) -> list[tuple[str, tuple[str, bytes, str]]]:
     """Проверить все файлы до загрузки; чтение без перехода по новым симлинкам."""
     require_secure_files()
     if not 1 <= len(paths) <= 100:
         raise InputError("Нужно от 1 до 100 файлов")
-    root = Path.cwd().resolve(strict=True)
+    root = Path.cwd() if sys.platform == "win32" else Path.cwd().resolve(strict=True)
     result: list[tuple[str, tuple[str, bytes, str]]] = []
     total = 0
     names: set[str] = set()
@@ -109,7 +138,12 @@ def load_materials(paths: list[str]) -> list[tuple[str, tuple[str, bytes, str]]]
             p.startswith(".") and p not in (".", "..") for p in expanded.parts
         ):
             raise InputError("Скрытые файлы и переходы за пределы папки запрещены")
-        resolved = expanded.resolve(strict=True)
+        if sys.platform == "win32":
+            if expanded.anchor and not expanded.is_absolute():
+                raise InputError("Недопустимый путь файла")
+            resolved = root / expanded
+        else:
+            resolved = expanded.resolve(strict=True)
         try:
             relative = resolved.relative_to(root)
         except ValueError:
@@ -124,25 +158,17 @@ def load_materials(paths: list[str]) -> list[tuple[str, tuple[str, bytes, str]]]
         if name in names:
             raise InputError("Имена загружаемых файлов должны различаться")
         names.add(name)
-        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            for part in relative.parts[:-1]:
-                next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
-                os.close(fd)
-                fd = next_fd
-            file_fd = os.open(relative.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
-            with os.fdopen(file_fd, "rb") as file:
-                info = os.fstat(file.fileno())
-                if not stat.S_ISREG(info.st_mode):
-                    raise InputError("Можно загружать только обычные файлы")
-                limit = 2 * 1024 * 1024 if suffix in TEXT_EXTENSIONS else 20 * 1024 * 1024
-                if info.st_size > limit:
-                    raise InputError("Превышен лимит размера файла")
-                content = file.read(limit + 1)
-                if len(content) > limit:
-                    raise InputError("Превышен лимит размера файла")
-        finally:
-            os.close(fd)
+        file_fd = _open_material(root, relative)
+        with os.fdopen(file_fd, "rb") as file:
+            info = os.fstat(file.fileno())
+            if not stat.S_ISREG(info.st_mode):
+                raise InputError("Можно загружать только обычные файлы")
+            limit = 2 * 1024 * 1024 if suffix in TEXT_EXTENSIONS else 20 * 1024 * 1024
+            if info.st_size > limit:
+                raise InputError("Превышен лимит размера файла")
+            content = file.read(limit + 1)
+            if len(content) > limit:
+                raise InputError("Превышен лимит размера файла")
         total += len(content)
         if total > 200 * 1024 * 1024:
             raise InputError("Превышен лимит размера запроса")
