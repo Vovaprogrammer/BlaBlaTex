@@ -44,3 +44,13 @@ def test_repair_instructions_preserve_unresolved_references() -> None:
         instructions = render_instructions(guide)
         assert "оставь на их месте читаемую пометку с исходным именем" in instructions
         assert "не подменяй содержимое пустой страницей" in instructions
+
+
+def test_report_requires_extracted_docx_and_filled_sections() -> None:
+    for guide in (None, DEFAULT_GUIDE):
+        prompt = render_instructions(guide)
+        assert "`list_materials`" in prompt
+        assert "DOCX через `read_material`" in prompt
+        assert "`offset`" in prompt and "`total`" in prompt
+        assert "`section-empty`" in prompt
+        assert "Не называй отчёт готовым" in prompt

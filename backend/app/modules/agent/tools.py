@@ -9,11 +9,14 @@ from pydantic_ai import Agent, RunContext
 from app.modules.agent.contract import RunRequest
 from app.modules.agent.fix_loop import FixLoop, FixLoopStopped
 from app.modules.agent.vision import VisionCosts
+from app.modules.checks.schemas import CheckResult
 from app.modules.projects.tools import (
     DEFAULT_MATERIAL_LIMIT,
     DEFAULT_MAX_RESULTS,
     BuildResult,
+    MaterialText,
     ToolError,
+    invalid_argument,
 )
 
 
@@ -43,7 +46,12 @@ async def _call[T](
         summary = "Время ожидания сборки истекло" if result.status == "timeout" else "Ошибка сборки"
         await ctx.deps.events.tool_result(call_id, False, summary)
         return result
-    await ctx.deps.events.tool_result(call_id, True, "Готово")
+    summary = "Готово"
+    if isinstance(result, CheckResult):
+        empty = sum(item.check == "section-empty" for item in result.findings)
+        if empty:
+            summary = f"Отчёт не заполнен. Пустых или отсутствующих обязательных разделов: {empty}."
+    await ctx.deps.events.tool_result(call_id, True, summary)
     return result
 
 
@@ -92,7 +100,19 @@ def register_tools(
         start_line: int | None = None,
         end_line: int | None = None,
     ) -> object:
-        """Прочитать текст файла по пути от корня. Номера строк начинаются с 1."""
+        """Прочитать текстовый файл по строкам с 1. Для DOCX используй read_material."""
+        if path.startswith("materials/") and path.lower().endswith(".docx"):
+
+            async def read_docx() -> MaterialText:
+                if start_line is not None or end_line is not None:
+                    raise invalid_argument(
+                        "Для DOCX вызови read_material с тем же путём. "
+                        "Используй offset и limit в символах вместо номеров строк.",
+                    )
+                return await ctx.deps.tools.read_material(path)
+
+            return await _call(ctx, read_docx, f"Текст DOCX {path}")
+
         return await _call(
             ctx, lambda: ctx.deps.tools.read_file(path, start_line, end_line), f"Чтение {path}"
         )
