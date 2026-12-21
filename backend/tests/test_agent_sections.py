@@ -217,16 +217,25 @@ async def test_confirmed_scope_reaches_only_its_section(monkeypatch: pytest.Monk
     assert "повторный эксперимент" in instructions
 
 
-async def test_vision_cost_accumulates_across_sections(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("same_image", [True, False])
+async def test_vision_cost_across_sections(
+    monkeypatch: pytest.MonkeyPatch, same_image: bool
+) -> None:
     path = "materials/test-result.png"
     data = await asyncio.to_thread(
         (Path(__file__).parents[2] / "templates/_examples/lab-logic" / path).read_bytes
     )
-    tools = make_tools(materials={path: FakeMaterial(content=data)})
+    other = "materials/other.png"
+    tools = make_tools(
+        materials={
+            path: FakeMaterial(content=data),
+            other: FakeMaterial(content=data if same_image else b"other"),
+        }
+    )
     request = make_request(tools, "one", "two")
     assert request.plan
-    for section in request.plan.sections:
-        section.materials.append(path)
+    request.plan.sections[0].materials.append(path)
+    request.plan.sections[1].materials.append(other)
 
     async def stream(
         messages: list[ModelMessage], info: AgentInfo
@@ -234,7 +243,8 @@ async def test_vision_cost_accumulates_across_sections(monkeypatch: pytest.Monke
         if any(isinstance(message, ModelResponse) for message in messages):
             yield "Готово."
         else:
-            yield {0: DeltaToolCall("get_image", json.dumps({"path": path}), tool_call_id="img")}
+            target = other if other in prompt_text(messages) else path
+            yield {0: DeltaToolCall("get_image", json.dumps({"path": target}), tool_call_id="img")}
 
     def image(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         return ModelResponse(
@@ -256,7 +266,7 @@ async def test_vision_cost_accumulates_across_sections(monkeypatch: pytest.Monke
     result = await runner.run_agent(request)
     assert result.status == "done"
     assert tools.calls.count("get_image") == 2
-    assert result.usage.cost == Decimal("0.0008")
+    assert result.usage.cost == Decimal("0.0004" if same_image else "0.0008")
 
 
 async def test_model_claim_without_section_change_has_honest_warning(

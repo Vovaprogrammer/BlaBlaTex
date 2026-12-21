@@ -34,7 +34,10 @@ from app.modules.agent.models import get_model
 from app.modules.agent.prompt_loader import render_instructions
 from app.modules.agent.request_history import CompactFileHistory
 from app.modules.agent.tools import register_tools
+from app.modules.agent.vision import VisionCosts
+from app.modules.projects.paths import validate_path
 from app.modules.projects.tools import BuildResult, ToolError, ToolErrorCode
+from app.modules.vkr_proposals.tools import ProposalTools
 
 LIMIT_ERROR = "Превышен лимит токенов прогона."
 REQUEST_LIMIT_ERROR = "Превышен лимит запросов модели за прогон."
@@ -56,7 +59,7 @@ class RunState:
     usage: RunUsage = field(default_factory=RunUsage)
     messages: list[ModelMessage] = field(default_factory=list)
     fix_loop: FixLoop = field(default_factory=FixLoop)
-    vision_cost: Decimal = Decimal(0)
+    vision: VisionCosts = field(default_factory=VisionCosts)
     model: str = ""
     pending_build: BuildResult | None = None
     changed_paths: set[str] = field(default_factory=set)
@@ -65,7 +68,7 @@ class RunState:
 
     def measured_usage(self) -> ModelUsage:
         """Суммирует расходы основной модели и всех описаний изображений прогона."""
-        return _usage(self.usage, self.messages, self.model, self.vision_cost)
+        return _usage(self.usage, self.messages, self.model, self.vision.total)
 
     def record_compile(self, result: BuildResult) -> None:
         """Запоминает ошибку последней сборки модели до обработки оркестратором."""
@@ -73,6 +76,7 @@ class RunState:
 
     def record_mutation(self, path: str, deleted: bool) -> None:
         """Запоминает успешно изменённый путь и сбрасывает прежнюю диагностику."""
+        path = validate_path(path)
         if deleted:
             self.changed_paths = {
                 p for p in self.changed_paths if p != path and not p.startswith(path + "/")
@@ -124,10 +128,11 @@ async def _run_single(request: RunRequest, state: RunState) -> RunResult:
         deps_type=RunRequest,
         instructions=instructions,
         retries={"tools": TOOL_RETRIES},
-        capabilities=[CompactFileHistory()],
+        capabilities=[CompactFileHistory(guide=guide)],
     )
-    costs = register_tools(
+    register_tools(
         agent,
+        vision_costs=state.vision,
         guide=guide,
         fix_loop=state.fix_loop,
         on_compile=state.record_compile,
@@ -179,16 +184,19 @@ async def _run_single(request: RunRequest, state: RunState) -> RunResult:
         except UsageLimitExceeded as exc:
             status = "failed"
             error = REQUEST_LIMIT_ERROR if "request_limit" in exc.message else LIMIT_ERROR
-            for paths, label in (
-                (state.changed_paths, "Правки сохранены в файлах"),
-                (state.deleted_paths, "Удалены"),
-            ):
-                if paths:
-                    files = ", ".join(sorted(paths)[:5])
-                    remaining = len(paths) - 5
-                    extra = f" и ещё {remaining}" if remaining > 0 else ""
-                    error += f" {label} {files}{extra}."
-            error += PLAN_CONTINUATION if state.planned_report else LIMIT_CONTINUATION
+            if isinstance(request.tools, ProposalTools):
+                error += " Предложение не создано. Файлы проекта не изменены."
+            else:
+                for paths, label in (
+                    (state.changed_paths, "Правки сохранены в файлах"),
+                    (state.deleted_paths, "Удалены"),
+                ):
+                    if paths:
+                        files = ", ".join(sorted(paths)[:5])
+                        remaining = len(paths) - 5
+                        extra = f" и ещё {remaining}" if remaining > 0 else ""
+                        error += f" {label} {files}{extra}."
+                error += PLAN_CONTINUATION if state.planned_report else LIMIT_CONTINUATION
             _log_failure(request, exc)
         except (ModelAPIError, FallbackExceptionGroup, UnexpectedModelBehavior) as exc:
             status, error = "failed", MODEL_ERROR
@@ -200,7 +208,6 @@ async def _run_single(request: RunRequest, state: RunState) -> RunResult:
         # При ранней отмене граф мог ещё не начать выполнение.
         if usage.requests > initial_requests:
             messages.extend(stream.new_messages())
-    state.vision_cost += costs.total
     state.model = model.model_name
     if request.cancel.is_set():
         status, error = "cancelled", None
