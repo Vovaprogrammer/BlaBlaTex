@@ -676,3 +676,50 @@ async def test_material_scope_and_chunks() -> None:
         await scoped.read_file("materials/two.txt")
     with pytest.raises(ToolError):
         await scoped.get_image("materials/two.txt")
+
+
+async def test_section_reads_measurements_across_pages_and_requests_missing_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pydantic_ai.messages import ToolReturnPart
+
+    path = "materials/results.json"
+    classes = ("sorted", "random", "reverse")
+    measurements = {
+        "time": {
+            "insertion": {key: [[500, 0.001]] for key in classes},
+            "quick": {key: [[3000, 0.002]] for key in classes},
+        },
+        "counters": {"insertion": {key: [[500, 499, 0]] for key in classes}},
+    }
+    text = json.dumps(measurements).replace('"quick"', " " * 20000 + '"quick"')
+    tools = make_tools(materials={path: FakeMaterial(content=text, text=text)})
+    request = make_request(tools, "one")
+    assert request.plan
+    request.plan.sections[0].materials = [path]
+    chunks: list[str] = []
+    question = "Пришлите вывод запуска с порядком меток для проверки устойчивости."
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | DeltaToolCalls]:
+        assert info.instructions and "спроси в чате" in info.instructions
+        offset = 0
+        for part in messages[-1].parts:
+            if isinstance(part, ToolReturnPart):
+                page = part.content
+                chunks.append(page.text)
+                offset = page.offset + len(page.text)
+                if offset == page.total:
+                    yield question
+                    return
+        args = json.dumps({"path": path, "offset": offset})
+        yield {0: DeltaToolCall("read_material", args, tool_call_id=f"read-{offset}")}
+
+    monkeypatch.setattr(
+        runner, "get_model", lambda role, key: FunctionModel(stream_function=stream)
+    )
+    result = await runner.run_agent(request)
+    assert len(chunks) == 2 and json.loads("".join(chunks)) == measurements
+    assert question in result.text and question in request.events.text
+    assert "write_file" not in tools.calls and "edit_file" not in tools.calls

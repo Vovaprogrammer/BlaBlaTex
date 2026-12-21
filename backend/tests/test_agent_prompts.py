@@ -39,6 +39,25 @@ def test_renders_rules_for_editing_and_reporting() -> None:
         assert rule in instructions
 
 
+def test_report_checks_measurement_coverage_and_run_evidence() -> None:
+    for guide in (None, DEFAULT_GUIDE):
+        rules = " ".join(render_instructions(guide).split())
+        for rule in (
+            "свои размеры",
+            "сравнения",
+            "сдвиги",
+            "медианы",
+            "наклоны",
+            "устойчивости",
+            "спроси в чате",
+            "вывод запуска",
+            "со счётчиками",
+            "5 запусков",
+            "десятичную запятую",
+        ):
+            assert rule in rules
+
+
 def test_repair_instructions_preserve_unresolved_references() -> None:
     for guide in (None, DEFAULT_GUIDE):
         instructions = render_instructions(guide)
