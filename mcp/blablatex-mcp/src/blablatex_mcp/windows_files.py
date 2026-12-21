@@ -42,11 +42,15 @@ def _parents(root: Path, relative: Path, *, create: bool) -> Iterator[Path]:
                         current.mkdir()
                     except FileExistsError:
                         pass
+                share = con.FILE_SHARE_READ
+                if create and current == (root / relative).parent:
+                    # При переименовании Windows открывает каталог назначения для
+                    # записи. FILE_SHARE_DELETE по-прежнему запрещён.
+                    share |= con.FILE_SHARE_WRITE
                 handle = files.CreateFile(
                     str(current),
-                    # Одного чтения атрибутов недостаточно для блокировки удаления.
                     ntsecuritycon.FILE_LIST_DIRECTORY | ntsecuritycon.FILE_READ_ATTRIBUTES,
-                    con.FILE_SHARE_READ,
+                    share,
                     None,
                     con.OPEN_EXISTING,
                     con.FILE_FLAG_BACKUP_SEMANTICS | files.FILE_FLAG_OPEN_REPARSE_POINT,
@@ -123,6 +127,10 @@ def save_pdf(relative: Path, content: bytes, overwrite: bool) -> None:
             None,
         )
         try:
+            # Сверяем реальный путь открытого файла до передачи ему содержимого.
+            actual = files.GetFinalPathNameByHandle(handle, 0)
+            if Path(actual.removeprefix("\\\\?\\")) != tmp:
+                raise PermissionError("Недопустимый путь PDF")
             _, written = files.WriteFile(handle, content)
             if written != len(content):
                 raise OSError("Неполная запись PDF")
