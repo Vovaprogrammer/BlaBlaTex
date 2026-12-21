@@ -267,10 +267,17 @@ def _create_jsonl(path: Path) -> int:
         # Файловая система может игнорировать ACL. До первой записи сверяем
         # фактические разрешения по открытому дескриптору.
         descriptor = security.GetSecurityInfo(
-            handle, security.SE_FILE_OBJECT, security.DACL_SECURITY_INFORMATION
+            handle,
+            security.SE_FILE_OBJECT,
+            security.OWNER_SECURITY_INFORMATION | security.DACL_SECURITY_INFORMATION,
         )
         acl = descriptor.GetSecurityDescriptorDacl()
-        if acl is None or acl.GetAceCount() != 1:
+        if (
+            acl is None
+            or acl.GetAceCount() != 1
+            or descriptor.GetSecurityDescriptorOwner() != user
+            or not descriptor.GetSecurityDescriptorControl()[0] & security.SE_DACL_PROTECTED
+        ):
             raise PermissionError("Не удалось ограничить доступ к JSONL")
         (kind, flags), mask, trustee = acl.GetAce(0)
         if (
