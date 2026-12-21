@@ -157,3 +157,25 @@ async def test_transfer_over_stdio(tmp_path: Path) -> None:
         finally:
             http.shutdown()
             worker.join(timeout=3)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Блокировка каталогов Windows")
+def test_windows_pins_parent_until_transfer_finishes(tmp_path: Path) -> None:
+    from blablatex_mcp.windows_files import _parents
+
+    folder = tmp_path / "input"
+    folder.mkdir()
+    moved = tmp_path / "moved"
+    with _parents(tmp_path, Path("input/data.txt"), create=False):
+        with pytest.raises(PermissionError):
+            folder.rename(moved)
+    folder.rename(moved)
+    assert moved.is_dir()
+
+
+def test_missing_parent_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blablatex_mcp.local_files import load_materials
+
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(FileNotFoundError):
+        load_materials(["absent/data.txt"])
