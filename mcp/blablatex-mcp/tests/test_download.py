@@ -179,3 +179,18 @@ def test_missing_parent_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     monkeypatch.chdir(tmp_path)
     with pytest.raises(FileNotFoundError):
         load_materials(["absent/data.txt"])
+
+
+def test_pdf_publish_is_exclusive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blablatex_mcp.local_files import save_pdf
+
+    monkeypatch.chdir(tmp_path)
+    name = "reports/вложенные/report.pdf"
+    assert save_pdf(name, b"first", False) == name
+    with pytest.raises(FileExistsError):
+        save_pdf(name, b"second", False)
+    target = tmp_path / name
+    assert target.read_bytes() == b"first"
+    assert list(target.parent.iterdir()) == [target]
+    save_pdf(name, b"third", True)
+    assert target.read_bytes() == b"third"
