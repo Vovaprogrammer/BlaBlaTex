@@ -43,6 +43,110 @@ docker compose up -d --wait
 
 Версия образов — из файлов выпуска. Закрепить другую — `BBT_VERSION=2.0.0` в `.env`.
 
+### Подключение модели в сети вуза
+
+Сервер инференса должен быть доступен контейнерам `api` и `worker` по внутреннему адресу. Для движка включите OpenAI-совместимый Chat Completions API, потоковые ответы и вызовы инструментов для выбранной модели. Роль `vision` требует приёма изображений. Укажите имена моделей, опубликованные движком. Один мультимодальный сервер может обслуживать все три роли под одним именем. Для разных моделей используйте общий внутренний шлюз, который принимает их имена на одном `base_url`.
+
+Пример запуска на GPU-хосте за внутренним HTTPS-шлюзом на том же узле.
+Это шаблон для испытания 8B из [ADR 0002](adr/0002-llm-provider.md).
+Перед запуском установите совместимую сборку vLLM, запишите её версию и выберите
+[парсер инструментов](https://docs.vllm.ai/en/latest/features/tool_calling/) для этой модели и версии.
+Сверьте [параметры запуска](https://docs.vllm.ai/en/latest/cli/serve/) с `vllm serve --help`.
+Задайте `MAX_MODEL_LEN` по доступной памяти с учётом изображений, истории и запаса на ответ.
+
+```bash
+: "${TOOL_PARSER:?Укажите парсер вызовов инструментов}"
+: "${MAX_MODEL_LEN:?Укажите длину контекста в токенах}"
+vllm serve Qwen/Qwen3-VL-8B-Instruct-FP8 \
+  --revision 9cdc6310a8cb770ce18efaf4e9935334512aee45 \
+  --host 127.0.0.1 --port 8001 --max-model-len "$MAX_MODEL_LEN" \
+  --served-model-name campus-main campus-fast campus-vision \
+  --enable-auto-tool-choice --tool-call-parser "$TOOL_PARSER"
+```
+
+Шлюз передаёт `/v1/` на `http://127.0.0.1:8001/v1/` без буферизации потока.
+Ограничьте доступ API и воркером, отключите запись тел запросов и ответов.
+Сверьте имена через `GET /v1/models` по внутреннему адресу из сети контейнеров.
+Для другой сборки меняйте вместе идентификатор, ревизию, парсер и параметры памяти.
+Три имени здесь используют общие веса и делят ресурсы одного процесса.
+
+В каталоге установки добавьте в `.env` настройки провайдера. Замените адрес и три имени на значения своего стенда. Адрес `127.0.0.1` внутри воркера указывает на сам контейнер. В примере нулевые тарифы означают, что приложение не начисляет цену за токены внутреннего сервиса.
+
+```dotenv
+LLM_DEFAULT_PROVIDER=campus
+LLM_FALLBACK_PROVIDER=
+LLM_PROVIDERS='{"campus":{"base_url":"https://inference.example.invalid/v1","api_key":"local-unused","models":{"main":{"name":"campus-main","input_price":0,"output_price":0},"fast":{"name":"campus-fast","input_price":0,"output_price":0},"vision":{"name":"campus-vision","input_price":0,"output_price":0}}}}'
+```
+
+В текущей версии BlaBlaTex клиенту нужна непустая строка `api_key`. Значение `local-unused` подходит для внутреннего сервера, который игнорирует заголовок авторизации. Если шлюз проверяет ключ, укажите выданный им служебный ключ в локальной конфигурации.
+
+Проверьте синтаксис Compose и примените настройки к API и воркеру из каталога установки:
+
+```bash
+docker compose config --quiet
+docker compose up -d --wait api worker
+```
+
+Проверьте, что воркер создаёт клиенты всех ролей. Команда не вызывает модель и выводит только роль и настроенное имя:
+
+```bash
+docker compose exec -T worker python - <<'PYTHON'
+import asyncio
+
+from pydantic_ai import Agent
+
+from app.modules.agent.models import get_model
+
+async def check():
+    for role in ("main", "fast", "vision"):
+        model = get_model(role)
+        async with Agent(model):
+            print(role, model.model_name)
+
+asyncio.run(check())
+PYTHON
+```
+
+Чат и планировщик вызывают `main`. Для проверки `fast` на настроенном внутреннем
+стенде выполните один отдельный запрос. Сначала убедитесь, что адрес ведёт на
+шлюз вуза и резерв отключён. Запрос обходит учёт лимитов приложения.
+
+```bash
+docker compose exec -T worker python - <<'PYTHON'
+import asyncio
+from time import perf_counter
+
+from pydantic_ai import Agent
+
+from app.core.config import get_settings
+from app.modules.agent.models import get_model
+
+async def check_fast():
+    settings = get_settings()
+    if settings.llm_default_provider != "campus" or settings.llm_fallback_provider:
+        raise RuntimeError("Нужен campus без резервного провайдера")
+    model = get_model("fast")
+    async with Agent(model) as agent:
+        start = perf_counter()
+        result = await agent.run("В серии 17 опытов. Верни только число опытов.")
+        print(model.model_name, round(perf_counter() - start, 3), result.output.strip() == "17")
+
+asyncio.run(check_fast())
+PYTHON
+```
+
+Ожидается имя fast из конфигурации, время в секундах и `True`. Сверьте переданное
+имя с маршрутом и загруженной ревизией на шлюзе. vLLM может вернуть первое имя
+из списка псевдонимов. Для измерения кеша повторите запрос с длинным общим
+префиксом и проверьте `usage.prompt_tokens_details.cached_tokens` в ответе API
+при включённых подробностях токенов. Отсутствие поля запишите как «нет данных».
+
+После запуска модели проверьте её в тестовом проекте. В проекте mtuci-lab внесите опечатку в редактируемый раздел `sections/progress.tex`. Загрузите скриншот с известной строкой в `materials/`. Файлы в этой папке доступны агенту только для чтения. Попросите исправить файл, собрать PDF и прочитать строку с изображения. Сверьте сохранённое изменение, новую сборку и текст ответа. Для приёмки оборудования запишите версию весов, квантизацию, движок, число активных запросов, пиковую память GPU и p95 времени до первого токена и до конца ответа.
+Начните с одного запроса. Для холодного и прогретого запусков отдельно фиксируйте
+время ожидания в очереди, ошибки и число повторов. Повышайте параллельность только
+до согласованной со стендом нагрузки. При ошибках памяти остановите серию и сохраните
+параметры последнего устойчивого запуска. Порядок проверки отчётов — в [TESTING.md](TESTING.md).
+
 ### Свой прокси вуза перед BlaBlaTex
 
 Если HTTPS держит прокси вуза:
