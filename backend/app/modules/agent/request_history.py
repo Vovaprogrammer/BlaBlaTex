@@ -1,6 +1,6 @@
 """Сокращение повторной отправки файлов в пределах одного прогона."""
 
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability
@@ -35,7 +35,9 @@ def _covered(previous: FileText | MaterialText, latest: FileText | MaterialText 
     return False
 
 
-def compact_file_history(messages: list[ModelMessage]) -> list[ModelMessage]:
+def compact_file_history(
+    messages: list[ModelMessage], *, guide: TemplateGuide | None = None
+) -> list[ModelMessage]:
     """Сохранить связки вызовов и результатов, сокращая только устаревшие данные файлов."""
     rounds = [
         index
@@ -74,7 +76,20 @@ def compact_file_history(messages: list[ModelMessage]) -> list[ModelMessage]:
                 if content == latest_guide:
                     parts[part_index] = replace(
                         part,
-                        content="Полное руководство есть в следующем ответе get_template_guide.",
+                        content="Сведения о шаблоне есть в следующем ответе get_template_guide.",
+                    )
+                elif content == guide:
+                    # Правила и макросы есть в инструкциях. Оставляем связи id с файлами
+                    # и ключей полей со значениями, которых в инструкциях нет.
+                    parts[part_index] = replace(
+                        part,
+                        content=content.model_dump(
+                            include={
+                                "slug": True,
+                                "sections": {"__all__": {"id", "file"}},
+                                "fields": {"__all__": {"key", "macro", "value"}},
+                            }
+                        ),
                     )
                 latest_guide = content
                 continue
@@ -119,10 +134,16 @@ def compact_file_history(messages: list[ModelMessage]) -> list[ModelMessage]:
     return compacted
 
 
+@dataclass(kw_only=True)
 class CompactFileHistory(AbstractCapability[RunRequest]):
     """Сокращает копию истории для модели, сохраняя исходные сообщения для учёта."""
+
+    guide: TemplateGuide | None = field(default=None, repr=False)
 
     async def before_model_request(
         self, ctx: RunContext[RunRequest], request_context: ModelRequestContext
     ) -> ModelRequestContext:
-        return replace(request_context, messages=compact_file_history(request_context.messages))
+        return replace(
+            request_context,
+            messages=compact_file_history(request_context.messages, guide=self.guide),
+        )

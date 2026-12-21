@@ -73,11 +73,12 @@ def register_tools(
     agent: Agent[RunRequest, str],
     *,
     guide: TemplateGuide | None = None,
+    vision_costs: VisionCosts | None = None,
     fix_loop: FixLoop | None = None,
     on_compile: Callable[[BuildResult], None] | None = None,
     on_mutation: Callable[[str, bool], None] | None = None,
 ) -> VisionCosts:
-    costs = VisionCosts()
+    costs = vision_costs if vision_costs is not None else VisionCosts()
     built: tuple[int, BuildResult] | None = None
     fix_loop = fix_loop if fix_loop is not None else FixLoop()
 

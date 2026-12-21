@@ -373,7 +373,7 @@ async def test_token_limit_counts_all_model_requests(monkeypatch: pytest.MonkeyP
     )
 
 
-async def test_guide_tool_keeps_full_response_when_requested(
+async def test_guide_tool_only_sends_details_missing_from_instructions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tools = FakeProjectTools()
@@ -388,7 +388,13 @@ async def test_guide_tool_keeps_full_response_when_requested(
             yield {0: DeltaToolCall("get_template_guide", "{}", tool_call_id="guide")}
         else:
             metadata = next(p.content for p in messages[-1].parts if isinstance(p, ToolReturnPart))
-            assert metadata == guide
+            assert metadata == {
+                "slug": guide.slug,
+                "sections": [{"id": s.id, "file": s.file} for s in guide.sections],
+                "fields": [
+                    {"key": f.key, "macro": f.macro, "value": f.value} for f in guide.fields
+                ],
+            }
             yield "Готово."
 
     request = RunRequest(
@@ -667,3 +673,25 @@ def test_recreated_file_is_not_reported_as_deleted() -> None:
     state.record_mutation("sections/a.tex", False)
     assert state.changed_paths == {"sections/a.tex"}
     assert not state.deleted_paths
+
+
+def test_mutations_track_equivalent_unicode_paths() -> None:
+    state = runner.RunState()
+    state.record_mutation("файл/main.tex", False)
+    state.record_mutation("фаи\u0306л", True)
+    assert not state.changed_paths and state.deleted_paths == {"файл"}
+    state.record_mutation("фаи\u0306л/main.tex", False)
+    assert not state.deleted_paths and state.changed_paths == {"файл/main.tex"}
+
+
+def test_only_instruction_guide_is_reduced_without_mutating_the_tool_result() -> None:
+    other = DEFAULT_GUIDE.model_copy(update={"ai_rules": "Другие правила"})
+    messages = [
+        ModelRequest(parts=[ToolReturnPart("get_template_guide", guide, str(i))])
+        for i, guide in enumerate([DEFAULT_GUIDE, DEFAULT_GUIDE, other])
+    ]
+    compact = compact_file_history(messages, guide=DEFAULT_GUIDE)
+    assert isinstance(compact[0].parts[0].content, str)
+    assert compact[1].parts[0].content["slug"] == DEFAULT_GUIDE.slug
+    assert compact[2].parts[0].content == other
+    assert messages[1].parts[0].content == DEFAULT_GUIDE
