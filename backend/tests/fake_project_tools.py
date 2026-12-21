@@ -25,6 +25,7 @@ from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import Literal
 
+from app.core.errors import AppError
 from app.modules.builds.schemas import BuildError
 from app.modules.checks.context import BuildOutcome, MaterialSource, SectionSpec, Snapshot
 from app.modules.checks.engine import check_project
@@ -39,7 +40,7 @@ from app.modules.projects.paths import (
     is_text_file_type,
     validate_path,
 )
-from app.modules.projects.schemas import FileInfo, FileKind, FileRole
+from app.modules.projects.schemas import FileInfo, FileKind, FileRole, ProjectKind
 from app.modules.projects.service import (
     FILE_NOT_FOUND_MESSAGE,
     GENERATED_FILE_MESSAGE,
@@ -74,6 +75,9 @@ from app.modules.projects.tools import (
     search_texts,
 )
 from app.modules.templates.schemas import TemplateSection
+from app.modules.vkr_outline.index import SourceFile, index_outline, is_outline_source
+from app.modules.vkr_outline.schemas import VkrOutline, VkrSearchOut
+from app.modules.vkr_outline.search import search_outline
 
 MATERIALS_DIR = "materials/"
 MATERIALS_ONLY_READ_MESSAGE = "Материалы меняет только студент, ИИ их только читает"
@@ -188,12 +192,14 @@ class FakeProjectTools:
         main_file: str | None = None,
         profile: ProfileOut | None = None,
         actor: Actor = "ai",
+        kind: ProjectKind = "lab",
         checks: Collection[CheckId] = CHECK_IDS,
         build_logs: Mapping[uuid.UUID, bytes] | None = None,
     ) -> None:
         self.calls: list[str] = []
         self.locked = False
         self.actor = actor
+        self._kind = kind
         self._entries: dict[str, _Entry] = {}
         self._materials: dict[str, FakeMaterial] = {}
         self._last_version = 0
@@ -252,6 +258,44 @@ class FakeProjectTools:
             (path, entry.text) for path, entry in self._entries.items() if entry.text is not None
         ]
         return search_texts(texts, query, max_results)
+
+    def _outline_sources(self) -> dict[str, SourceFile]:
+        if self._kind != "vkr":
+            raise ToolError(
+                ToolErrorCode.VALIDATION_ERROR, "Карта доступна только для проекта ВКР."
+            )
+        return {
+            path: SourceFile(entry.text, entry.version)
+            for path, entry in self._entries.items()
+            if entry.role == "source"
+            and entry.text is not None
+            and is_outline_source(path, self._main_file)
+        }
+
+    async def get_vkr_outline(self) -> VkrOutline:
+        self.calls.append("get_vkr_outline")
+        return index_outline(self._main_file, self._outline_sources())
+
+    async def search_vkr_sources(
+        self,
+        query: str,
+        max_results: int = DEFAULT_MAX_RESULTS,
+        *,
+        section_id: str | None = None,
+        source_revision: str | None = None,
+    ) -> VkrSearchOut:
+        self.calls.append("search_vkr_sources")
+        try:
+            return search_outline(
+                self._main_file,
+                self._outline_sources(),
+                query,
+                max_results,
+                section_id=section_id,
+                source_revision=source_revision,
+            )
+        except AppError as error:
+            raise ToolError(ToolErrorCode(error.code.value), error.message, error.details) from None
 
     async def write_file(self, path: str, content: str) -> FileInfo:
         """Порядок проверок — как у записи файла в сервисе (write_text_file)."""

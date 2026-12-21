@@ -1,0 +1,74 @@
+name: Находка проверки
+description: Ошибка или затруднение при итоговой проверке BlaBlaTex
+labels: ["check"]
+body:
+  - type: markdown
+    attributes:
+      value: Одна находка на задачу. Удалите ФИО, ключи и токены. Не прикладывайте студенческие работы или закрытые материалы.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Зона
+      multiple: true
+      options: [Бэкенд, Компилятор, Фронтенд, Шаблоны, ИИ, MCP, Выпуск, Документация]
+    validations:
+      required: true
+  - type: dropdown
+    id: channel
+    attributes:
+      label: Где обнаружено
+      options: [Сайт, MCP, Установка, Автотесты, Ревью]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Версия или SHA
+    validations:
+      required: true
+  - type: textarea
+    id: scenario
+    attributes:
+      label: Кейс и условия
+      description: Укажите окружение, шаблон и модель, если они влияют на результат.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги воспроизведения
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ожидаемый результат
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Фактический результат
+    validations:
+      required: true
+  - type: dropdown
+    id: blocker
+    attributes:
+      label: Мешает закончить отчёт?
+      options: ["Да", "Нет", "Пока неизвестно"]
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Обезличенные доказательства
+      description: Приложите безопасный фрагмент лога, скриншот или описание наблюдения.
+    validations:
+      required: true
+  - type: input
+    id: test
+    attributes:
+      label: Ссылка на тест или сценарий
+      placeholder: "Например, #141, шаг S06"
+    validations:
+      required: true

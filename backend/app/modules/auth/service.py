@@ -147,6 +147,34 @@ async def login(session: AsyncSession, email: str, password: str) -> tuple[User,
     return user, token
 
 
+async def set_teacher_role(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Назначает роль существующему студенту; повтор безопасен для преподавателя."""
+    result = await session.scalar(
+        update(User)
+        .where(User.id == user_id, User.role.in_(("student", "teacher")))
+        .values(role="teacher")
+        .returning(User.id)
+    )
+    await session.commit()
+    return result is not None
+
+
+async def lock_user_reference(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Удерживает пользователя для записи со ссылкой на него до конца транзакции."""
+    current = await session.scalar(
+        select(User.id).where(User.id == user_id).with_for_update(read=True, key_share=True)
+    )
+    return current is not None
+
+
+async def lock_user_quota_claim(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Сериализует короткие операции получения прогона для одного пользователя."""
+    current = await session.scalar(
+        select(User.id).where(User.id == user_id).with_for_update(key_share=True)
+    )
+    return current is not None
+
+
 async def delete_user(session: AsyncSession, user_id: uuid.UUID) -> None:
     """Удаляет пользователя. Его сессии, токены, профиль, ключ LLM и проекты со всем
     содержимым база удаляет сама (ON DELETE CASCADE), у расхода usage обнуляет user_id.

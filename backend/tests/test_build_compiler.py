@@ -33,14 +33,16 @@ from app.modules.builds.compiler import (
 )
 from app.modules.builds.dependencies import get_api_compiler
 from app.modules.builds.models import Build
-from app.modules.builds.service import pack_project, queue_build, run_queued_build
+from app.modules.builds.service import latest_build, pack_project, queue_build, run_queued_build
 from app.modules.profiles.models import Profile
 from app.modules.projects import service as projects_service
 from app.modules.projects.models import File, Project
 from app.modules.projects.paths import HANDOUT_PATH, SLIDE_CONTENT_PATH, SLIDES_PATH
-from app.modules.templates.meta import render_meta
+from app.modules.templates.meta import LIBRARY_META_HOOK, render_meta
 from app.modules.templates.registry import META_FILE, Template, load_templates
 from app.modules.templates.service import CLASS_MACROS
+from app.modules.vkr_outline.pdf import resolve_page
+from app.modules.vkr_outline.service import get_outline
 from tests.build_worker import BuildWorker
 from tests.fake_events import FakeEvents
 from tests.file_samples import PDF
@@ -187,6 +189,50 @@ async def test_listing_by_bbtcode_hint_keeps_first_code_line(
     assert "print(222)" in text
 
 
+@pytest.mark.parametrize("inline", [False, True])
+async def test_listing_caption_stays_with_first_line(
+    compiler: CompilerClient, inline: bool
+) -> None:
+    # У второго листинга подпись помещалась внизу страницы, а код уходил на следующую (#199).
+    source = r"""\documentclass{mtuci-report}
+\begin{document}
+\vspace*{600pt}
+\bbtCodeFile[python,lines=1]{code.py}{Первый листинг}{}
+"""
+    if inline:
+        source += r"""\begin{bbtcode}{python}{Второй листинг}{}
+print("SECONDLINE")
+print("THIRDLINE")
+\end{bbtcode}
+"""
+    else:
+        source += r"\bbtCodeFile[python,lines=2-3]{code.py}{Второй листинг}{}" + "\n"
+    source += r"""\clearpage
+\bbtCodeFile[python]{long.py}{Длинный листинг}{}
+\end{document}
+"""
+    code = b'print("FIRSTLINE")\nprint("SECONDLINE")\nprint("THIRDLINE")\n'
+    long_code = "\n".join(f'print("ROW{number:03}")' for number in range(80)).encode()
+    shared_class = (TEMPLATES_DIR / "_shared" / "mtuci-report.cls").read_bytes()
+    archive = pack_project(
+        [
+            ("main.tex", source.encode()),
+            ("code.py", code),
+            ("long.py", long_code),
+            ("mtuci-report.cls", shared_class),
+        ]
+    )
+    result = await compiler.compile(archive, main="main.tex", engine="xelatex")
+    assert result.status == "ok" and result.pdf is not None, result.log[-4000:]
+    pages = extract_text(io.BytesIO(result.pdf)).split("\f")
+    [caption_page] = [page for page in pages if "Второй листинг" in page]
+    assert "SECONDLINE" in caption_page
+    [long_first] = [index for index, page in enumerate(pages) if "ROW000" in page]
+    [long_last] = [index for index, page in enumerate(pages) if "ROW079" in page]
+    assert "Длинный листинг" in pages[long_first]
+    assert long_first < long_last
+
+
 async def test_api_serves_pdf_built_by_real_compiler(
     user_client: AsyncClient,
     build_worker: BuildWorker,
@@ -272,6 +318,118 @@ async def _document_pdf(
     return pdf.content
 
 
+@pytest.mark.parametrize("meta_in_body", [False, True], ids=["preamble", "body"])
+async def test_mtuci_vkr_builds_library_with_saved_manual_bibliography(
+    app: FastAPI,
+    user_client: AsyncClient,
+    build_worker: BuildWorker,
+    compiler: CompilerClient,
+    meta_in_body: bool,
+) -> None:
+    app.state.templates = load_templates(TEMPLATES_DIR)
+    build_worker.compiler = compiler
+    response = await user_client.post(
+        "/api/v1/projects",
+        json={"title": "Черновик с библиотекой", "template_slug": "mtuci-vkr", "fields": {}},
+    )
+    assert response.status_code == 201, response.text
+    project_id = uuid.UUID(response.json()["id"])
+    project = f"/api/v1/projects/{project_id}"
+
+    # У раннего проекта T5.3 не было подключения библиотеки. В варианте с meta.tex
+    # в теле есть ещё старое подключение из первой версии B5.4 — его нужно заменить.
+    previous_hook = (
+        r"\ifdefined\addbibresource\IfFileExists{vkr/library.bib}"
+        r"{\addbibresource{vkr/library.bib}}{}\fi"
+    )
+    meta = await projects_service.read_text_file(build_worker.session, project_id, META_FILE)
+    assert meta.content is not None
+    await projects_service.write_generated_file(
+        build_worker.session,
+        writer(),
+        project_id,
+        META_FILE,
+        meta.content.replace(LIBRARY_META_HOOK, previous_hook if meta_in_body else ""),
+    )
+    await build_worker.session.commit()
+    assert LIBRARY_META_HOOK not in (await user_client.get(f"{project}/files/meta.tex")).text
+
+    if meta_in_body:
+        main_url = f"{project}/files/main.tex"
+        main = (await user_client.get(main_url)).text
+        moved = main.replace("\\input{meta}\n", "").replace(
+            "\\begin{document}", "\\begin{document}\n\\input{meta}"
+        )
+        saved = await user_client.put(
+            main_url, content=moved, headers={"Content-Type": "text/plain"}
+        )
+        assert saved.status_code == 200, saved.text
+
+    bibliographic_text = b"@book{old, title={Existing bibliography entry}, date={2021}}\n"
+    old = await user_client.put(
+        f"{project}/files/references.bib",
+        content=bibliographic_text,
+        headers={"Content-Type": "text/plain"},
+    )
+    assert old.status_code == 200, old.text
+
+    keys = []
+    for title in ("Opening { brace", "Closing } brace"):
+        created = await user_client.post(
+            f"{project}/vkr/sources",
+            json={
+                "source": {
+                    "method": "manual",
+                    "record": {
+                        "kind": "book",
+                        "title": title,
+                        "authors": ["Food and Agriculture Organization", "Иванов, Иван"],
+                        "year": 2025,
+                    },
+                }
+            },
+        )
+        assert created.status_code == 200, created.text
+        keys.append(created.json()["cite_key"])
+    updated_meta = (await user_client.get(f"{project}/files/meta.tex")).text
+    assert LIBRARY_META_HOOK in updated_meta and previous_hook not in updated_meta
+    references = ", ".join(rf"\cite{{{key}}}" for key in [*keys, "old"])
+    citations = await user_client.put(
+        f"{project}/files/sections/analysis.tex",
+        content=rf"\section{{Анализ предметной области}} Ссылки {references}.",
+        headers={"Content-Type": "text/plain"},
+    )
+    assert citations.status_code == 200, citations.text
+    pdf = await _document_pdf(user_client, build_worker, project, "main")
+    text = " ".join(extract_text(io.BytesIO(pdf)).split())
+    assert all(f"[{number}]" in text for number in (1, 2, 3))
+    assert "Existing bibliography entry" in text
+    assert "Opening { brace" in text
+    assert "Closing } brace" in text
+    assert "Food and Agriculture Organization" in text
+    assert (await user_client.get(f"{project}/files/references.bib")).content == bibliographic_text
+
+
+async def test_mtuci_vkr_builds_an_empty_draft(
+    app: FastAPI, user_client: AsyncClient, build_worker: BuildWorker, compiler: CompilerClient
+) -> None:
+    app.state.templates = load_templates(TEMPLATES_DIR)
+    build_worker.compiler = compiler
+    response = await user_client.post(
+        "/api/v1/projects",
+        json={"title": "Черновик ВКР", "template_slug": "mtuci-vkr", "fields": {}},
+    )
+    assert response.status_code == 201, response.text
+    project = f"/api/v1/projects/{response.json()['id']}"
+    pdf = await _document_pdf(user_client, build_worker, project, "main")
+    pages = extract_text(io.BytesIO(pdf)).split("\f")
+    assert "ВЫПУСКНАЯ КВАЛИФИКАЦИОННАЯ РАБОТА" in " ".join(pages[0].split())
+    assert "ЗАДАНИЕ" in pages[1]
+    assert "Задание принял к исполнению" in pages[2]
+    assert pages[6].splitlines()[0] == "СОДЕРЖАНИЕ"
+    assert pages[6].strip().splitlines()[-1] == "7"
+
+
 @pytest.mark.parametrize(
     "topic",
     [
@@ -345,6 +503,7 @@ async def test_thesis_front_matter_page_order(
     build_worker: BuildWorker,
     compiler: CompilerClient,
     document: BuildDocument,
+    db_session: AsyncSession,
 ) -> None:
     app.state.templates = load_templates(TEMPLATE_FIXTURES / "_b52")
     build_worker.compiler = compiler
@@ -358,7 +517,17 @@ async def test_thesis_front_matter_page_order(
         },
     )
     assert response.status_code == 201, response.text
-    project = f"/api/v1/projects/{response.json()['id']}"
+    pid = uuid.UUID(response.json()["id"])
+    project = f"/api/v1/projects/{pid}"
+    source_url = f"{project}/files/chapters/first.tex"
+    heading = "Outline target"
+    source = await user_client.get(source_url)
+    written = await user_client.put(
+        source_url,
+        content=rf"\section*{{{heading}}}" + "\nFirst chapter.\n",
+        headers={"If-Match": source.headers["etag"], "Content-Type": "text/plain"},
+    )
+    assert written.status_code == 200, written.text
     signed_pages = {
         "title": "SignedTitle",
         "assignment": r"SignedAssignment\newpage AssignmentContinued",
@@ -405,7 +574,116 @@ async def test_thesis_front_matter_page_order(
     )
     assert lines[: len(front)] == front
     assert lines[len(front)] == ["Contents", str(len(front) + 1)]
-    assert lines[len(front) + 1][-1] == str(len(front) + 2)
+    first_page = len(front) + 2
+    assert lines[first_page - 1][-1] == str(first_page)
+    assert heading in lines[first_page - 1]
+    build = await latest_build(db_session, pid, document=document, status="ok")
+    saved = await projects_service.get_project(db_session, pid)
+    assert build is not None and saved is not None
+    outline = await get_outline(db_session, saved)
+    section = outline.sections[0]
+    assert section.title == heading
+    page = await resolve_page(
+        build_worker.storage,
+        compiler,
+        build,
+        outline,
+        section_id=section.section_id,
+        source_revision=outline.source_revision,
+    )
+    assert (page.status, page.first_page, page.build_id) == ("mapped", first_page, build.id)
+
+
+async def test_mtuci_vkr_builds_both_documents_with_scans(
+    app: FastAPI, user_client: AsyncClient, build_worker: BuildWorker, compiler: CompilerClient
+) -> None:
+    app.state.templates = load_templates(TEMPLATES_DIR)
+    build_worker.compiler = compiler
+    response = await user_client.post(
+        "/api/v1/projects",
+        json={
+            "title": "Синтетическая записка",
+            "template_slug": "mtuci-vkr",
+            "fields": {},
+            "vkr": {
+                "title": {"topic": "Проектирование журнала", "supervisor": "М. О. Кузнецова"},
+                "assignment": {
+                    "rows": [
+                        {
+                            "question": "Проверка синтетического журнала",
+                            "volume_percent": 60,
+                            "due_date": "2026-05-29",
+                        }
+                    ]
+                },
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    project = f"/api/v1/projects/{response.json()['id']}"
+    example = TEMPLATES_DIR / "_examples" / "vkr-thesis"
+    for path in sorted(example.rglob("*")):
+        relative = path.relative_to(example).as_posix()
+        if not path.is_file() or relative.split("/")[0] not in {
+            "sections",
+            "figures",
+            "references.bib",
+        }:
+            continue
+        url = f"{project}/files/{relative}"
+        old = await user_client.get(url)
+        assert old.status_code in (200, 404), old.text
+        exists = old.status_code == 200
+        condition = {"If-Match": old.headers["etag"]} if exists else {"If-None-Match": "*"}
+        written = await user_client.put(
+            url, content=path.read_bytes(), headers={"Content-Type": "text/plain", **condition}
+        )
+        assert written.status_code == (200 if exists else 201), written.text
+
+    scans = {
+        "title": ["SignedTitle"],
+        "assignment": ["SignedAssignmentA", "SignedAssignmentB", "SignedAssignmentC"],
+        "supervisor_review": ["SignedSupervisorReview"],
+        "review": ["SignedReview"],
+    }
+    for slot, labels in scans.items():
+        tex = (
+            r"\documentclass[a4paper]{article}\pagestyle{empty}\begin{document}"
+            + r"\newpage ".join(labels)
+            + r"\end{document}"
+        )
+        scan = await compiler.compile(
+            pack_project([("scan.tex", tex.encode())]), main="scan.tex", engine="xelatex"
+        )
+        assert scan.status == "ok" and scan.pdf is not None, scan.log[-4000:]
+        upload = await user_client.put(
+            f"{project}/vkr/scans/{slot}", files={"file": (f"{slot}.pdf", scan.pdf)}
+        )
+        assert upload.status_code == 200, upload.text
+
+    printed = await _document_pdf(user_client, build_worker, project, "main")
+    electronic = await _document_pdf(user_client, build_worker, project, "electronic")
+    print_pages = extract_text(io.BytesIO(printed)).strip("\f").split("\f")
+    electronic_pages = extract_text(io.BytesIO(electronic)).strip("\f").split("\f")
+    signed_pages = [label for labels in scans.values() for label in labels]
+    assert len(electronic_pages) == len(print_pages) + 1
+    assert [page.strip() for page in electronic_pages[:6]] == signed_pages
+    assert "Проектирование журнала" in print_pages[0]
+    assert "Проверка синтетического журнала" in print_pages[1]
+    assert "29.05.2026" in print_pages[1]
+    assert "Задание принял к исполнению" in print_pages[2]
+    assert "ОТЗЫВ РУКОВОДИТЕЛЯ" in print_pages[3]
+    assert "РЕЦЕНЗИЯ" in print_pages[4]
+    assert all(label not in "".join(print_pages) for label in signed_pages)
+
+    for pages, contents, chapter in [(print_pages, 7, 9), (electronic_pages, 8, 10)]:
+        assert "АННОТАЦИЯ" in pages[contents - 2]
+        assert pages[contents - 1].startswith("СОДЕРЖАНИЕ")
+        assert pages[contents - 1].strip().splitlines()[-1] == str(contents)
+        assert "Анализ предметной области" in pages[chapter - 1]
+        assert pages[chapter - 1].strip().splitlines()[-1] == str(chapter)
+        for page in pages[: contents - 1]:
+            assert not any(line.strip().isdigit() for line in page.splitlines())
 
 
 async def test_defense_documents_compile_the_same_slides_from_different_main_files(

@@ -9,7 +9,14 @@ from typing import Any, cast
 from uuid import uuid4
 
 import pytest
-from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 from pydantic_ai.usage import RequestUsage
 
@@ -152,6 +159,62 @@ async def test_sections_are_written_compiled_and_checked(monkeypatch: pytest.Mon
         i for i, call in enumerate(tools.calls) if call == "compile"
     )
     assert "Проверки:" in result.text and result.text == request.events.text
+
+
+async def test_confirmed_scope_reaches_only_its_section(monkeypatch: pytest.MonkeyPatch) -> None:
+    sql, guide = "materials/work.sql", "materials/guide.txt"
+    source = "CREATE TABLE student_marks (id INT);"
+    example = "Пример: CREATE TABLE shop (id INT);"
+    tools = make_tools(
+        materials={
+            sql: FakeMaterial(content=source, text=source),
+            guide: FakeMaterial(content=example, text=example),
+        }
+    )
+    request = make_request(tools, "one", "two")
+    assert request.plan
+    task, other = request.plan.sections
+    task.materials = [guide, sql]
+    task.note = "Практика по student_marks. Магазины только для примера."
+    other.materials = [guide]
+    prompts: list[str] = []
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | DeltaToolCalls]:
+        replies = {
+            part.tool_call_id: part.content
+            for part in messages[-1].parts
+            if isinstance(part, ToolReturnPart)
+        }
+        if not replies:
+            prompts.append(prompt_text(messages))
+            yield {
+                i: DeltaToolCall("read_material", json.dumps({"path": path}), tool_call_id=path)
+                for i, path in enumerate((guide, sql))
+            }
+            return
+        assert replies[guide].text == example
+        if len(prompts) == 1:
+            assert replies[sql].text == source
+        else:
+            assert isinstance(replies[sql], str) and source not in replies[sql]
+        yield "Сверка завершена."
+
+    monkeypatch.setattr(
+        runner, "get_model", lambda role, key: FunctionModel(stream_function=stream)
+    )
+    result = await runner.run_agent(request)
+    assert result.status == "done"
+    first, second = prompts
+    instructions, data = first.split("Данные раздела в JSON: ")
+    section = json.loads(data)
+    assert section["note"] == task.note
+    assert section["materials"] == [guide, sql]
+    assert task.note not in second and sql not in second
+    assert "note" in instructions and "пример" in instructions
+    assert "имена таблиц" in instructions and "уточни" in instructions
+    assert "повторный эксперимент" in instructions
 
 
 async def test_vision_cost_accumulates_across_sections(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -685,3 +748,50 @@ async def test_material_scope_and_chunks() -> None:
         await scoped.read_file("materials/two.txt")
     with pytest.raises(ToolError):
         await scoped.get_image("materials/two.txt")
+
+
+async def test_section_reads_measurements_across_pages_and_requests_missing_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pydantic_ai.messages import ToolReturnPart
+
+    path = "materials/results.json"
+    classes = ("sorted", "random", "reverse")
+    measurements = {
+        "time": {
+            "insertion": {key: [[500, 0.001]] for key in classes},
+            "quick": {key: [[3000, 0.002]] for key in classes},
+        },
+        "counters": {"insertion": {key: [[500, 499, 0]] for key in classes}},
+    }
+    text = json.dumps(measurements).replace('"quick"', " " * 20000 + '"quick"')
+    tools = make_tools(materials={path: FakeMaterial(content=text, text=text)})
+    request = make_request(tools, "one")
+    assert request.plan
+    request.plan.sections[0].materials = [path]
+    chunks: list[str] = []
+    question = "Пришлите вывод запуска с порядком меток для проверки устойчивости."
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | DeltaToolCalls]:
+        assert info.instructions and "спроси в чате" in info.instructions
+        offset = 0
+        for part in messages[-1].parts:
+            if isinstance(part, ToolReturnPart):
+                page = part.content
+                chunks.append(page.text)
+                offset = page.offset + len(page.text)
+                if offset == page.total:
+                    yield question
+                    return
+        args = json.dumps({"path": path, "offset": offset})
+        yield {0: DeltaToolCall("read_material", args, tool_call_id=f"read-{offset}")}
+
+    monkeypatch.setattr(
+        runner, "get_model", lambda role, key: FunctionModel(stream_function=stream)
+    )
+    result = await runner.run_agent(request)
+    assert len(chunks) == 2 and json.loads("".join(chunks)) == measurements
+    assert question in result.text and question in request.events.text
+    assert "write_file" not in tools.calls and "edit_file" not in tools.calls

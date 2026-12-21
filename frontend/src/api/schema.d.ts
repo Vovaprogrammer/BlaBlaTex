@@ -597,6 +597,250 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{pid}/vkr/outline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Outline
+         * @description Оглавление и контекст текущих сохранённых исходников, в том числе до первой сборки.
+         */
+        get: operations["get_vkr_outline_api_v1_projects__pid__vkr_outline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/outline/{section_id}/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Page
+         * @description Первая физическая страница раздела в выбранном PDF пояснительной записки.
+         */
+        get: operations["get_vkr_page_api_v1_projects__pid__vkr_outline__section_id__page_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Vkr Sources
+         * @description Подстрока в исходниках карты с диапазонами глав и подразделов.
+         */
+        get: operations["search_vkr_sources_api_v1_projects__pid__vkr_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/imports/docx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Vkr Docx
+         * @description Поставить документ Word в очередь импорта.
+         */
+        post: operations["upload_vkr_docx_api_v1_projects__pid__vkr_imports_docx_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/imports/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Paste Vkr Text
+         * @description Подготовить черновик из обычного текста.
+         */
+        post: operations["paste_vkr_text_api_v1_projects__pid__vkr_imports_text_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/imports/{import_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Import
+         * @description Получить состояние импорта и отчёт о переносе.
+         */
+        get: operations["get_vkr_import_api_v1_projects__pid__vkr_imports__import_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/imports/{import_id}/previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Vkr Import
+         * @description Подготовить правки для выбранного режима и исходной редакции.
+         */
+        post: operations["preview_vkr_import_api_v1_projects__pid__vkr_imports__import_id__previews_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/imports/{import_id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Apply Vkr Import
+         * @description Применить подтверждённый предпросмотр одной записью истории.
+         */
+        put: operations["apply_vkr_import_api_v1_projects__pid__vkr_imports__import_id__apply_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Vkr Proposals
+         * @description Предложения проекта, новые первыми.
+         */
+        get: operations["list_vkr_proposals_api_v1_projects__pid__vkr_proposals_get"];
+        put?: never;
+        /**
+         * Create Vkr Proposal
+         * @description Сохранить базовую редакцию и поставить предложение в очередь.
+         */
+        post: operations["create_vkr_proposal_api_v1_projects__pid__vkr_proposals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/proposals/{proposal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Proposal
+         * @description Отчёт, состояние черновой сборки и фрагменты предложения.
+         */
+        get: operations["get_vkr_proposal_api_v1_projects__pid__vkr_proposals__proposal_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/proposals/{proposal_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Proposal Preview
+         * @description PDF черновой сборки, если он получен.
+         */
+        get: operations["get_vkr_proposal_preview_api_v1_projects__pid__vkr_proposals__proposal_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/proposals/{proposal_id}/hunks/{hunk_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Decide Vkr Proposal Hunk
+         * @description Принять или отклонить один фрагмент предложения.
+         */
+        put: operations["decide_vkr_proposal_hunk_api_v1_projects__pid__vkr_proposals__proposal_id__hunks__hunk_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/changesets/{cid}/diff": {
         parameters: {
             query?: never;
@@ -1043,6 +1287,654 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{pid}/vkr/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Sources
+         * @description Библиотека проекта.
+         */
+        get: operations["list_sources_api_v1_projects__pid__vkr_sources_get"];
+        put?: never;
+        /**
+         * Add Source
+         * @description Добавляет подтверждённую запись или возвращает существующую.
+         */
+        post: operations["add_source_api_v1_projects__pid__vkr_sources_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/sources/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Sources
+         * @description Поиск в Crossref и OpenAlex по DOI, ISBN или названию.
+         */
+        get: operations["search_sources_api_v1_projects__pid__vkr_sources_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/sources/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Source
+         * @description Предпросмотр записи из каталога, с сайта или из PDF.
+         */
+        post: operations["resolve_source_api_v1_projects__pid__vkr_sources_resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/sources/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Source
+         * @description Запись библиотеки по идентификатору.
+         */
+        get: operations["get_source_api_v1_projects__pid__vkr_sources__source_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Source
+         * @description Удаляет запись библиотеки.
+         */
+        delete: operations["delete_source_api_v1_projects__pid__vkr_sources__source_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Source
+         * @description Заменяет библиографические поля или связь с PDF.
+         */
+        patch: operations["update_source_api_v1_projects__pid__vkr_sources__source_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Vkr Comments
+         * @description Перечислить замечания ко всем версиям от новых к старым.
+         */
+        get: operations["list_vkr_comments_api_v1_projects__pid__vkr_comments_get"];
+        put?: never;
+        /**
+         * Create Vkr Comment
+         * @description Оставить замечание к отправленной версии.
+         */
+        post: operations["create_vkr_comment_api_v1_projects__pid__vkr_comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/comments/{cid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Comment
+         * @description Прочитать замечание вместе с ответами.
+         */
+        get: operations["get_vkr_comment_api_v1_projects__pid__vkr_comments__cid__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/comments/{cid}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reply To Vkr Comment
+         * @description Добавить ответ от имени студента или руководителя.
+         */
+        post: operations["reply_to_vkr_comment_api_v1_projects__pid__vkr_comments__cid__replies_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/comments/{cid}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Vkr Comment Status
+         * @description Отметить исправление, закрыть или открыть замечание снова.
+         */
+        put: operations["set_vkr_comment_status_api_v1_projects__pid__vkr_comments__cid__status_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/comments/{cid}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Vkr Suggestion
+         * @description Применить предложенную формулировку в подтверждённой редакции черновика.
+         */
+        post: operations["apply_vkr_suggestion_api_v1_projects__pid__vkr_comments__cid__apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Activity
+         * @description Прочитать счётчики и курсор событий проверки работы.
+         */
+        get: operations["get_vkr_activity_api_v1_projects__pid__vkr_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/activity/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Read Vkr Activity
+         * @description Отметить события проверки до курсора включительно.
+         */
+        put: operations["read_vkr_activity_api_v1_projects__pid__vkr_activity_read_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vkr/activity/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vkr Activity Events
+         * @description Личный поток сигналов для обновления счётчиков проверки и очереди ИИ.
+         */
+        get: operations["vkr_activity_events_api_v1_vkr_activity_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/ai/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Vkr Ai Job
+         * @description Запросить действие или получить готовый результат для той же редакции.
+         */
+        post: operations["request_vkr_ai_job_api_v1_projects__pid__vkr_ai_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/ai/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Ai Job
+         * @description Узнать место в очереди и результат своего запроса.
+         */
+        get: operations["get_vkr_ai_job_api_v1_projects__pid__vkr_ai_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Vkr Submissions
+         * @description Перечислить отправки работы от новых к старым.
+         */
+        get: operations["list_vkr_submissions_api_v1_projects__pid__vkr_submissions_get"];
+        put?: never;
+        /**
+         * Create Vkr Submission
+         * @description Отправить собранную редакцию ВКР руководителю.
+         */
+        post: operations["create_vkr_submission_api_v1_projects__pid__vkr_submissions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/submissions/{sid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Submission
+         * @description Прочитать отправленную версию и карту её глав.
+         */
+        get: operations["get_vkr_submission_api_v1_projects__pid__vkr_submissions__sid__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/submissions/{sid}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Submission Pdf
+         * @description Скачать зафиксированный PDF записки или презентации.
+         */
+        get: operations["get_vkr_submission_pdf_api_v1_projects__pid__vkr_submissions__sid__pdf_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/submissions/{sid}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Submission Report
+         * @description Скачать JSON-отчёт проверок этой отправки.
+         */
+        get: operations["get_vkr_submission_report_api_v1_projects__pid__vkr_submissions__sid__report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/submissions/{sid}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Review Vkr Submission
+         * @description Принять отправленную версию или вернуть её на доработку.
+         */
+        put: operations["review_vkr_submission_api_v1_projects__pid__vkr_submissions__sid__review_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/submissions/{sid}/chapters/{section_id}/ok": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark Vkr Chapter Ok
+         * @description Поставить отметку «глава ок» на отправленной редакции.
+         */
+        put: operations["mark_vkr_chapter_ok_api_v1_projects__pid__vkr_submissions__sid__chapters__section_id__ok_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/comparisons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare Vkr Submissions
+         * @description Сравнить две отправки пояснительной записки.
+         */
+        post: operations["compare_vkr_submissions_api_v1_projects__pid__vkr_comparisons_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/comparisons/{comparison_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vkr Comparison
+         * @description Прочитать сохранённое сравнение и состояние его PDF.
+         */
+        get: operations["get_vkr_comparison_api_v1_projects__pid__vkr_comparisons__comparison_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/comparisons/{comparison_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Vkr Comparison Pdf
+         * @description Скачать PDF сравнения двух отправок.
+         */
+        get: operations["download_vkr_comparison_pdf_api_v1_projects__pid__vkr_comparisons__comparison_id__pdf_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/comparisons/{comparison_id}/pdf/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Vkr Comparison Pdf
+         * @description Повторить сборку PDF после сбоя указанной попытки.
+         */
+        post: operations["retry_vkr_comparison_pdf_api_v1_projects__pid__vkr_comparisons__comparison_id__pdf_retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/supervision/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Supervisor Profile
+         * @description Прочитать профиль и текущий код руководителя.
+         */
+        get: operations["get_supervisor_profile_api_v1_supervision_profile_get"];
+        /**
+         * Save Supervisor Profile
+         * @description Заполнить или обновить профиль руководителя.
+         */
+        put: operations["save_supervisor_profile_api_v1_supervision_profile_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/supervision/code/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate Supervisor Code
+         * @description Выдать новый код руководителя.
+         */
+        post: operations["rotate_supervisor_code_api_v1_supervision_code_rotate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/supervision/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Supervised Projects
+         * @description Показать карточки работ, связанных с текущим руководителем.
+         */
+        get: operations["list_supervised_projects_api_v1_supervision_projects_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/supervision/links/{link_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unlink Supervised Project
+         * @description Отвязать работу со стороны руководителя.
+         */
+        delete: operations["unlink_supervised_project_api_v1_supervision_links__link_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/supervisor/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Project Supervisor
+         * @description Посмотреть профиль по коду и получить подтверждение для проекта.
+         */
+        post: operations["preview_project_supervisor_api_v1_projects__pid__vkr_supervisor_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/supervisor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Project Supervisor
+         * @description Прочитать действующую связь проекта.
+         */
+        get: operations["get_project_supervisor_api_v1_projects__pid__vkr_supervisor_get"];
+        /**
+         * Confirm Project Supervisor
+         * @description Подтвердить привязку руководителя.
+         */
+        put: operations["confirm_project_supervisor_api_v1_projects__pid__vkr_supervisor_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/vkr/supervisor/{link_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unlink Project Supervisor
+         * @description Отвязать руководителя со стороны владельца.
+         */
+        delete: operations["unlink_project_supervisor_api_v1_projects__pid__vkr_supervisor__link_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1054,6 +1946,13 @@ export interface components {
              * @description Текущий пароль аккаунта
              */
             password: string;
+        };
+        /** AddReply */
+        AddReply: {
+            /** Link Id */
+            link_id?: string | null;
+            /** Text */
+            text: string;
         };
         /** ApiTokenCreate */
         ApiTokenCreate: {
@@ -1115,6 +2014,34 @@ export interface components {
              * @description Когда токеном пользовались, с точностью до часа; null — ещё ни разу
              */
             last_used_at: string | null;
+        };
+        /** Applied */
+        Applied: {
+            /**
+             * Changeset Id
+             * Format: uuid
+             */
+            changeset_id: string;
+        };
+        /** ApplySuggestion */
+        ApplySuggestion: {
+            /** Version */
+            version: number;
+            /**
+             * Confirm
+             * @constant
+             */
+            confirm: true;
+        };
+        /** Body_upload_vkr_docx_api_v1_projects__pid__vkr_imports_docx_post */
+        Body_upload_vkr_docx_api_v1_projects__pid__vkr_imports_docx_post: {
+            /** File */
+            file: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
         };
         /**
          * BuildError
@@ -1253,6 +2180,30 @@ export interface components {
             event: "build.started";
             data: components["schemas"]["BuildStartedData"];
         };
+        /** Caption */
+        Caption: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "figure" | "table";
+            /** Text */
+            text: string;
+            source: components["schemas"]["SourceRange"];
+        };
+        /** ChangesSummary */
+        ChangesSummary: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "changes_summary";
+            /**
+             * Comparison Id
+             * Format: uuid
+             */
+            comparison_id: string;
+        };
         /** ChangesetDiff */
         ChangesetDiff: {
             changeset: components["schemas"]["ChangesetOut"];
@@ -1338,6 +2289,26 @@ export interface components {
              */
             changeset_id: string;
         };
+        /** Chapter */
+        Chapter: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "chapter";
+            /** Section Id */
+            section_id: string;
+        };
+        /** ChapterSummary */
+        ChapterSummary: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "chapter_summary";
+            /** Section Id */
+            section_id: string;
+        };
         /** ChatMessageOut */
         ChatMessageOut: {
             /**
@@ -1383,10 +2354,10 @@ export interface components {
         CheckFinding: {
             /**
              * Check
-             * @description id проверки из docs/checks.md
+             * @description id проверки из docs/checks.md или docs/checks-vkr.md
              * @enum {string}
              */
-            check: "build-failed" | "section-empty" | "placeholder" | "caption-missing" | "caption-format" | "ref-broken" | "ref-missing" | "ref-after" | "listing-too-long" | "file-missing" | "code-not-in-materials" | "number-not-in-materials" | "heading-format" | "list-format" | "formula-format" | "bib-order" | "manual-formatting" | "title-empty" | "text-overflow" | "missing-glyph";
+            check: "build-failed" | "section-empty" | "placeholder" | "caption-missing" | "caption-format" | "ref-broken" | "ref-missing" | "ref-after" | "listing-too-long" | "file-missing" | "code-not-in-materials" | "number-not-in-materials" | "heading-format" | "list-format" | "formula-format" | "bib-order" | "manual-formatting" | "title-empty" | "text-overflow" | "missing-glyph" | "vkr-order" | "vkr-chapters" | "vkr-pages" | "vkr-consultant" | "vkr-assignment" | "vkr-row" | "vkr-percent" | "vkr-dates" | "vkr-intro" | "vkr-sources";
             /**
              * Level
              * @enum {string}
@@ -1415,7 +2386,7 @@ export interface components {
             place: "file" | "build" | "profile" | "fields";
             /**
              * Field
-             * @description Ключ поля профиля (group_name) или проекта (teacher) при place profile или fields, иначе null
+             * @description Ключ поля профиля (group_name), проекта (teacher) или путь в данных ВКР (assignment.rows[0].due_date) при place profile или fields, иначе null
              */
             field: string | null;
         };
@@ -1443,6 +2414,126 @@ export interface components {
              * @description Проверки по PDF сделаны или их у шаблона нет; false — сборка ещё идёт, находок по PDF в ответе нет: повторите запрос
              */
             pdf_checked: boolean;
+        };
+        /** CommentDetail */
+        CommentDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Submission Id
+             * Format: uuid
+             */
+            submission_id: string;
+            /** Author Deleted */
+            author_deleted: boolean;
+            /** Text */
+            text: string;
+            /** Suggestion */
+            suggestion: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "fixed" | "closed";
+            /** Target */
+            target: components["schemas"]["Work"] | components["schemas"]["Chapter"] | components["schemas"]["PdfPoint"];
+            /** Section Id */
+            section_id: string | null;
+            /**
+             * Latest Submission Id
+             * Format: uuid
+             */
+            latest_submission_id: string;
+            submitted: components["schemas"]["Position"];
+            draft: components["schemas"]["Position"] | null;
+            /** Can Apply */
+            can_apply: boolean;
+            /** Replies */
+            replies: components["schemas"]["ReplyOut"][];
+        };
+        /** CommentOut */
+        CommentOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Submission Id
+             * Format: uuid
+             */
+            submission_id: string;
+            /** Author Deleted */
+            author_deleted: boolean;
+            /** Text */
+            text: string;
+            /** Suggestion */
+            suggestion: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "fixed" | "closed";
+            /** Target */
+            target: components["schemas"]["Work"] | components["schemas"]["Chapter"] | components["schemas"]["PdfPoint"];
+            /** Section Id */
+            section_id: string | null;
+            /**
+             * Latest Submission Id
+             * Format: uuid
+             */
+            latest_submission_id: string;
+            submitted: components["schemas"]["Position"];
+            draft: components["schemas"]["Position"] | null;
+            /** Can Apply */
+            can_apply: boolean;
+        };
+        /** CommentPage */
+        CommentPage: {
+            /** Items */
+            items: components["schemas"]["CommentOut"][];
+            /** Has More */
+            has_more: boolean;
+        };
+        /** ContentReview */
+        ContentReview: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "content_review";
+        };
+        /** CreateComment */
+        CreateComment: {
+            /**
+             * Link Id
+             * Format: uuid
+             */
+            link_id: string;
+            /**
+             * Submission Id
+             * Format: uuid
+             */
+            submission_id: string;
+            /** Text */
+            text: string;
+            /** Target */
+            target: components["schemas"]["Work"] | components["schemas"]["Chapter"] | components["schemas"]["PdfPoint"];
+            /** Suggestion */
+            suggestion?: string | null;
         };
         /** DefenseInit */
         DefenseInit: {
@@ -1480,7 +2571,7 @@ export interface components {
          * @description Коды ошибок из таблицы architecture.md 9.2.
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "already_exists" | "revert_conflict" | "file_conflict" | "payload_too_large" | "unsupported_file_type" | "project_locked" | "quota_exceeded" | "rate_limited" | "internal" | "not_implemented";
+        ErrorCode: "validation_error" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "already_exists" | "revert_conflict" | "proposal_conflict" | "submission_conflict" | "review_conflict" | "comparison_unavailable" | "file_conflict" | "payload_too_large" | "unsupported_file_type" | "project_locked" | "quota_exceeded" | "rate_limited" | "internal" | "not_implemented";
         /** ErrorPart */
         ErrorPart: {
             /**
@@ -1701,6 +2792,13 @@ export interface components {
              */
             status: "ok";
         };
+        /** Introduction */
+        Introduction: {
+            /** Goal */
+            goal?: string | null;
+            /** Tasks */
+            tasks?: string[];
+        };
         JsonValue: unknown;
         /** LlmKeyOut */
         LlmKeyOut: {
@@ -1855,6 +2953,43 @@ export interface components {
             /** To */
             to: string;
         };
+        /** OutlineSection */
+        OutlineSection: {
+            /** Section Id */
+            section_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "chapter" | "section" | "subsection" | "subsubsection";
+            /** Title */
+            title: string;
+            heading: components["schemas"]["SourceRange"];
+            /** Ranges */
+            ranges: components["schemas"]["SourceRange"][];
+            /** Captions */
+            captions?: components["schemas"]["Caption"][];
+            /** Opening Sentences */
+            opening_sentences?: string[];
+            /** Children */
+            children?: components["schemas"]["OutlineSection"][];
+        };
+        /** PdfPoint */
+        PdfPoint: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "figure" | "pdf" | "slide" | "table";
+            /** Page */
+            page: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Quote */
+            quote?: string | null;
+        };
         /** PlanOut */
         PlanOut: {
             plan: components["schemas"]["ReportPlan"];
@@ -1963,6 +3098,20 @@ export interface components {
             event: "plan.updated";
             data: components["schemas"]["PlanUpdatedData"];
         };
+        /** Position */
+        Position: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "unmapped" | "unchanged" | "moved" | "changed" | "ambiguous" | "missing";
+            /** Path */
+            path?: string | null;
+            /** Line */
+            line?: number | null;
+            /** Version */
+            version?: number | null;
+        };
         /** ProfileOut */
         ProfileOut: {
             /** Last Name */
@@ -2018,7 +3167,7 @@ export interface components {
          * ProjectEvent
          * @description Одно событие потока; его тип — в поле event.
          */
-        ProjectEvent: components["schemas"]["FileChangedEvent"] | components["schemas"]["FileDeletedEvent"] | components["schemas"]["FileMovedEvent"] | components["schemas"]["MaterialReadyEvent"] | components["schemas"]["BuildStartedEvent"] | components["schemas"]["BuildFinishedEvent"] | components["schemas"]["RunStartedEvent"] | components["schemas"]["RunDeltaEvent"] | components["schemas"]["RunToolCallEvent"] | components["schemas"]["RunToolResultEvent"] | components["schemas"]["RunFinishedEvent"] | components["schemas"]["ProjectLockedEvent"] | components["schemas"]["ProjectUnlockedEvent"] | components["schemas"]["PlanUpdatedEvent"];
+        ProjectEvent: components["schemas"]["FileChangedEvent"] | components["schemas"]["FileDeletedEvent"] | components["schemas"]["FileMovedEvent"] | components["schemas"]["MaterialReadyEvent"] | components["schemas"]["BuildStartedEvent"] | components["schemas"]["BuildFinishedEvent"] | components["schemas"]["RunStartedEvent"] | components["schemas"]["RunDeltaEvent"] | components["schemas"]["RunToolCallEvent"] | components["schemas"]["RunToolResultEvent"] | components["schemas"]["RunFinishedEvent"] | components["schemas"]["ProjectLockedEvent"] | components["schemas"]["ProjectUnlockedEvent"] | components["schemas"]["PlanUpdatedEvent"] | components["schemas"]["VkrProposalUpdatedEvent"];
         /** ProjectList */
         ProjectList: {
             /**
@@ -2165,6 +3314,25 @@ export interface components {
              * @constant
              */
             consent: true;
+        };
+        /** ReplyOut */
+        ReplyOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Text */
+            text: string;
+            /** By Supervisor */
+            by_supervisor: boolean;
+            /** Author Deleted */
+            author_deleted: boolean;
         };
         /**
          * ReportPlan
@@ -2419,6 +3587,139 @@ export interface components {
             tokens_in: number;
             /** Tokens Out */
             tokens_out: number;
+        };
+        /** SearchLocation */
+        SearchLocation: {
+            /** Chapter Id */
+            chapter_id: string;
+            /** Section Id */
+            section_id: string;
+            source: components["schemas"]["SourceRange"];
+        };
+        /** SetStatus */
+        SetStatus: {
+            /** Link Id */
+            link_id?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "fixed" | "closed";
+        };
+        /** SourceRange */
+        SourceRange: {
+            /** Path */
+            path: string;
+            /** Start Line */
+            start_line: number;
+            /** End Line */
+            end_line: number;
+            /** Version */
+            version: number;
+        };
+        /** SupervisedProject */
+        SupervisedProject: {
+            /**
+             * Status
+             * @default not_submitted
+             * @enum {string}
+             */
+            status: "not_submitted" | "in_review" | "needs_revision" | "accepted";
+            /** Latest Submitted Id */
+            latest_submitted_id?: string | null;
+            /** Latest Reviewed Id */
+            latest_reviewed_id?: string | null;
+            /** Accepted Submission Id */
+            accepted_submission_id?: string | null;
+            /** Latest Submitted At */
+            latest_submitted_at?: string | null;
+            /**
+             * Has Unreviewed Submission
+             * @default false
+             */
+            has_unreviewed_submission: boolean;
+            /**
+             * Link Id
+             * Format: uuid
+             */
+            link_id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Title */
+            title: string;
+            /** Student Full Name */
+            student_full_name: string;
+            /** Student Group */
+            student_group: string;
+            activity: components["schemas"]["VkrActivity"];
+        };
+        /** SupervisedProjects */
+        SupervisedProjects: {
+            /** Items */
+            items: components["schemas"]["SupervisedProject"][];
+            /** Has More */
+            has_more: boolean;
+        };
+        /** SupervisorCode */
+        SupervisorCode: {
+            /** Code */
+            code: string;
+        };
+        /** SupervisorConfirmation */
+        SupervisorConfirmation: {
+            /**
+             * Preview Id
+             * Format: uuid
+             */
+            preview_id: string;
+        };
+        /** SupervisorLink */
+        SupervisorLink: {
+            /**
+             * Link Id
+             * Format: uuid
+             */
+            link_id: string;
+            profile: components["schemas"]["SupervisorProfile"];
+        };
+        /** SupervisorPreview */
+        SupervisorPreview: {
+            profile: components["schemas"]["SupervisorProfile"];
+            /**
+             * Preview Id
+             * Format: uuid
+             */
+            preview_id: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /** SupervisorPreviewRequest */
+        SupervisorPreviewRequest: {
+            /** Code */
+            code: string;
+        };
+        /** SupervisorProfile */
+        SupervisorProfile: {
+            /** Full Name */
+            full_name: string;
+            /** Position */
+            position: string;
+            /** Degree */
+            degree?: string | null;
+            /** Department */
+            department: string;
+        };
+        /** SupervisorSettings */
+        SupervisorSettings: {
+            profile: components["schemas"]["SupervisorProfile"] | null;
+            /** Code */
+            code: string | null;
         };
         /**
          * SyncTexBox
@@ -2720,6 +4021,83 @@ export interface components {
         ValidationErrorResponse: {
             error: components["schemas"]["ValidationErrorBody"];
         };
+        /** VkrActivity */
+        VkrActivity: {
+            /**
+             * Submissions
+             * @default 0
+             */
+            submissions: number;
+            /**
+             * Comments
+             * @default 0
+             */
+            comments: number;
+            /**
+             * Statuses
+             * @default 0
+             */
+            statuses: number;
+            /** Cursor */
+            cursor?: string | null;
+        };
+        /** VkrActivityEvent */
+        VkrActivityEvent: {
+            /** Id */
+            id: string;
+            /**
+             * Event
+             * @enum {string}
+             */
+            event: "vkr.activity.updated" | "vkr.ai.updated";
+            data: components["schemas"]["VkrActivityUpdatedData"];
+        };
+        /** VkrActivityRead */
+        VkrActivityRead: {
+            /**
+             * Through
+             * Format: uuid
+             */
+            through: string;
+        };
+        /**
+         * VkrActivityUpdatedData
+         * @description Сигнал личного потока для обновления счётчиков или очереди ИИ.
+         */
+        VkrActivityUpdatedData: Record<string, never>;
+        /** VkrAiJob */
+        VkrAiJob: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "changes_summary" | "chapter_summary" | "content_review";
+            /** Revision */
+            revision: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "done" | "failed";
+            /** Queue Position */
+            queue_position?: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Result */
+            result: string | null;
+            /** Error */
+            error: string | null;
+        };
         /** VkrAssignment */
         VkrAssignment: {
             /** Approved On */
@@ -2756,6 +4134,149 @@ export interface components {
             /** Due Date */
             due_date?: string | null;
         };
+        /** VkrCatalogResult */
+        VkrCatalogResult: {
+            /** Items */
+            items: components["schemas"]["VkrSourceCandidate"][];
+            /** Unavailable */
+            unavailable: ("crossref" | "openalex")[];
+        };
+        /** VkrCatalogSource */
+        VkrCatalogSource: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            method: "crossref" | "openalex";
+            /** External Id */
+            external_id: string;
+        };
+        /** VkrChapterChange */
+        VkrChapterChange: {
+            before: components["schemas"]["VkrComparisonChapter"] | null;
+            after: components["schemas"]["VkrComparisonChapter"] | null;
+            /** Changes */
+            changes: ("added" | "removed" | "edited" | "renamed" | "reordered" | "path_changed")[];
+            /** Ambiguous Match */
+            ambiguous_match: boolean;
+            /** Hunks */
+            hunks: components["schemas"]["VkrComparisonHunk"][];
+        };
+        /** VkrChapterOkRequest */
+        VkrChapterOkRequest: {
+            /**
+             * Link Id
+             * Format: uuid
+             */
+            link_id: string;
+        };
+        /** VkrChapterReview */
+        VkrChapterReview: {
+            /** Section Id */
+            section_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "unreviewed" | "ok" | "changed";
+            /** Reviewed Submission Id */
+            reviewed_submission_id?: string | null;
+            /** Reviewed Section Id */
+            reviewed_section_id?: string | null;
+        };
+        /** VkrComparison */
+        VkrComparison: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            before: components["schemas"]["VkrComparisonSide"];
+            after: components["schemas"]["VkrComparisonSide"];
+            /** Items */
+            items: components["schemas"]["VkrChapterChange"][];
+            pdf: components["schemas"]["VkrComparisonPdf"];
+        };
+        /** VkrComparisonChapter */
+        VkrComparisonChapter: {
+            /** Section Id */
+            section_id: string;
+            /** Title */
+            title: string;
+            /** Position */
+            position: number;
+            heading: components["schemas"]["SourceRange"];
+        };
+        /** VkrComparisonFragment */
+        VkrComparisonFragment: {
+            /** Path */
+            path: string;
+            /** Start Line */
+            start_line: number;
+            /** End Line */
+            end_line: number;
+            /** Version */
+            version: number;
+            /** Text */
+            text: string;
+        };
+        /** VkrComparisonHunk */
+        VkrComparisonHunk: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "insert" | "delete" | "replace";
+            /** Before */
+            before: components["schemas"]["VkrComparisonFragment"][];
+            /** After */
+            after: components["schemas"]["VkrComparisonFragment"][];
+        };
+        /** VkrComparisonPdf */
+        VkrComparisonPdf: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "not_needed" | "queued" | "running" | "ready" | "error" | "timeout";
+            /** Attempt Id */
+            attempt_id: string | null;
+            /** Download Url */
+            download_url: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Message */
+            message: string | null;
+        };
+        /** VkrComparisonRequest */
+        VkrComparisonRequest: {
+            /** From Submission Id */
+            from_submission_id?: string | null;
+            /** To Submission Id */
+            to_submission_id?: string | null;
+        };
+        /** VkrComparisonRetry */
+        VkrComparisonRetry: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+        };
+        /** VkrComparisonSide */
+        VkrComparisonSide: {
+            /**
+             * Submission Id
+             * Format: uuid
+             */
+            submission_id: string;
+            /** Number */
+            number: number;
+            /** Source Revision */
+            source_revision: string;
+            /** Outline Incomplete */
+            outline_incomplete: boolean;
+        };
         /** VkrConsultant */
         VkrConsultant: {
             /** Full Name */
@@ -2775,6 +4296,433 @@ export interface components {
         VkrDataPatch: {
             title?: components["schemas"]["VkrTitle"] | null;
             assignment?: components["schemas"]["VkrAssignment"] | null;
+        };
+        /** VkrImportApplied */
+        VkrImportApplied: {
+            /**
+             * Changeset Id
+             * Format: uuid
+             */
+            changeset_id: string;
+        };
+        /** VkrImportApplyRequest */
+        VkrImportApplyRequest: {
+            /**
+             * Preview Id
+             * Format: uuid
+             */
+            preview_id: string;
+        };
+        /** VkrImportChapter */
+        VkrImportChapter: {
+            /** Chapter Id */
+            chapter_id: string;
+            /** Title */
+            title: string;
+        };
+        /** VkrImportCitation */
+        VkrImportCitation: {
+            /** Number */
+            number: number;
+            /** Occurrences */
+            occurrences: number;
+            /** Reference */
+            reference: string | null;
+            /** Cite Key */
+            cite_key: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "matched" | "confirmed" | "unresolved" | "ambiguous";
+        };
+        /** VkrImportCitationChoice */
+        VkrImportCitationChoice: {
+            /** Number */
+            number: number;
+            /** Cite Key */
+            cite_key: string;
+        };
+        /** VkrImportDetail */
+        VkrImportDetail: {
+            /**
+             * Import Id
+             * Format: uuid
+             */
+            import_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "ready" | "failed" | "applied";
+            report: components["schemas"]["VkrImportReport"] | null;
+            /** Error */
+            error: string | null;
+        };
+        /** VkrImportFilePreview */
+        VkrImportFilePreview: {
+            /** Path */
+            path: string;
+            /** Start Line */
+            start_line: number | null;
+            /** Before */
+            before: string | null;
+            /** After */
+            after: string | null;
+        };
+        /** VkrImportImagePreview */
+        VkrImportImagePreview: {
+            /** Path */
+            path: string;
+            /**
+             * Mime
+             * @enum {string}
+             */
+            mime: "image/png" | "image/jpeg";
+            /** Size */
+            size: number;
+        };
+        /** VkrImportInfo */
+        VkrImportInfo: {
+            /**
+             * Import Id
+             * Format: uuid
+             */
+            import_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "ready" | "failed" | "applied";
+        };
+        /** VkrImportIssue */
+        VkrImportIssue: {
+            /** Code */
+            code: string;
+            /** Location */
+            location: string;
+            /** Reason */
+            reason: string;
+        };
+        /** VkrImportPreview */
+        VkrImportPreview: {
+            /**
+             * Preview Id
+             * Format: uuid
+             */
+            preview_id: string;
+            /** Files */
+            files: components["schemas"]["VkrImportFilePreview"][];
+            /** Images */
+            images: components["schemas"]["VkrImportImagePreview"][];
+            /** Citations */
+            citations: components["schemas"]["VkrImportCitation"][];
+        };
+        /** VkrImportPreviewRequest */
+        VkrImportPreviewRequest: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "whole_thesis" | "new_chapter" | "append_chapter" | "replace_chapter";
+            /** Section Id */
+            section_id?: string | null;
+            /** Source Revision */
+            source_revision?: string | null;
+            /** Source Chapter Id */
+            source_chapter_id?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Citations */
+            citations?: components["schemas"]["VkrImportCitationChoice"][];
+        };
+        /** VkrImportReport */
+        VkrImportReport: {
+            /** Chapters */
+            chapters: components["schemas"]["VkrImportChapter"][];
+            /**
+             * Paragraphs
+             * @default 0
+             */
+            paragraphs: number;
+            /**
+             * Lists
+             * @default 0
+             */
+            lists: number;
+            /**
+             * Highlights
+             * @default 0
+             */
+            highlights: number;
+            /**
+             * Footnotes
+             * @default 0
+             */
+            footnotes: number;
+            /**
+             * Illustrations
+             * @default 0
+             */
+            illustrations: number;
+            /**
+             * Tables
+             * @default 0
+             */
+            tables: number;
+            /**
+             * Formulas
+             * @default 0
+             */
+            formulas: number;
+            /** Citations */
+            citations?: components["schemas"]["VkrImportCitation"][];
+            /** Issues */
+            issues?: components["schemas"]["VkrImportIssue"][];
+        };
+        /** VkrImportText */
+        VkrImportText: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Text */
+            text: string;
+        };
+        /** VkrManualSource */
+        VkrManualSource: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            method: "manual";
+            record: components["schemas"]["VkrSourceRecord"];
+        };
+        /** VkrOutline */
+        VkrOutline: {
+            /** Source Revision */
+            source_revision: string;
+            /** Sections */
+            sections: components["schemas"]["OutlineSection"][];
+            introduction: components["schemas"]["Introduction"];
+            /**
+             * Incomplete
+             * @default false
+             */
+            incomplete: boolean;
+        };
+        /** VkrPage */
+        VkrPage: {
+            /**
+             * Build Id
+             * Format: uuid
+             */
+            build_id: string;
+            /**
+             * Document
+             * @enum {string}
+             */
+            document: "main" | "electronic";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "mapped" | "stale" | "unavailable";
+            /** First Page */
+            first_page?: number | null;
+        };
+        /** VkrPdfSource */
+        VkrPdfSource: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            method: "pdf";
+            /** Path */
+            path: string;
+            /** Version */
+            version: number;
+        };
+        /** VkrProposal */
+        VkrProposal: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Section Id */
+            section_id: string | null;
+            /** Base Revision */
+            base_revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "done" | "failed";
+            /** Queue Position */
+            queue_position?: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Summary */
+            summary: string;
+            /** Error */
+            error: string | null;
+            build: components["schemas"]["VkrProposalBuild"] | null;
+            /** Hunks */
+            hunks: components["schemas"]["VkrProposalHunk"][];
+        };
+        /** VkrProposalBuild */
+        VkrProposalBuild: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "error" | "timeout";
+            /** Pages */
+            pages: number | null;
+            /** Errors */
+            errors: components["schemas"]["BuildError"][];
+            /** Has Pdf */
+            has_pdf: boolean;
+        };
+        /** VkrProposalCreate */
+        VkrProposalCreate: {
+            /** Text */
+            text: string;
+            /** Section Id */
+            section_id?: string | null;
+        };
+        /** VkrProposalHunk */
+        VkrProposalHunk: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Path */
+            path: string;
+            /** Start Line */
+            start_line: number | null;
+            /** Before */
+            before: string | null;
+            /** After */
+            after: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "accepted" | "rejected" | "stale";
+            /** Changeset Id */
+            changeset_id: string | null;
+        };
+        /** VkrProposalHunkDecision */
+        VkrProposalHunkDecision: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "accept" | "reject";
+        };
+        /** VkrProposalInfo */
+        VkrProposalInfo: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Section Id */
+            section_id: string | null;
+            /** Base Revision */
+            base_revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "done" | "failed";
+            /** Queue Position */
+            queue_position?: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+        };
+        /** VkrProposalList */
+        VkrProposalList: {
+            /** Items */
+            items: components["schemas"]["VkrProposalInfo"][];
+            /** Has More */
+            has_more: boolean;
+        };
+        /** VkrProposalUpdatedData */
+        VkrProposalUpdatedData: {
+            /**
+             * Proposal Id
+             * Format: uuid
+             */
+            proposal_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "done" | "failed";
+        };
+        /** VkrProposalUpdatedEvent */
+        VkrProposalUpdatedEvent: {
+            /**
+             * Id
+             * @description Номер события; с ним клиент переподключается в Last-Event-ID
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "vkr.proposal.updated";
+            data: components["schemas"]["VkrProposalUpdatedData"];
+        };
+        /** VkrReviewRequest */
+        VkrReviewRequest: {
+            /**
+             * Link Id
+             * Format: uuid
+             */
+            link_id: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "needs_revision" | "accepted";
+        };
+        /** VkrReviewSummary */
+        VkrReviewSummary: {
+            /**
+             * Status
+             * @default not_submitted
+             * @enum {string}
+             */
+            status: "not_submitted" | "in_review" | "needs_revision" | "accepted";
+            /** Latest Submitted Id */
+            latest_submitted_id?: string | null;
+            /** Latest Reviewed Id */
+            latest_reviewed_id?: string | null;
+            /** Accepted Submission Id */
+            accepted_submission_id?: string | null;
+            /** Latest Submitted At */
+            latest_submitted_at?: string | null;
+            /**
+             * Has Unreviewed Submission
+             * @default false
+             */
+            has_unreviewed_submission: boolean;
         };
         /** VkrScanList */
         VkrScanList: {
@@ -2806,6 +4754,294 @@ export interface components {
              */
             updated_at: string;
         };
+        /** VkrSearchHit */
+        VkrSearchHit: {
+            /** Path */
+            path: string;
+            /** Line */
+            line: number;
+            /** Snippet */
+            snippet: string;
+            /** Locations */
+            locations: components["schemas"]["SearchLocation"][];
+        };
+        /** VkrSearchOut */
+        VkrSearchOut: {
+            /** Source Revision */
+            source_revision: string;
+            /** Items */
+            items: components["schemas"]["VkrSearchHit"][];
+        };
+        /** VkrSourceCandidate */
+        VkrSourceCandidate: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "manual" | "crossref" | "openalex" | "website" | "pdf";
+            /** External Id */
+            external_id?: string | null;
+            record: components["schemas"]["VkrSourceRecord"];
+            /** Needs Review */
+            needs_review: boolean;
+        };
+        /** VkrSourceCreate */
+        VkrSourceCreate: {
+            /** Source */
+            source: components["schemas"]["VkrManualSource"] | components["schemas"]["VkrCatalogSource"] | components["schemas"]["VkrWebsiteSource"] | components["schemas"]["VkrPdfSource"];
+            /** Pdf Path */
+            pdf_path?: string | null;
+        };
+        /** VkrSourceList */
+        VkrSourceList: {
+            /** Items */
+            items: components["schemas"]["VkrSourceOut"][];
+        };
+        /** VkrSourceOut */
+        VkrSourceOut: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "manual" | "crossref" | "openalex" | "website" | "pdf";
+            /** External Id */
+            external_id?: string | null;
+            record: components["schemas"]["VkrSourceRecord"];
+            /** Needs Review */
+            needs_review: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Cite Key */
+            cite_key: string;
+            pdf?: components["schemas"]["VkrSourcePdf"] | null;
+        };
+        /** VkrSourcePatch */
+        VkrSourcePatch: {
+            record?: components["schemas"]["VkrSourceRecord"] | null;
+            /** Pdf Path */
+            pdf_path?: string | null;
+        };
+        /** VkrSourcePdf */
+        VkrSourcePdf: {
+            /**
+             * File Id
+             * Format: uuid
+             */
+            file_id: string;
+            /** Path */
+            path: string;
+            /** Version */
+            version: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "ready" | "failed" | "stale";
+        };
+        /**
+         * VkrSourceRecord
+         * @description Библиографические поля: неизвестные поля можно оставить пустыми.
+         */
+        VkrSourceRecord: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "book" | "article" | "standard" | "law" | "thesis" | "website";
+            /** Title */
+            title: string;
+            /** Authors */
+            authors?: string[];
+            /** Year */
+            year?: number | null;
+            /** Publication */
+            publication?: string | null;
+            /** Publisher */
+            publisher?: string | null;
+            /** Volume */
+            volume?: string | null;
+            /** Issue */
+            issue?: string | null;
+            /** Pages */
+            pages?: string | null;
+            /** Doi */
+            doi?: string | null;
+            /** Isbn */
+            isbn?: string | null;
+            /** Url */
+            url?: string | null;
+            /** Accessed On */
+            accessed_on?: string | null;
+        };
+        /** VkrSubmission */
+        VkrSubmission: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Number */
+            number: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Message */
+            message: string;
+            /** Pdfs */
+            pdfs: components["schemas"]["VkrSubmittedPdf"][];
+            /** Decision */
+            decision?: ("needs_revision" | "accepted") | null;
+            outline: components["schemas"]["VkrOutline"];
+            /** Focus Section Ids */
+            focus_section_ids: string[];
+            /** Chapters */
+            chapters: components["schemas"]["VkrChapterReview"][];
+        };
+        /** VkrSubmissionDecision */
+        VkrSubmissionDecision: {
+            /**
+             * Submission Id
+             * Format: uuid
+             */
+            submission_id: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "needs_revision" | "accepted";
+            /**
+             * Reviewed At
+             * Format: date-time
+             */
+            reviewed_at: string;
+        };
+        /** VkrSubmissionFinding */
+        VkrSubmissionFinding: {
+            /** Code */
+            code: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "error" | "warning" | "advice";
+            /** Message */
+            message: string;
+            /** File */
+            file?: string | null;
+            /** Line */
+            line?: number | null;
+            /**
+             * Blocking
+             * @default false
+             */
+            blocking: boolean;
+        };
+        /** VkrSubmissionInfo */
+        VkrSubmissionInfo: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Number */
+            number: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Message */
+            message: string;
+            /** Pdfs */
+            pdfs: components["schemas"]["VkrSubmittedPdf"][];
+            /** Decision */
+            decision?: ("needs_revision" | "accepted") | null;
+        };
+        /** VkrSubmissionReport */
+        VkrSubmissionReport: {
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            /** Source Revision */
+            source_revision: string;
+            /** Documents */
+            documents: components["schemas"]["VkrSubmittedChecks"][];
+        };
+        /** VkrSubmissionRequest */
+        VkrSubmissionRequest: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Link Id
+             * Format: uuid
+             */
+            link_id: string;
+            /**
+             * Build Id
+             * Format: uuid
+             */
+            build_id: string;
+            /** Slides Build Id */
+            slides_build_id?: string | null;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /** Focus Section Ids */
+            focus_section_ids?: string[];
+        };
+        /** VkrSubmissions */
+        VkrSubmissions: {
+            /** Items */
+            items: components["schemas"]["VkrSubmissionInfo"][];
+            /** Has More */
+            has_more: boolean;
+            review: components["schemas"]["VkrReviewSummary"];
+        };
+        /** VkrSubmittedChecks */
+        VkrSubmittedChecks: {
+            /**
+             * Document
+             * @enum {string}
+             */
+            document: "main" | "slides";
+            /**
+             * Build Id
+             * Format: uuid
+             */
+            build_id: string;
+            /** Findings */
+            findings: components["schemas"]["VkrSubmissionFinding"][];
+        };
+        /** VkrSubmittedPdf */
+        VkrSubmittedPdf: {
+            /**
+             * Document
+             * @enum {string}
+             */
+            document: "main" | "slides";
+            /**
+             * Build Id
+             * Format: uuid
+             */
+            build_id: string;
+            /** Filename */
+            filename: string;
+            /** Pages */
+            pages: number | null;
+        };
         /** VkrTitle */
         VkrTitle: {
             /** Topic */
@@ -2828,6 +5064,24 @@ export interface components {
             admitted_on?: string | null;
             /** Consultants */
             consultants?: components["schemas"]["VkrConsultant"][];
+        };
+        /** VkrWebsiteSource */
+        VkrWebsiteSource: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            method: "website";
+            /** Url */
+            url: string;
+        };
+        /** Work */
+        Work: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "work";
         };
     };
     responses: never;
@@ -4450,6 +6704,569 @@ export interface operations {
             };
         };
     };
+    get_vkr_outline_api_v1_projects__pid__vkr_outline_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrOutline"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_page_api_v1_projects__pid__vkr_outline__section_id__page_get: {
+        parameters: {
+            query: {
+                build_id: string;
+                source_revision: string;
+            };
+            header?: never;
+            path: {
+                section_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrPage"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    search_vkr_sources_api_v1_projects__pid__vkr_search_get: {
+        parameters: {
+            query: {
+                q: string;
+                max_results?: number;
+                section_id?: string | null;
+                source_revision?: string | null;
+            };
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrSearchOut"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    upload_vkr_docx_api_v1_projects__pid__vkr_imports_docx_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_vkr_docx_api_v1_projects__pid__vkr_imports_docx_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrImportInfo"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    paste_vkr_text_api_v1_projects__pid__vkr_imports_text_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrImportText"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrImportInfo"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_import_api_v1_projects__pid__vkr_imports__import_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrImportDetail"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_vkr_import_api_v1_projects__pid__vkr_imports__import_id__previews_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrImportPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrImportPreview"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    apply_vkr_import_api_v1_projects__pid__vkr_imports__import_id__apply_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrImportApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrImportApplied"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_vkr_proposals_api_v1_projects__pid__vkr_proposals_get: {
+        parameters: {
+            query?: {
+                before?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrProposalList"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_vkr_proposal_api_v1_projects__pid__vkr_proposals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrProposalCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrProposalInfo"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_proposal_api_v1_projects__pid__vkr_proposals__proposal_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrProposal"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_proposal_preview_api_v1_projects__pid__vkr_proposals__proposal_id__preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decide_vkr_proposal_hunk_api_v1_projects__pid__vkr_proposals__proposal_id__hunks__hunk_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: string;
+                hunk_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrProposalHunkDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrProposalHunk"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     changeset_diff_api_v1_changesets__cid__diff_get: {
         parameters: {
             query?: never;
@@ -5446,6 +8263,1674 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UsageOut"];
                 };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_sources_api_v1_projects__pid__vkr_sources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrSourceList"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    add_source_api_v1_projects__pid__vkr_sources_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrSourceCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrSourceOut"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Сетевой источник недоступен */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    search_sources_api_v1_projects__pid__vkr_sources_catalog_get: {
+        parameters: {
+            query: {
+                query: string;
+                by?: "doi" | "isbn" | "title";
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrCatalogResult"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Сетевой источник недоступен */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resolve_source_api_v1_projects__pid__vkr_sources_resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrCatalogSource"] | components["schemas"]["VkrWebsiteSource"] | components["schemas"]["VkrPdfSource"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrSourceCandidate"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Сетевой источник недоступен */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_source_api_v1_projects__pid__vkr_sources__source_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrSourceOut"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_source_api_v1_projects__pid__vkr_sources__source_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_source_api_v1_projects__pid__vkr_sources__source_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrSourcePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrSourceOut"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_vkr_comments_api_v1_projects__pid__vkr_comments_get: {
+        parameters: {
+            query?: {
+                before?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentPage"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_vkr_comment_api_v1_projects__pid__vkr_comments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateComment"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentDetail"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_comment_api_v1_projects__pid__vkr_comments__cid__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                cid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentDetail"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reply_to_vkr_comment_api_v1_projects__pid__vkr_comments__cid__replies_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                cid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddReply"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentDetail"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    set_vkr_comment_status_api_v1_projects__pid__vkr_comments__cid__status_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                cid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetStatus"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentDetail"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    apply_vkr_suggestion_api_v1_projects__pid__vkr_comments__cid__apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                cid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplySuggestion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Applied"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_activity_api_v1_projects__pid__vkr_activity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrActivity"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    read_vkr_activity_api_v1_projects__pid__vkr_activity_read_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrActivityRead"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    vkr_activity_events_api_v1_vkr_activity_events_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "last-event-id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Сигнал об обновлении счётчиков проверки или очереди ИИ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    request_vkr_ai_job_api_v1_projects__pid__vkr_ai_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangesSummary"] | components["schemas"]["ChapterSummary"] | components["schemas"]["ContentReview"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrAiJob"];
+                };
+            };
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrAiJob"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_ai_job_api_v1_projects__pid__vkr_ai_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrAiJob"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_vkr_submissions_api_v1_projects__pid__vkr_submissions_get: {
+        parameters: {
+            query?: {
+                before?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrSubmissions"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_vkr_submission_api_v1_projects__pid__vkr_submissions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrSubmissionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrSubmission"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrSubmission"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_submission_api_v1_projects__pid__vkr_submissions__sid__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                sid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrSubmission"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_submission_pdf_api_v1_projects__pid__vkr_submissions__sid__pdf_get: {
+        parameters: {
+            query?: {
+                document?: "main" | "slides";
+            };
+            header?: never;
+            path: {
+                pid: string;
+                sid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PDF выбранного документа отправки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_submission_report_api_v1_projects__pid__vkr_submissions__sid__report_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                sid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrSubmissionReport"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    review_vkr_submission_api_v1_projects__pid__vkr_submissions__sid__review_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                sid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrSubmissionDecision"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    mark_vkr_chapter_ok_api_v1_projects__pid__vkr_submissions__sid__chapters__section_id__ok_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                sid: string;
+                section_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrChapterOkRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrChapterReview"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    compare_vkr_submissions_api_v1_projects__pid__vkr_comparisons_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrComparisonRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrComparison"];
+                };
+            };
+            /** @description Нет пары по умолчанию */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vkr_comparison_api_v1_projects__pid__vkr_comparisons__comparison_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                comparison_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrComparison"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    download_vkr_comparison_pdf_api_v1_projects__pid__vkr_comparisons__comparison_id__pdf_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                comparison_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PDF сравнения записки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description PDF сравнения недоступен */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    retry_vkr_comparison_pdf_api_v1_projects__pid__vkr_comparisons__comparison_id__pdf_retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                comparison_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VkrComparisonRetry"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkrComparison"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_supervisor_profile_api_v1_supervision_profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupervisorSettings"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    save_supervisor_profile_api_v1_supervision_profile_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupervisorProfile"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupervisorProfile"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    rotate_supervisor_code_api_v1_supervision_code_rotate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupervisorCode"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_supervised_projects_api_v1_supervision_projects_get: {
+        parameters: {
+            query?: {
+                before?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupervisedProjects"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    unlink_supervised_project_api_v1_supervision_links__link_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_project_supervisor_api_v1_projects__pid__vkr_supervisor_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupervisorPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupervisorPreview"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_project_supervisor_api_v1_projects__pid__vkr_supervisor_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupervisorLink"] | null;
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    confirm_project_supervisor_api_v1_projects__pid__vkr_supervisor_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupervisorConfirmation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupervisorLink"];
+                };
+            };
+            /** @description Неверные данные запроса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Ошибка: код и текст для пользователя */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    unlink_project_supervisor_api_v1_projects__pid__vkr_supervisor__link_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Неверные данные запроса */
             422: {

@@ -97,6 +97,37 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Отдельный контейнер Pandoc. Воркера связывает с ним только файловый Unix-сокет.
+  docx-converter:
+    build:
+      context: ./backend
+      target: docx-converter
+    image: blablatex-docx-converter:dev
+    pull_policy: build
+    platform: linux/amd64
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=96m,mode=1777,noexec,nosuid,nodev
+    volumes:
+      - docx-socket:/run/docx
+    mem_limit: 1g
+    cpus: 1
+    pids_limit: 32
+    init: true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect('/run/docx/converter.sock')
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
   # Воркер: задачи из очереди — сборки, позже прогоны агента и извлечение текста
   # (architecture.md 2). API в dev работает на хосте, а воркер — здесь; он видит ту же
   # базу, Redis и папку хранилища, а компилятор — напрямую по внутренней сети.
@@ -129,6 +160,7 @@ services:
       # Та же папка хранилища, что у API на хосте: PDF, собранный воркером, API отдаёт
       # отсюда. Свой STORAGE_DIR в .env — только абсолютным путём, его видят оба.
       - ${STORAGE_DIR:-./backend/data/storage}:/srv/storage
+      - docx-socket:/run/docx:ro
       # Шаблоны отчётов: их реестр воркер читает при старте (инструменты агента), без папки
       # он не запустится. Путь — TEMPLATES_DIR выше.
       - ./templates:/opt/blablatex/templates:ro
@@ -136,6 +168,8 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     depends_on:
+      docx-converter:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       redis:
@@ -151,3 +185,4 @@ networks:
 volumes:
   pgdata:
   redisdata:
+  docx-socket:

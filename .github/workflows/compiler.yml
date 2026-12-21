@@ -19,6 +19,9 @@ on:
       # meta.tex (экранирование значений для TeX) проверяется сборкой настоящим XeLaTeX.
       - "backend/app/modules/templates/meta.py"
       - "backend/tests/test_build_compiler.py"
+      - "backend/app/modules/vkr_imports/**"
+      - "backend/tests/test_vkr_word_pdf.py"
+      - "backend/tests/vkr_word.py"
       # Класс, шаблоны и эталонные отчёты: эталоны собираются настоящим компилятором и
       # проверяются на вылезание за поле (backend/tests/test_template_examples.py). Проверки
       # бэкенда — тоже: text-overflow и другие проверки PDF могут начать находить что-то в
@@ -89,11 +92,11 @@ jobs:
 
       # Компилятор из docker-compose.yml, как в dev: образ уже в кэше после шага выше.
       # Пароль Postgres compose требует для всего файла, а сам Postgres здесь — сервис выше.
-      - name: Start compiler
+      - name: Start compiler and Word converter
         working-directory: .
         env:
           POSTGRES_PASSWORD: not-used-by-compose-here
-        run: docker compose up --detach --wait compiler compiler-proxy
+        run: docker compose up --detach --wait compiler compiler-proxy docx-converter
 
       - name: Backend builds against real compiler
         working-directory: backend

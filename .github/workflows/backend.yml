@@ -131,5 +131,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: not-used-by-compose-here
         run: |
-          docker compose build worker
+          docker compose build worker docx-converter
+          docker compose up -d --wait --no-deps docx-converter
           docker compose run --rm --no-deps worker python -m app.scripts.check_worker
+          docker compose run --rm --no-deps worker python -c "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect('/run/docx/converter.sock')"

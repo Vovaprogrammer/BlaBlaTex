@@ -5,9 +5,18 @@ import hashlib
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+import structlog
 from pydantic import SecretStr
 from pydantic_ai import Agent, BinaryContent, RunContext
-from pydantic_ai.exceptions import FallbackExceptionGroup, ModelAPIError, UnexpectedModelBehavior
+from pydantic_ai.exceptions import (
+    FallbackExceptionGroup,
+    ModelAPIError,
+    ModelConnectionError,
+    ModelHTTPError,
+    ModelRequestTimeout,
+    ModelTimeoutError,
+    UnexpectedModelBehavior,
+)
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.usage import RunUsage, UsageLimits
 
@@ -16,6 +25,35 @@ from app.modules.agent.contract import ImageDescription, ModelUsage, PlanRequest
 from app.modules.agent.models import get_model
 from app.modules.agent.prompt_loader import render_vision_instructions
 from app.modules.projects.tools import ToolError, ToolErrorCode
+
+logger = structlog.get_logger(__name__)
+
+
+class _VisionConfigurationError(ValueError):
+    """Не удалось создать клиент роли vision."""
+
+
+def _failure_reason(error: BaseException) -> str:
+    """Только фиксированные сообщения и HTTP-статусы, без ответа провайдера."""
+    if isinstance(error, FallbackExceptionGroup):
+        reasons = dict.fromkeys(_failure_reason(item) for item in error.exceptions)
+        return "основная и резервная модели не ответили успешно (" + ", ".join(reasons) + ")"
+    if isinstance(error, _VisionConfigurationError):
+        return "не удалось настроить модель распознавания"
+    if isinstance(error, (ModelTimeoutError, ModelRequestTimeout)):
+        return "истекло время ожидания модели"
+    if isinstance(error, ModelHTTPError):
+        if error.status_code == 429:
+            return "сервис ограничил запросы (HTTP 429)"
+        if error.status_code == 503:
+            return "сервис временно недоступен (HTTP 503)"
+        if 400 <= error.status_code <= 599:
+            return f"ошибка сервиса распознавания (HTTP {error.status_code})"
+    if isinstance(error, ModelConnectionError):
+        return "не удалось подключиться к сервису распознавания"
+    if isinstance(error, ModelAPIError):
+        return "ошибка сервиса распознавания"
+    return "не удалось обработать ответ модели"
 
 
 def _vision_usage(usage: RunUsage, messages: list[ModelMessage], model_name: str) -> ModelUsage:
@@ -74,9 +112,19 @@ class VisionCosts:
                 image.data, image.mime, ctx.deps.user_key, ctx.usage, ctx.usage_limits, self
             )
         except (ValueError, ModelAPIError, FallbackExceptionGroup, UnexpectedModelBehavior) as exc:
-            raise ToolError(ToolErrorCode.INTERNAL, "Не удалось описать изображение.") from exc
-        self._descriptions[key] = result.text
-        return result.text
+            reason = _failure_reason(exc)
+        else:
+            if result.text.strip():
+                self._descriptions[key] = result.text
+                return result.text
+            reason = "модель вернула пустое описание"
+
+        logger.warning("agent_vision_failed", run_id=str(ctx.deps.run_id), reason=reason)
+        raise ToolError(
+            ToolErrorCode.INTERNAL,
+            f"Содержимое изображения не подтверждено: {reason}. "
+            "Уточните у пользователя, что показано на снимке.",
+        )
 
 
 async def _describe(
@@ -87,7 +135,10 @@ async def _describe(
     limits: UsageLimits | None,
     costs: VisionCosts,
 ) -> ImageDescription:
-    model = get_model("vision", user_key)
+    try:
+        model = get_model("vision", user_key)
+    except ValueError as exc:
+        raise _VisionConfigurationError("Не удалось настроить модель распознавания") from exc
     async with (
         Agent(model, instructions=render_vision_instructions()) as agent,
         agent.iter(

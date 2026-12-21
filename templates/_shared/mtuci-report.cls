@@ -13,6 +13,19 @@
 % extarticle — article с кеглем 14 pt.
 \LoadClass[a4paper,14pt,oneside]{extarticle}
 
+% Библиотека записки ВКР. Biblatex регистрирует ресурсы в преамбуле, даже если
+% конкретный документ подключает meta.tex уже после \begin{document}.
+\AddToHook{package/biblatex/after}[blablatex/vkr-library]{%
+  \ifdefined\bbtVkrLibraryLoaded\else
+    \IfFileExists{vkr/frontmatter.tex}{%
+      \IfFileExists{vkr/library.bib}{%
+        \addbibresource{vkr/library.bib}%
+        \global\let\bbtVkrLibraryLoaded\relax
+      }{}%
+    }{}%
+  \fi
+}
+
 % ---------------------------------------------------------------------------
 % 1. Страница и текст
 % ---------------------------------------------------------------------------
@@ -574,6 +587,18 @@
     {\llap{\lsthk@EveryLine\kern\lst@breakcurrindent \kern-\@totalleftmargin}%
      \let\space\lst@spacekern\lst@postbreak}{}}
 \lst@AddToHook{Init}{\hyphenpenalty\z@ \exhyphenpenalty 3000\relax}
+\RequirePackage{needspace}
+% Перед листингом оставляем место для подписи (в том числе многострочной) и
+% первой строки с рамкой и отбивками. Остальной листинг свободно переносится.
+\newcommand\bbt@keepcodecaption[1]{%
+  \ifblank{#1}{}{%
+    \par\begingroup
+      \setbox\@tempboxa\vbox{%
+        \hsize\linewidth\normalfont\normalsize\raggedright\parindent\z@
+        \advance\c@lstlisting\@ne
+        \lstlistingname~\thelstlisting\nobreakspace\textendash\space#1\par}%
+      \Needspace{\dimexpr\ht\@tempboxa+\dp\@tempboxa+36pt\relax}%
+    \endgroup}}
 % Подряд идущие знаки (« # -------- », «========») listings набирает одним куском,
 % который не разорвать: длинная строка из них вылезала за рамку. Режем такие серии
 % по 8 знаков. Короткие операторы («->», «**=») и разбор комментариев не меняются.
@@ -854,12 +879,16 @@
     \group_end:
   }
 \cs_new_protected:Npn \__bbt_code_input:nnnn #1 #2 #3 #4
-  { \lstinputlisting [ #1, caption = {#3}, label = {#4} ] {#2} }
+  {
+    \bbt@keepcodecaption {#3}
+    \lstinputlisting [ #1, caption = {#3}, label = {#4} ] {#2}
+  }
 \cs_generate_variant:Nn \__bbt_code_input:nnnn { V }
 
 % Окружение bbtcode{язык}{подпись}{метка} — листинг текстом. Код — со следующей строки.
 \lstnewenvironment { bbtcode } [3]
   {
+    \bbt@keepcodecaption {#2}
     \__bbt_code_language:nn {#1} { }
     \lstset { caption = {#2}, label = {#3} }
   }
@@ -873,6 +902,11 @@
 % Таблица стоит там, где написана, по центру; подпись — у левого поля.
 \RequirePackage{longtable}
 \ExplSyntaxOn
+% longtable 4.24 при начале таблицы сбрасывает остаток места в колонке до полной
+% высоты страницы, даже если выше уже стоит плавающий рисунок. Следующий рисунок
+% из-за этого может выйти за нижнее поле. Сохраняем остаток, рассчитанный LaTeX;
+% если в другой версии пакета такого сброса нет, исправлять нечего.
+\patchcmd{\LT@start}{\global\@colroom\@colht}{}{}{}
 \tl_new:N \l__bbt_table_tl
 \tl_new:N \l__bbt_head_tl
 \tl_new:N \l__bbt_rows_tl
@@ -880,12 +914,14 @@
 \tl_new:N \l__bbt_label_tl
 \seq_new:N \l__bbt_match_seq
 \cs_generate_variant:Nn \regex_extract_once:NnN { NV }
+\cs_generate_variant:Nn \regex_extract_once:NnNTF { NV }
 \regex_const:Nn \c__bbt_begin_regex { \c{begin} \cB\{ tabular \cE\} }
 \regex_const:Nn \c__bbt_end_regex { \A (.*) \c{end} \cB\{ tabular \cE\} }
 \regex_const:Nn \c__bbt_mark_regex { \c{q_mark} }
 \regex_const:Nn \c__bbt_tail_regex { \c{q_mark} \s* \c{\\} \s* \Z }
 % Звёздочка и отступ после \\ шапки: «\\*», «\\[3pt]».
 \regex_const:Nn \c__bbt_rowopt_regex { \A \s* \*? \s* (?: \[ [^\]]* \] )? }
+\regex_const:Nn \c__bbt_final_rules_regex { (?: \c{hline} \s* )+ \Z }
 
 \NewDocumentEnvironment { bbttable } { m m +b }
   {
@@ -925,6 +961,7 @@
     \tl_clear:N \l__bbt_rows_tl
     \__bbt_split_head:w #2 \q_mark \\ \q_stop
     \__bbt_take_rules:
+    \__bbt_keep_final_rules:
     \__bbt_longtable:nVV {#1} \l__bbt_head_tl \l__bbt_rows_tl
   }
 % Шапка — всё до первого \\ (вне фигурных скобок). Метка \q_mark \\ в конце нужна,
@@ -962,6 +999,30 @@
   }
 \cs_generate_variant:Nn \tl_if_head_eq_meaning:nNTF { V }
 \cs_generate_variant:Nn \tl_if_head_eq_meaning:nNT { V }
+% longtable дублирует \hline по обе стороны разрыва: это нужно между строками,
+% но в конце таблицы вторая линия может остаться одна на следующей странице.
+% Заключительные линии рисуем один раз и запрещаем разрыв перед ними.
+\cs_new_protected:Npn \__bbt_keep_final_rules:
+  {
+    \regex_extract_once:NVNTF \c__bbt_final_rules_regex \l__bbt_rows_tl \l__bbt_match_seq
+      {
+        \seq_get_left:NN \l__bbt_match_seq \l_tmpa_tl
+        \regex_replace_once:NnN \c__bbt_final_rules_regex { } \l__bbt_rows_tl
+        \int_step_inline:nn { \tl_count:N \l_tmpa_tl }
+          {
+            \int_compare:nNnT {##1} > {1}
+              { \tl_put_right:Nn \l__bbt_rows_tl { \noalign { \vskip \doublerulesep } } }
+            \tl_put_right:Nn \l__bbt_rows_tl { \__bbt_final_hline: }
+          }
+      }
+      { }
+  }
+\cs_new:Npn \__bbt_final_hline:
+  {
+    \noalign { \penalty \@M }
+    \multispan \LT@cols \unskip \leaders \hrule \@height \arrayrulewidth \hfill \cr
+    \noalign { \cs_if_exist:NT \tbl_gdecr_row_count: { \tbl_gdecr_row_count: } \penalty \@M }
+  }
 \cs_new_protected:Npn \__bbt_longtable:nnn #1 #2 #3
   {
     \begin{longtable}{#1}

@@ -34,6 +34,7 @@ logger = structlog.get_logger(__name__)
 
 # Ключ журнала — <префикс>:<id проекта>. Свой префикс, а не «events»: Redis может быть общим.
 STREAM_PREFIX = "blablatex:events"
+ACTIVITY_PREFIX = "blablatex:vkr-activity"
 # Сколько событий хранит журнал (9.3). Redis обрезает его примерно: длина бывает чуть больше.
 STREAM_MAXLEN = 1000
 # Журнал проекта, где сутки ничего не происходило, удаляется. Иначе в памяти Redis навсегда
@@ -81,11 +82,15 @@ class EventType(StrEnum):
     PROJECT_LOCKED = "project.locked"
     PROJECT_UNLOCKED = "project.unlocked"
     PLAN_UPDATED = "plan.updated"
+    VKR_PROPOSAL_UPDATED = "vkr.proposal.updated"
+    VKR_AI_UPDATED = "vkr.ai.updated"
+    VKR_ACTIVITY_UPDATED = "vkr.activity.updated"
 
 
 # Кто изменил файл — те же значения, что у автора changeset (раздел 5).
 Author = Literal["user", "ai", "mcp", "template", "system"]
 BuildDocument = Literal["main", "electronic", "slides", "handout"]
+VkrProposalStatus = Literal["queued", "running", "done", "failed"]
 
 
 class EventData(BaseModel):
@@ -190,6 +195,15 @@ class PlanUpdatedData(EventData):
     updated_at: datetime
 
 
+class VkrProposalUpdatedData(EventData):
+    proposal_id: UUID
+    status: VkrProposalStatus
+
+
+class VkrActivityUpdatedData(EventData):
+    """Сигнал личного потока для обновления счётчиков или очереди ИИ."""
+
+
 # Тип события → модель его data.
 EVENT_DATA: dict[EventType, type[EventData]] = {
     EventType.FILE_CHANGED: FileChangedData,
@@ -206,6 +220,9 @@ EVENT_DATA: dict[EventType, type[EventData]] = {
     EventType.PROJECT_LOCKED: ProjectLockedData,
     EventType.PROJECT_UNLOCKED: ProjectUnlockedData,
     EventType.PLAN_UPDATED: PlanUpdatedData,
+    EventType.VKR_PROPOSAL_UPDATED: VkrProposalUpdatedData,
+    EventType.VKR_AI_UPDATED: VkrActivityUpdatedData,
+    EventType.VKR_ACTIVITY_UPDATED: VkrActivityUpdatedData,
 }
 
 
@@ -365,3 +382,10 @@ def get_events(request: Request) -> EventBus:
 
 
 EventsDep = Annotated[EventBus, Depends(get_events)]
+
+
+def get_activity_events(request: Request) -> EventBus:
+    return request.app.state.activity_events
+
+
+ActivityEventsDep = Annotated[EventBus, Depends(get_activity_events)]

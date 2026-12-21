@@ -12,7 +12,7 @@ from uuid import UUID
 import structlog
 from redis.exceptions import RedisError
 
-from app.core.events import READ_BLOCK_MAX_MS, EventBus, StoredEvent
+from app.core.events import READ_BLOCK_MAX_MS, EventBus, EventType, StoredEvent
 from app.core.shutdown import Shutdown
 
 logger = structlog.get_logger(__name__)
@@ -29,7 +29,12 @@ def format_event(event: StoredEvent) -> bytes:
 
 
 async def stream_events(
-    bus: EventBus, project_id: UUID, after: str, shutdown: Shutdown
+    bus: EventBus,
+    project_id: UUID,
+    after: str,
+    shutdown: Shutdown,
+    *,
+    include_proposals: bool = True,
 ) -> AsyncIterator[bytes]:
     """События проекта после номера after, без конца — пока вкладка не закроет соединение.
 
@@ -55,9 +60,10 @@ async def stream_events(
         if events is None:
             break
         for event in events:
-            yield format_event(event)
             after = event.id
-        if events:
+            if event.type == EventType.VKR_PROPOSAL_UPDATED and not include_proposals:
+                continue
+            yield format_event(event)
             quiet_since = time.monotonic()
     # Сервер останавливается: вкладка переподключится к новому процессу.
     logger.info("events_stream_stopped", project_id=str(project_id))

@@ -46,7 +46,7 @@ export function BuildToolbar({
             controller.latest.isError ||
             controller.current.isError
           }
-          onClick={() => controller.start.mutate()}
+          onClick={controller.start.run}
         >
           <Play className="size-4" />
           {controller.busy ? 'Сборка…' : 'Собрать PDF'}

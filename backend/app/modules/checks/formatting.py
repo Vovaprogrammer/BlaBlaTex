@@ -12,6 +12,7 @@ from app.modules.checks.context import (
     shorten,
     starts_lowercase,
 )
+from app.modules.checks.report import Command
 
 HEADING_FORMAT = "Заголовок «{title}»: {problems}."
 HEADING_TOO_DEEP = (
@@ -150,9 +151,39 @@ def bib_order(context: Context) -> Iterator[Found]:
             return
 
 
+def _stock_formatting(context: Context, command: Command) -> str | None:
+    report = context.report
+    path, _ = report.locate(command.start)
+    argument = command.argument
+    value = report.source[argument.start : argument.end].strip() if argument else ""
+    if path == context.snapshot.main_file:
+        if (
+            command.start < report.body.start
+            and command.name in _PACKAGES
+            and value in {"vkr-layout", "biblatex", "hyperref"}
+        ):
+            return value
+        if command.name == "clearpage" and re.match(
+            r"\s*\\pagestyle\s*\{plain\}\s*\\tableofcontents\b",
+            report.source[command.end :],
+        ):
+            return "clearpage"
+    if path == "sections/abstract.tex" and command.name == "vspace" and value == r"\baselineskip":
+        return "abstract-space"
+    return None
+
+
 def manual_formatting(context: Context) -> Iterator[Found]:
     report = context.report
+    skipped: set[str] = set()
     for command in report.commands:
+        if command.name not in _PACKAGES and command.name not in _MANUAL:
+            continue
+        if context.snapshot.thesis is not None:
+            stock = _stock_formatting(context, command)
+            if stock is not None and stock not in skipped:
+                skipped.add(stock)
+                continue
         if command.name in _PACKAGES:
             names = ""
             if command.argument is not None:

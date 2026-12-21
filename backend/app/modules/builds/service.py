@@ -63,12 +63,19 @@ from app.modules.builds.compiler import (
 )
 from app.modules.builds.log_parser import parse_log
 from app.modules.builds.models import ONE_QUEUED_WHERE, ONE_RUNNING_INDEX, Build
-from app.modules.builds.schemas import BuildError, BuildStatus, SyncTexEditOut, SyncTexViewOut
+from app.modules.builds.schemas import (
+    BuildError,
+    BuildStatus,
+    SyncTexBox,
+    SyncTexEditOut,
+    SyncTexViewOut,
+)
 from app.modules.projects import service as projects_service
 from app.modules.projects.models import File, Project
 from app.modules.projects.paths import OUT_DIR, is_in_out_dir
 from app.modules.projects.schemas import Engine
 from app.modules.templates import service as templates_service
+from app.modules.vkr_outline.index import is_outline_source, outline_revision
 
 logger = structlog.get_logger(__name__)
 
@@ -122,6 +129,8 @@ _RESULT_FIELDS = (
     "status",
     "engine",
     "inputs_hash",
+    "vkr_source_revision",
+    "vkr_inputs_digest",
     "pdf_sha256",
     "log_sha256",
     "synctex_sha256",
@@ -471,8 +480,17 @@ def inputs_hash(
 
 def files_key(files: list[File], *, engine: Engine, main: str, version: str) -> str:
     """Ключ кэша для этих файлов сборки — тот же, что посчитает воркер (раздел 6)."""
-    inputs = [_build_input(file) for file in files]
+    inputs = [build_input(file) for file in files]
     return inputs_hash(inputs, engine=engine, main=main, version=version)
+
+
+def vkr_files_digest(
+    files: list[File], *, engine: Engine, main: str, document: BuildDocument
+) -> str:
+    """Отпечаток входов документа для отправки, независимо от версии компилятора."""
+    return inputs_hash(
+        _build_inputs(files, []), engine=engine, main=main, version="", document=document
+    )
 
 
 async def finished_build(session: AsyncSession, project_id: uuid.UUID, key: str) -> Build | None:
@@ -610,6 +628,23 @@ async def _produce(
     version = await compiler.version()
     key = inputs_hash(inputs, engine=engine, main=main, version=version, document=document)
 
+    digest = (
+        inputs_hash(inputs, engine=engine, main=main, version="", document=document)
+        if project.kind == "vkr" and document in ("main", "slides")
+        else None
+    )
+    source_revision = None
+    if project.kind == "vkr" and document in ("main", "electronic"):
+        outline_paths = {
+            file.path
+            for file in files
+            if file.role == "source"
+            and file.content is not None
+            and is_outline_source(file.path, main)
+        }
+        source_revision = outline_revision(
+            main, {item.path: item.sha256 for item in inputs if item.path in outline_paths}
+        )
     cached = await _find_cached(session, storage, project.id, document, key)
     if cached is not None:
         # Файлы в Storage не копируются — они лежат по sha256.
@@ -617,6 +652,8 @@ async def _produce(
             status="ok",
             engine=engine,
             inputs_hash=key,
+            vkr_source_revision=source_revision,
+            vkr_inputs_digest=digest,
             pdf_sha256=cached.pdf_sha256,
             log_sha256=cached.log_sha256,
             synctex_sha256=cached.synctex_sha256,
@@ -628,7 +665,7 @@ async def _produce(
         return build, True, _Artifacts()
     await _release_connection(session)
 
-    archive = await _pack(storage, inputs)
+    archive = await pack_input_archive(storage, inputs)
     result = await compiler.compile(archive, main=main, engine=engine, on_start=on_compile)
     missing_scan = result.status == "ok" and any(
         marker not in result.log for marker in scan_markers
@@ -643,8 +680,30 @@ async def _produce(
         build.errors.insert(0, _problem(message).model_dump())
     build.engine = engine
     build.inputs_hash = key
+    build.vkr_source_revision = source_revision
+    build.vkr_inputs_digest = digest
     build.pdf_name = pdf_name
     return build, False, artifacts
+
+
+async def compile_snapshot(
+    storage: Storage, compiler: CompilerClient, files: list[File], main: str, engine: Engine
+) -> tuple[Build, bytes | None]:
+    """Сборка снимка без записи в builds и без событий рабочей сборки."""
+    problem = find_input_problem(files, main)
+    if problem is not None:
+        return _failure(engine, problem.message), None
+    try:
+        inputs = await asyncio.to_thread(_build_inputs, files, [])
+        archive = await pack_input_archive(storage, inputs)
+        result = await compiler.compile(archive, main=main, engine=engine)
+    except CompilerError:
+        return _failure(engine, "Компилятор сейчас недоступен. Попробуйте позже."), None
+    except BlobNotFoundError:
+        return _failure(engine, "Потерян файл, подключённый к черновой сборке."), None
+    sources = {file.path: file.content for file in files if file.content is not None}
+    build, artifacts = await _read_result(result, sources, engine)
+    return build, artifacts.pdf
 
 
 async def _problem_key(
@@ -657,7 +716,7 @@ async def _problem_key(
         version = await compiler.version()
     except CompilerError:
         return None
-    inputs = await asyncio.to_thread(lambda: [_build_input(file) for file in files])
+    inputs = await asyncio.to_thread(lambda: [build_input(file) for file in files])
     return inputs_hash(inputs, engine=engine, main=main, version=version, document=document)
 
 
@@ -670,7 +729,7 @@ def _problem(message: str) -> BuildError:
     return BuildError(file=None, line=None, message=message, context="", severity="error")
 
 
-def _build_input(file: File) -> BuildInput:
+def build_input(file: File) -> BuildInput:
     if file.kind == "text":
         text = (file.content or "").encode()
         return BuildInput(file.path, hashlib.sha256(text).hexdigest(), text)
@@ -680,7 +739,7 @@ def _build_input(file: File) -> BuildInput:
 
 
 def _build_inputs(files: list[File], extra: list[tuple[str, bytes]]) -> list[BuildInput]:
-    inputs = [_build_input(file) for file in files]
+    inputs = [build_input(file) for file in files]
     inputs.extend(BuildInput(path, hashlib.sha256(data).hexdigest(), data) for path, data in extra)
     return inputs
 
@@ -724,7 +783,7 @@ async def _find_cached(
     return build
 
 
-async def _pack(storage: Storage, inputs: list[BuildInput]) -> bytes:
+async def pack_input_archive(storage: Storage, inputs: list[BuildInput]) -> bytes:
     files = [
         (item.path, item.text if item.text is not None else await storage.get(item.sha256))
         for item in inputs
@@ -904,6 +963,68 @@ async def synctex_view(
         return await _synctex_compiler(compiler).synctex_view(synctex, path=path, line=line)
     except CompilerError as error:
         raise _synctex_failure(build.id, error) from error
+
+
+async def verified_source_page(
+    storage: Storage,
+    compiler: CompilerClient | None,
+    build: Build,
+    *,
+    path: str,
+    start_line: int,
+    end_line: int,
+) -> int | None:
+    """Ищет заголовок, проверяя обратный переход в его строки вместо ближайшего текста."""
+    if (
+        compiler is None
+        or build.status != "ok"
+        or build.pdf_sha256 is None
+        or build.synctex_sha256 is None
+        or not await storage.exists(build.pdf_sha256)
+    ):
+        return None
+    try:
+        synctex = await storage.get(build.synctex_sha256)
+        verified = await verified_source_pages(
+            compiler, synctex, build.pages, path, start_line, end_line
+        )
+        return next(iter(verified)) if len(verified) == 1 else None
+    except (BlobNotFoundError, CompilerError):
+        return None
+
+
+async def verified_source_pages(
+    compiler: CompilerClient,
+    synctex: bytes,
+    pages: int | None,
+    path: str,
+    start_line: int,
+    end_line: int,
+) -> set[int]:
+    """Страницы с подтверждённым обратным переходом в указанные строки."""
+    boxes_by_page: dict[int, list[SyncTexBox]] = {}
+    for line in sorted({start_line, (start_line + end_line) // 2, end_line}):
+        view = await compiler.synctex_view(synctex, path=path, line=line)
+        for box in view.boxes:
+            if box.page < 1 or (pages is not None and box.page > pages):
+                continue
+            boxes = boxes_by_page.setdefault(box.page, [])
+            if box not in boxes and len(boxes) < 3:
+                boxes.append(box)
+    # Редкий заголовок, отмеченный во многих местах, требует более точного сопоставления.
+    if len(boxes_by_page) > 3:
+        return set()
+    verified: set[int] = set()
+    for page, boxes in boxes_by_page.items():
+        for box in boxes:
+            x, y = box.x + box.width / 2, box.y + box.height / 2
+            if not (0 <= x <= 14_400 and 0 <= y <= 14_400):
+                continue
+            source = (await compiler.synctex_edit(synctex, page=page, x=x, y=y)).source
+            if source is not None and source.path == path and start_line <= source.line <= end_line:
+                verified.add(page)
+                break
+    return verified
 
 
 async def _synctex_file(storage: Storage, build: Build) -> bytes:

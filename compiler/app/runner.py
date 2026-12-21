@@ -5,6 +5,7 @@ import os
 import re
 import signal
 import time
+from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -87,28 +88,46 @@ def tex_env() -> dict[str, str]:
 
 
 async def run_latexmk(
-    workdir: Path, console: Path, engine: Engine, main: str, timeout_s: int
+    workdir: Path, console: Path, engine: Engine, main: str, timeout_s: float
 ) -> RunResult:
     """Собирает main в workdir; вывод latexmk пишет в console (вне workdir).
 
     По таймауту убивает всю группу процессов: latexmk, xelatex, xdvipdfmx, bibtex.
     Вывод идёт в файл, а не в pipe: так он не копится в памяти сервиса.
     """
-    console_fd = os.open(console, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    return await run_command(latexmk_command(engine, main), workdir, console, timeout_s)
+
+
+async def run_command(
+    command: Sequence[str],
+    workdir: Path,
+    output: Path,
+    timeout_s: float,
+    *,
+    errors: Path | None = None,
+) -> RunResult:
+    """Запускает команду без shell, с ограниченным окружением и отдельной группой."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
     started = time.monotonic()
+    stdout = os.open(output, flags, 0o600)
+    stderr = asyncio.subprocess.STDOUT
     try:
+        if errors is not None:
+            stderr = os.open(errors, flags, 0o600)
         process = await asyncio.create_subprocess_exec(
-            *latexmk_command(engine, main),
+            *command,
             cwd=workdir,
             env=tex_env(),
             stdin=asyncio.subprocess.DEVNULL,
-            stdout=console_fd,
-            stderr=asyncio.subprocess.STDOUT,
+            stdout=stdout,
+            stderr=stderr,
             # Своя сессия = своя группа процессов с номером process.pid.
             start_new_session=True,
         )
     finally:
-        os.close(console_fd)
+        os.close(stdout)
+        if stderr != asyncio.subprocess.STDOUT:
+            os.close(stderr)
 
     status: Status
     exit_code: int | None

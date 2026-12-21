@@ -8,6 +8,11 @@ function ownedBuild(id: string) {
   const build = mockState.current.builds.get(id);
   return build && ownedProject(build.project_id) ? build : undefined;
 }
+const documents = ['main', 'electronic', 'slides', 'handout'] as const;
+function requestedDocument(url: string) {
+  const value = new URL(url).searchParams.get('document') ?? 'main';
+  return documents.find((document) => document === value);
+}
 export const buildHandlers = [
   http.get(
     '/api/v1/builds/:bid/synctex/view',
@@ -22,10 +27,12 @@ export const buildHandlers = [
     if (denied) return denied;
     const value = ownedProject(String(params.pid));
     if (!value) return failure(404, 'not_found', 'Проект не найден');
+    const document = requestedDocument(request.url);
+    if (!document) return failure(422, 'validation_error', 'Неизвестный вид документа.');
     const build: Schemas['BuildOut'] = {
       id: crypto.randomUUID(),
       project_id: value.project.id,
-      document: 'main',
+      document,
       status: 'queued',
       engine: value.project.engine,
       pages: null,
@@ -43,12 +50,12 @@ export const buildHandlers = [
     if (denied) return denied;
     const value = ownedProject(String(params.pid));
     if (!value) return failure(404, 'not_found', 'Проект не найден');
+    const document = requestedDocument(request.url);
+    if (!document) return failure(422, 'validation_error', 'Неизвестный вид документа.');
+    const status = new URL(request.url).searchParams.get('status');
     const latest = [...mockState.current.builds.values()]
-      .filter((build) => build.project_id === value.project.id)
-      .filter(
-        (build) =>
-          new URL(request.url).searchParams.get('status') !== 'ok' || build.status === 'ok',
-      )
+      .filter((build) => build.project_id === value.project.id && build.document === document)
+      .filter((build) => status !== 'ok' || build.status === 'ok')
       .at(-1);
     return latest
       ? HttpResponse.json<Schemas['BuildOut']>(latest)

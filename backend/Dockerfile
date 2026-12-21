@@ -6,6 +6,21 @@
 # передаёт его сам, additional_contexts). Без него сборка не найдёт шаблоны.
 #
 # Отпечаток закрепляет конкретную сборку образа: тег могут пересобрать.
+FROM python:3.12-slim-trixie@sha256:b18b261e1b4974b4f321451ad5251ded85abb22c2b8b262da527dda1d031ab30 AS docx-converter
+
+# Автономный бинарник с данными, встроенными в него: чтение docx работает с --sandbox.
+ADD --checksum=sha256:c5f4720cdefb3f7bdc5d07202ef579feef0d1370773c873804dd8fdaa8c4f1b8 https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-linux-amd64.tar.gz /tmp/pandoc.tar.gz
+RUN tar -xzf /tmp/pandoc.tar.gz --strip-components=2 -C /usr/local/bin pandoc-3.14/bin/pandoc \
+    && rm /tmp/pandoc.tar.gz \
+    && useradd --uid 1000 --no-create-home --shell /usr/sbin/nologin converter \
+    && install -d -o converter -g converter -m 0700 /run/docx
+WORKDIR /opt/docx
+COPY app/modules/materials/convert.py app/modules/materials/
+COPY app/modules/vkr_imports/sandbox.py app/modules/vkr_imports/
+ENV PYTHONDONTWRITEBYTECODE=1
+USER converter
+CMD ["python", "-m", "app.modules.vkr_imports.sandbox"]
+
 FROM python:3.12-slim-trixie@sha256:b18b261e1b4974b4f321451ad5251ded85abb22c2b8b262da527dda1d031ab30
 
 # Та же uv, что в compiler/Dockerfile и [tool.uv] в pyproject.toml. Python — из образа.

@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
+import { Button } from '@/components/ui/button';
 import { readPanelLayout, savePanelLayout } from './workspace-preferences';
 
 function subscribe(listener: () => void) {
@@ -24,15 +25,18 @@ export function WorkspaceLayout({
   document,
   section,
   onSectionChange,
+  companion,
 }: {
   files: ReactNode;
   chat: ReactNode;
   document: ReactNode;
   section: MobileSection;
   onSectionChange: (section: MobileSection) => void;
+  companion?: ReactNode;
 }) {
   const mobile = useSyncExternalStore(subscribe, isMobile, () => false);
   const [layout] = useState(readPanelLayout);
+  const [companionOpen, setCompanionOpen] = useState(true);
   if (mobile)
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
@@ -114,7 +118,36 @@ export function WorkspaceLayout({
           minSize="200px"
           className="h-full min-w-0 overflow-hidden rounded-2xl border bg-card"
         >
-          {chat}
+          <div className="flex h-full min-h-0 flex-col">
+            {companion && (
+              <div
+                role="group"
+                aria-label="Панель рядом с редактором"
+                className="flex shrink-0 gap-1 border-b p-2"
+              >
+                <Button
+                  size="sm"
+                  variant={companionOpen ? 'secondary' : 'ghost'}
+                  aria-pressed={companionOpen}
+                  onClick={() => setCompanionOpen(true)}
+                >
+                  PDF рядом
+                </Button>
+                <Button
+                  size="sm"
+                  variant={companionOpen ? 'ghost' : 'secondary'}
+                  aria-pressed={!companionOpen}
+                  onClick={() => setCompanionOpen(false)}
+                >
+                  Чат
+                </Button>
+              </div>
+            )}
+            <div className="min-h-0 flex-1" hidden={Boolean(companion && companionOpen)}>
+              {chat}
+            </div>
+            {companion && companionOpen && <div className="min-h-0 flex-1">{companion}</div>}
+          </div>
         </Panel>
         <Separator
           aria-label="Изменить ширину чата и документа"

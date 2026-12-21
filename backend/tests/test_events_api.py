@@ -21,6 +21,7 @@ from app.core.events import (
     EventType,
     FileChangedData,
     StoredEvent,
+    VkrProposalUpdatedData,
 )
 from app.core.shutdown import Shutdown
 from app.main import create_app
@@ -31,6 +32,7 @@ from app.modules.events.router import EVENTS_UNAVAILABLE_MESSAGE
 from tests.helpers import CreateProject, SignUp, create_empty_project
 from tests.live_builds import Live
 from tests.sse_client import Message, open_stream
+from tests.test_bearer_auth import issue_token
 
 
 def changed(version: int) -> FileChangedData:
@@ -88,6 +90,28 @@ async def test_stream_without_last_event_id_gives_only_new_events(
         event = await stream.next_event()
 
     assert event.id == new_id
+
+
+async def test_proposal_events_are_only_visible_to_cookie_session(
+    sse_app: FastAPI, event_bus: EventBus, user_client: AsyncClient, project: dict[str, Any]
+) -> None:
+    project_id = uuid.UUID(project["id"])
+    token = await issue_token(user_client)
+    first_id = await event_bus.publish(project_id, EventType.FILE_CHANGED, changed(1))
+    private_id = await event_bus.publish(
+        project_id,
+        EventType.VKR_PROPOSAL_UPDATED,
+        VkrProposalUpdatedData(proposal_id=uuid.uuid4(), status="done"),
+    )
+    public_id = await event_bus.publish(project_id, EventType.FILE_CHANGED, changed(2))
+    replay = {"last-event-id": str(first_id)}
+    async with open_stream(sse_app, events_url(project_id), as_user(user_client, **replay)) as site:
+        assert (await site.next_event()).id == private_id
+        assert (await site.next_event()).id == public_id
+
+    bearer = {**replay, "authorization": f"Bearer {token['token']}"}
+    async with open_stream(sse_app, events_url(project_id), bearer) as agent:
+        assert (await agent.next_event()).id == public_id
 
 
 async def test_empty_last_event_id_means_no_id(
@@ -323,9 +347,22 @@ def test_openapi_describes_every_event(app: FastAPI) -> None:
     }
     # Ошибки — обычный JSON по 9.2, а не поток.
     assert set(responses["default"]["content"]) == {"application/json"}
-    assert set(mapping) == {type_.value for type_ in EventType}
+    expected_types = set(EventType) - {EventType.VKR_ACTIVITY_UPDATED, EventType.VKR_AI_UPDATED}
+    assert set(mapping) == {type_.value for type_ in expected_types}
     for type_, ref in mapping.items():
         message = schemas[ref.rsplit("/", 1)[1]]
         data_model = EVENT_DATA[EventType(type_)].__name__
         assert message["properties"]["data"] == {"$ref": f"#/components/schemas/{data_model}"}
         assert set(message["required"]) == {"id", "event", "data"}
+
+
+def test_openapi_describes_personal_activity_event(app: FastAPI) -> None:
+    spec = app.openapi()
+    responses = spec["paths"]["/api/v1/vkr/activity/events"]["get"]["responses"]
+    assert responses["200"]["content"]["text/event-stream"]["itemSchema"] == {
+        "$ref": "#/components/schemas/VkrActivityEvent"
+    }
+    schemas = spec["components"]["schemas"]
+    message = schemas["VkrActivityEvent"]["properties"]
+    assert set(message["event"]["enum"]) == {"vkr.activity.updated", "vkr.ai.updated"}
+    assert message["data"] == {"$ref": "#/components/schemas/VkrActivityUpdatedData"}

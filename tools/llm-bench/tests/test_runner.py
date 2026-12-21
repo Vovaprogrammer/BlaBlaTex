@@ -1,6 +1,7 @@
 """Проверки протокола бенчмарка на синтетическом HTTP API."""
 
 import json
+import sys
 from pathlib import Path
 
 import httpx
@@ -198,7 +199,6 @@ def test_section_and_vision_send_expected_inputs(tmp_path: Path) -> None:
 
 
 def test_cli_reports_safe_error_categories(tmp_path, monkeypatch, capsys) -> None:
-    import sys
 
     from llm_bench.runner import main
 
@@ -297,7 +297,6 @@ def test_content_response_errors_are_not_success(
 
 
 def test_jsonl_preserves_completed_run_on_interruption(tmp_path, monkeypatch, capsys) -> None:
-    import sys
 
     from llm_bench.runner import main
 
@@ -346,12 +345,61 @@ def test_jsonl_preserves_completed_run_on_interruption(tmp_path, monkeypatch, ca
     saved = output.read_text(encoding="utf-8").splitlines()
     assert len(saved) == 1
     assert json.loads(saved[0])["text"] == "готово"
-    assert output.stat().st_mode & 0o777 == 0o600
+    if sys.platform == "win32":
+        import ntsecuritycon
+        import win32api
+        import win32con
+        import win32security as security
+
+        token = security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
+        user, _ = security.GetTokenInformation(token, security.TokenUser)
+        descriptor = security.GetFileSecurity(
+            str(output), security.OWNER_SECURITY_INFORMATION | security.DACL_SECURITY_INFORMATION
+        )
+        assert descriptor.GetSecurityDescriptorOwner() == user
+        assert descriptor.GetSecurityDescriptorControl()[0] & security.SE_DACL_PROTECTED
+        acl = descriptor.GetSecurityDescriptorDacl()
+        assert acl.GetAceCount() == 1
+        assert acl.GetAce(0) == (
+            (security.ACCESS_ALLOWED_ACE_TYPE, 0),
+            ntsecuritycon.FILE_ALL_ACCESS,
+            user,
+        )
+    else:
+        assert output.stat().st_mode & 0o777 == 0o600
     assert capsys.readouterr().out == ""
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Проверка DACL Windows")
+@pytest.mark.parametrize("problem", ["missing", "inheritable", "owner"])
+def test_jsonl_rejects_unsafe_acl(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str
+) -> None:
+    import win32security
+
+    from llm_bench.runner import _create_jsonl
+
+    get_info = win32security.GetSecurityInfo
+
+    def unsafe_info(*args):
+        descriptor = get_info(*args)
+        if problem == "missing":
+            descriptor.SetSecurityDescriptorDacl(True, None, False)
+        elif problem == "inheritable":
+            descriptor.SetSecurityDescriptorControl(win32security.SE_DACL_PROTECTED, 0)
+        else:
+            other = win32security.ConvertStringSidToSid("S-1-1-0")
+            descriptor.SetSecurityDescriptorOwner(other, False)
+        return descriptor
+
+    monkeypatch.setattr(win32security, "GetSecurityInfo", unsafe_info)
+    output = tmp_path / "unsafe.jsonl"
+    with pytest.raises(PermissionError):
+        _create_jsonl(output)
+    assert output.stat().st_size == 0
+
+
 def test_jsonl_refuses_existing_file(tmp_path, monkeypatch) -> None:
-    import sys
 
     from llm_bench.runner import main
 
@@ -391,7 +439,6 @@ def test_jsonl_refuses_existing_file(tmp_path, monkeypatch) -> None:
 def test_cli_rejects_refusal_and_truncation(
     tmp_path, monkeypatch, capsys, message, reason, expected
 ) -> None:
-    import sys
 
     from llm_bench.runner import main
 

@@ -66,10 +66,18 @@ async def start_worker(state: TaskiqState, settings: Settings) -> None:
     from app.modules.builds.tasks import watch_builds
     from app.modules.chat.tasks import watch_runs
     from app.modules.materials.tasks import watch_materials
+    from app.modules.vkr_ai.tasks import watch_jobs
+    from app.modules.vkr_imports.tasks import watch_imports
+    from app.modules.vkr_proposals.tasks import watch_proposals
+    from app.modules.vkr_submissions.tasks import watch_pdf_jobs
 
     await open_resources(state, settings)
     state.build_watcher = asyncio.create_task(watch_builds(state.sessionmaker, state.events))
     state.run_watcher = asyncio.create_task(watch_runs(state.sessionmaker, state.events))
+    state.proposal_watcher = asyncio.create_task(watch_proposals(state.sessionmaker, state.events))
+    state.ai_watcher = asyncio.create_task(watch_jobs(state.sessionmaker, state.events))
+    state.import_watcher = asyncio.create_task(watch_imports(state.sessionmaker))
+    state.diff_pdf_watcher = asyncio.create_task(watch_pdf_jobs(state.sessionmaker))
     state.material_watcher = asyncio.create_task(watch_materials(state.sessionmaker))
     state.storage_watcher = asyncio.create_task(watch_storage(state.sessionmaker, state.storage))
 
@@ -79,6 +87,10 @@ async def stop_worker(state: TaskiqState) -> None:
     watchers: list[asyncio.Task[None]] = [
         state.build_watcher,
         state.run_watcher,
+        state.proposal_watcher,
+        state.ai_watcher,
+        state.import_watcher,
+        state.diff_pdf_watcher,
         state.material_watcher,
         state.storage_watcher,
     ]

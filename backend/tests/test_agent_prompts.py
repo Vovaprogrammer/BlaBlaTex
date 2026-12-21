@@ -2,6 +2,29 @@ from app.modules.agent.prompt_loader import render_instructions
 from tests.fake_project_tools import DEFAULT_GUIDE
 
 
+def test_image_evidence_and_capture_analysis() -> None:
+    from app.modules.agent.prompt_loader import render_vision_instructions
+
+    vision = render_vision_instructions()
+    for detail in ("знак", "единицы", "полярность", "фильтр", "неразборчивые"):
+        assert detail in vision
+    for guide in (None, DEFAULT_GUIDE):
+        rules = " ".join(render_instructions(guide).split())
+        for rule in (
+            "точному пути",
+            "get_image",
+            "не по порядку",
+            "попроси подтвердить",
+            "Echo Request",
+            "Echo Reply",
+            "фильтр отображения",
+            "не меняет",
+            "полярность",
+            "не дублируй задание",
+        ):
+            assert rule in rules
+
+
 def test_loads_markdown_instructions() -> None:
     instructions = render_instructions()
 
@@ -48,6 +71,25 @@ def test_renders_rules_for_editing_and_reporting() -> None:
         "только ради ссылок не нужна",
     ):
         assert rule in instructions
+
+
+def test_report_checks_measurement_coverage_and_run_evidence() -> None:
+    for guide in (None, DEFAULT_GUIDE):
+        rules = " ".join(render_instructions(guide).split())
+        for rule in (
+            "свои размеры",
+            "сравнения",
+            "сдвиги",
+            "медианы",
+            "наклоны",
+            "устойчивости",
+            "спроси в чате",
+            "вывод запуска",
+            "со счётчиками",
+            "5 запусков",
+            "десятичную запятую",
+        ):
+            assert rule in rules
 
 
 def test_repair_instructions_preserve_unresolved_references() -> None:

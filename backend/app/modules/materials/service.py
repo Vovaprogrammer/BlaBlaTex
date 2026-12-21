@@ -15,10 +15,13 @@ from typing import Literal
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import SQLColumnExpression
+from sqlalchemy.sql.selectable import ScalarSelect
 
 from app.modules.materials.models import MaterialText
 from app.modules.materials.schemas import MaterialMethod, MaterialTextOut
 from app.modules.projects.models import File
+from app.modules.projects.tools import MaterialStatus
 
 # Материал ждёт дольше — его задание, видимо, потерялось (очередь была недоступна, воркер
 # упал): фоновая проверка воркера ставит его в очередь снова. Задание берёт материал в работу,
@@ -40,6 +43,11 @@ class Outcome:
     pages: int | None = None
     description: str | None = None
     error: str | None = None
+
+
+def extraction_status(file_id: SQLColumnExpression[uuid.UUID]) -> ScalarSelect[MaterialStatus]:
+    """Статус материала без извлечённого текста, в том же запросе, что версия файла."""
+    return select(MaterialText.status).where(MaterialText.file_id == file_id).scalar_subquery()
 
 
 async def statuses(

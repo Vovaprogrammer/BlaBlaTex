@@ -127,6 +127,7 @@ async def running_app(settings: Settings) -> AsyncIterator[FastAPI]:
     app = create_app(settings)
     async with app.router.lifespan_context(app):
         app.state.events = FakeEvents()
+        app.state.activity_events = FakeEvents()
         app.state.rate_limiter = FakeRateLimiter()
         yield app
 

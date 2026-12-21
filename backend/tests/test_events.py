@@ -53,6 +53,9 @@ CONTRACT = {
     "project.locked": {"run_id"},
     "project.unlocked": {"run_id"},
     "plan.updated": {"status", "updated_at"},
+    "vkr.proposal.updated": {"proposal_id", "status"},
+    "vkr.activity.updated": set(),
+    "vkr.ai.updated": set(),
 }
 
 

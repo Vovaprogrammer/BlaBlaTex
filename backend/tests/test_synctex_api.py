@@ -16,9 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import INTERNAL_MESSAGE
 from app.core.storage import LocalStorage
-from app.modules.builds.dependencies import get_api_compiler
+from app.modules.builds.dependencies import SYNCTEX_LIMIT, get_api_compiler
 from app.modules.builds.models import Build
-from app.modules.builds.router import SYNCTEX_LIMIT
 from app.modules.builds.service import (
     SYNCTEX_MISSING_MESSAGE,
     SYNCTEX_TOO_LARGE_MESSAGE,

@@ -1,0 +1,42 @@
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{vkr-layout}[2026/12/06 Оформление записки ВКР МТУСИ]
+\RequirePackage{pdfpages}
+\RequirePackage{longtable}
+\RequirePackage{tabularx}
+
+% Поиск отсутствующего шрифта может быть долгим. Сохраняем результат в .aux
+% между проходами latexmk. Сервис начинает каждую сборку в новой папке.
+\AtBeginDocument{%
+  \ifdefined\vkr@times
+  \else
+    \IfFontExistsTF{Times New Roman}{\gdef\vkr@times{1}}{\gdef\vkr@times{0}}%
+  \fi
+  \ifnum\vkr@times=1\relax
+    \setmainfont{Times New Roman}%
+    \normalfont
+  \fi
+  \if@filesw
+    \immediate\write\@auxout{\string\gdef\string\vkr@times{\vkr@times}}%
+  \fi}
+
+% Отбивка в три одинарных интервала и начало главы на новой странице.
+\titlespacing{\section}{0pt}{0pt}{48pt}
+\pretocmd{\section}{\clearpage}{}{%
+  \PackageError{vkr-layout}{Не удалось настроить разрыв страницы перед разделом}{}}
+\counterwithin{figure}{section}
+\counterwithin{table}{section}
+\counterwithin{equation}{section}
+
+% Пустые реквизиты остаются пригодными для заполнения на бумаге.
+\newcommand{\vkrBlank}[1]{\rule{#1}{.4pt}}
+\newcommand{\vkrField}[2][4cm]{\ifdefempty{#2}{\vkrBlank{#1}}{#2}}
+\newcommand{\vkrFormStyle}{%
+  \fontsize{12bp}{15bp}\selectfont
+  \setlength{\parindent}{0pt}}
+\newcommand{\vkrUniversity}{%
+  {\centering
+   Министерство цифрового развития, связи и массовых коммуникаций Российской Федерации\par
+   Ордена Трудового Красного Знамени\par
+   федеральное государственное бюджетное образовательное учреждение\par
+   высшего образования\par
+   «Московский технический университет связи и информатики»\par}}

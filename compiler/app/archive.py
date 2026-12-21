@@ -5,6 +5,7 @@ import gzip
 import io
 import json
 import tarfile
+import time
 import zlib
 from pathlib import Path
 from typing import IO
@@ -23,6 +24,10 @@ class ArchiveTooLargeError(Exception):
     """Архив больше лимитов 9.8."""
 
 
+class DeadlineExceeded(Exception):
+    """Истёк бюджет подготовки. tarfile заворачивает OSError в ошибку формата."""
+
+
 def is_safe_relative_path(path: str) -> bool:
     """Относительный путь через «/» без «.», «..», пустых сегментов, «\\» и управляющих символов."""
     if not path or path.startswith("/") or "\\" in path:
@@ -32,18 +37,49 @@ def is_safe_relative_path(path: str) -> bool:
     return all(segment not in ("", ".", "..") for segment in path.split("/"))
 
 
-def extract_project(archive: IO[bytes], dest: Path) -> None:
+def check_deadline(deadline: float | None) -> None:
+    if deadline is not None and time.monotonic() >= deadline:
+        raise DeadlineExceeded
+
+
+class _TimedArchive:
+    """Проверяет бюджет между чтениями сжатого архива."""
+
+    def __init__(self, file: IO[bytes], deadline: float) -> None:
+        self.file = file
+        self.deadline = deadline
+
+    def read(self, size: int = -1) -> bytes:
+        check_deadline(self.deadline)
+        return self.file.read(size)
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        check_deadline(self.deadline)
+        return self.file.seek(offset, whence)
+
+    def tell(self) -> int:
+        return self.file.tell()
+
+
+def extract_project(archive: IO[bytes], dest: Path, *, deadline: float | None = None) -> None:
     """Распаковывает tar.gz в dest: только обычные файлы и папки, в пределах лимитов.
 
     Ссылки отклоняются целиком: symlink на /etc/passwd внутри проекта TeX прочитал бы
     как обычный файл, и openin_any его бы не остановил.
     """
+
+    def checked_filter(member: tarfile.TarInfo, path: str) -> tarfile.TarInfo | None:
+        check_deadline(deadline)
+        return tarfile.data_filter(member, path)
+
     try:
-        with tarfile.open(fileobj=archive, mode="r:gz") as tar:
-            members = _checked_members(tar)
+        source = archive if deadline is None else _TimedArchive(archive, deadline)
+        with tarfile.open(fileobj=source, mode="r:gz") as tar:
+            members = _checked_members(tar, deadline)
             dest.mkdir(parents=True)
             # Фильтр data — вторая линия защиты: сбрасывает setuid и права владельца.
-            tar.extractall(dest, members=members, filter="data")
+            tar.extractall(dest, members=members, filter=checked_filter)
+            check_deadline(deadline)
     except (tarfile.TarError, EOFError, zlib.error, gzip.BadGzipFile) as error:
         raise ArchiveError("Архив повреждён или это не tar.gz") from error
     except OSError as error:
@@ -54,10 +90,11 @@ def extract_project(archive: IO[bytes], dest: Path) -> None:
         raise ArchiveError("Архив не распаковать: в нём конфликтуют пути") from error
 
 
-def _checked_members(tar: tarfile.TarFile) -> list[tarfile.TarInfo]:
+def _checked_members(tar: tarfile.TarFile, deadline: float | None) -> list[tarfile.TarInfo]:
     members: list[tarfile.TarInfo] = []
     unpacked = 0
     for member in tar:
+        check_deadline(deadline)
         if not (member.isfile() or member.isdir()):
             raise ArchiveError(f"В архиве ссылка или особый файл: {member.name}")
         if not is_safe_relative_path(member.name):

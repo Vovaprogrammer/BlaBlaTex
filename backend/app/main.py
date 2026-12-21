@@ -9,7 +9,7 @@ from app.core.broker import broker
 from app.core.config import Settings, get_settings
 from app.core.db import create_engine, create_sessionmaker
 from app.core.errors import ERROR_RESPONSES, register_error_handlers
-from app.core.events import EventBus
+from app.core.events import ACTIVITY_PREFIX, EventBus
 from app.core.logging import configure_logging
 from app.core.ratelimit import RedisRateLimiter
 from app.core.security_headers import SecurityHeadersMiddleware
@@ -33,6 +33,17 @@ from app.modules.projects.router import changesets_router
 from app.modules.projects.router import router as projects_router
 from app.modules.templates.registry import load_templates
 from app.modules.templates.router import router as templates_router
+from app.modules.vkr_activity.router import router as vkr_activity_router
+from app.modules.vkr_ai.router import router as vkr_ai_router
+from app.modules.vkr_comments.router import router as vkr_comments_router
+from app.modules.vkr_imports.router import router as vkr_imports_router
+from app.modules.vkr_outline.router import router as vkr_outline_router
+from app.modules.vkr_proposals.router import router as vkr_proposals_router
+from app.modules.vkr_sources.router import router as vkr_sources_router
+from app.modules.vkr_submissions.comparison_router import router as vkr_comparisons_router
+from app.modules.vkr_submissions.router import router as vkr_submissions_router
+from app.modules.vkr_supervision.router import project_router as supervision_project_router
+from app.modules.vkr_supervision.router import router as supervision_router
 
 API_PREFIX = "/api/v1"
 
@@ -65,6 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             events = EventBus.from_settings(settings)
             resources.push_async_callback(events.close)
             app.state.events = events
+            app.state.activity_events = EventBus(events.redis, prefix=ACTIVITY_PREFIX)
             # Счётчики лимитов запросов (core/ratelimit.py) — в том же Redis, со своим клиентом.
             rate_limiter = RedisRateLimiter.from_settings(settings)
             resources.push_async_callback(rate_limiter.close)
@@ -109,6 +121,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         profiles_router,
         templates_router,
         projects_router,
+        vkr_outline_router,
+        vkr_imports_router,
+        vkr_proposals_router,
         changesets_router,
         materials_router,
         chat_router,
@@ -118,6 +133,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         checks_router,
         events_router,
         llm_router,
+        vkr_sources_router,
+        vkr_comments_router,
+        vkr_activity_router,
+        vkr_ai_router,
+        vkr_submissions_router,
+        vkr_comparisons_router,
+        supervision_router,
+        supervision_project_router,
     )
     for router in routers:
         app.include_router(router, prefix=API_PREFIX, responses=ERROR_RESPONSES)

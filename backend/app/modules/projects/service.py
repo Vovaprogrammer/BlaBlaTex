@@ -11,7 +11,7 @@ import asyncio
 import uuid
 from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import BinaryIO, Literal
@@ -53,6 +53,7 @@ from app.modules.projects.history import (
     RevertPlan,
     Segment,
     Writer,
+    create_changeset,
     ensure_unlocked,
     lock_project,
     plan_revert,
@@ -61,6 +62,7 @@ from app.modules.projects.history import segments as changeset_segments
 from app.modules.projects.models import Changeset, File, FileRevision, Project, VkrScan
 from app.modules.projects.paths import (
     BINARY_FILE_TYPES,
+    DEFENSE_PATHS,
     MATERIALS_DIR,
     MAX_PATH_LENGTH,
     TEXT_FILE_EXTENSIONS,
@@ -77,6 +79,7 @@ from app.modules.projects.schemas import (
     ProjectUpdate,
     RevertConflictReason,
 )
+from app.modules.projects.tools import MaterialStatus
 from app.modules.projects.vkr_schemas import VkrData, VkrDataPatch
 
 logger = structlog.get_logger(__name__)
@@ -212,6 +215,7 @@ async def write_generated_file(
     *,
     require_text: bool = False,
     enforce_project_limit: bool = False,
+    preserve_source: bool = False,
 ) -> ProjectChange | None:
     """Пишет файл role=generated (meta.tex): создаёт его или заменяет текст.
 
@@ -236,6 +240,8 @@ async def write_generated_file(
     file = await session.scalar(
         select(File).where(File.project_id == project_id, File.path == path)
     )
+    if preserve_source and file is not None and file.role != "generated":
+        raise _path_taken()
     if enforce_project_limit and (file is None or file.kind == "text"):
         await ensure_project_capacity(session, project_id, size - (file.size if file else 0))
     if file is None:
@@ -280,6 +286,29 @@ async def list_projects(session: AsyncSession, owner_id: uuid.UUID) -> list[Proj
         .order_by(Project.updated_at.desc(), Project.created_at.desc())
     )
     return list(result)
+
+
+@dataclass(frozen=True)
+class ProjectMetadata:
+    owner_id: uuid.UUID
+    title: str
+
+
+async def get_project_metadata(
+    session: AsyncSession, authorized_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, ProjectMetadata]:
+    """Данные карточек проектов, доступ к списку идентификаторов проверен вызывающим."""
+    if not authorized_ids:
+        return {}
+    rows = await session.execute(
+        select(Project.id, Project.owner_id, Project.title).where(Project.id.in_(authorized_ids))
+    )
+    return {row.id: ProjectMetadata(row.owner_id, row.title) for row in rows}
+
+
+async def owner_project_ids(session: AsyncSession, owner_id: uuid.UUID) -> list[uuid.UUID]:
+    """Идентификаторы проектов, принадлежащих пользователю."""
+    return list(await session.scalars(select(Project.id).where(Project.owner_id == owner_id)))
 
 
 async def get_owned_project(
@@ -422,6 +451,14 @@ def _check_text(content: str) -> int:
     return size
 
 
+def validate_source_text(path: str, content: str) -> int:
+    """Проверяет тип, допустимый размер и роль редактируемого исходника."""
+    if role_for(path) != "source":
+        raise AppError(ErrorCode.FORBIDDEN, "Материалы в предложении менять нельзя.", 403)
+    _check_text_file_type(path)
+    return _check_text(content)
+
+
 def role_for(path: str) -> FileRole:
     """Роль файла пользователя по пути (9.8): в materials/ — material, иначе source."""
     return "material" if is_material_path(path) else "source"
@@ -441,7 +478,7 @@ def _check_binary_rename(from_path: str, to_path: str) -> None:
         )
 
 
-async def _project_size(session: AsyncSession, project_id: uuid.UUID) -> int:
+async def project_size(session: AsyncSession, project_id: uuid.UUID) -> int:
     """Сколько байт уже занимают файлы и сканы проекта (9.8)."""
     scan_bytes = (
         select(func.coalesce(func.sum(VkrScan.size), 0))
@@ -458,7 +495,7 @@ async def _project_size(session: AsyncSession, project_id: uuid.UUID) -> int:
 
 async def ensure_project_capacity(session: AsyncSession, project_id: uuid.UUID, delta: int) -> None:
     """Проверяет прирост размера под уже взятой блокировкой проекта."""
-    if delta > 0 and await _project_size(session, project_id) + delta > PROJECT_MAX_BYTES:
+    if delta > 0 and await project_size(session, project_id) + delta > PROJECT_MAX_BYTES:
         raise _project_too_large()
 
 
@@ -621,18 +658,80 @@ async def list_build_files(session: AsyncSession, project_id: uuid.UUID) -> list
     return list(result)
 
 
+@dataclass(frozen=True)
+class OutlineSourceRef:
+    version: int
+    size: int
+    sha256: str
+
+
+async def list_outline_source_refs(
+    session: AsyncSession, project: Project
+) -> dict[str, OutlineSourceRef]:
+    """Отпечатки исходников записки без передачи текстов из базы."""
+    digest = func.encode(func.sha256(func.convert_to(File.content, "UTF8")), "hex")
+    rows = await session.execute(
+        select(File.path, File.version, File.size, digest).where(
+            File.project_id == project.id,
+            File.kind == "text",
+            File.role == "source",
+            File.content.is_not(None),
+            File.path.not_in(DEFENSE_PATHS),
+            or_(File.path == project.main_file, func.lower(File.path).endswith(".tex")),
+        )
+    )
+    return {path: OutlineSourceRef(version, size, sha) for path, version, size, sha in rows}
+
+
+async def read_outline_sources(
+    session: AsyncSession, project_id: uuid.UUID, versions: Mapping[str, int]
+) -> list[tuple[str, str, int]]:
+    """Тексты найденных подключений только в версиях снимка отпечатков."""
+    rows = await session.execute(
+        select(File.path, File.content, File.version).where(
+            File.project_id == project_id,
+            tuple_(File.path, File.version).in_(list(versions.items())),
+        )
+    )
+    return [(path, content, version) for path, content, version in rows if content is not None]
+
+
 async def list_snapshot_files(
-    session: AsyncSession, project_id: uuid.UUID
+    session: AsyncSession, project_id: uuid.UUID, *, include_folders: bool = False
 ) -> list[tuple[File, bool]]:
     """Все файлы проекта без папок, с текстом текстовых, и уходит ли файл в сборку
     (architecture.md 6) — одним запросом, то есть на один момент. Для проверок отчёта:
     по ним проверяется исходник и считается ключ кэша сборки."""
-    result = await session.execute(
-        select(File, _goes_to_build())
+    statement = select(File, _goes_to_build()).where(File.project_id == project_id)
+    if not include_folders:
+        statement = statement.where(File.kind != "folder")
+    result = await session.execute(statement.order_by(File.path))
+    return [(file, file.kind != "folder" and bool(in_build)) for file, in_build in result]
+
+
+async def snapshot_file_versions(
+    session: AsyncSession, project_id: uuid.UUID
+) -> list[tuple[str, uuid.UUID, int]]:
+    """Состав и редакции снимка без чтения содержимого. Видит также переносы и удаления."""
+    rows = await session.execute(
+        select(File.path, File.id, File.version)
         .where(File.project_id == project_id, File.kind != "folder")
         .order_by(File.path)
     )
-    return [(file, bool(in_build)) for file, in_build in result]
+    return [(path, file_id, version) for path, file_id, version in rows]
+
+
+async def lock_snapshot_revision(session: AsyncSession, project_id: uuid.UUID) -> int:
+    """Фиксирует редакцию под тем же замком строки, который используют правки файлов."""
+    project = await session.scalar(
+        select(Project)
+        .where(Project.id == project_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if project is None:
+        raise _not_found(PROJECT_NOT_FOUND_MESSAGE)
+    return project.last_file_version
 
 
 async def iter_export_files(
@@ -692,6 +791,19 @@ async def read_file(session: AsyncSession, project_id: uuid.UUID, path: str) -> 
     return file
 
 
+async def source_files_by_id(
+    session: AsyncSession, project_id: uuid.UUID, ids: Collection[uuid.UUID]
+) -> Sequence[File]:
+    """Текущие исходники по устойчивым идентификаторам, включая перенесённые."""
+    return (
+        await session.scalars(
+            select(File)
+            .where(File.project_id == project_id, File.id.in_(ids), File.role == "source")
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+
+
 async def get_file(session: AsyncSession, file_id: uuid.UUID) -> File | None:
     """Файл по id вместе с содержимым, как read_file, или None. Для задач воркера, которые
     знают только id файла (извлечение текста материалов)."""
@@ -713,9 +825,49 @@ async def read_text_file(session: AsyncSession, project_id: uuid.UUID, path: str
     return file
 
 
-async def find_file(session: AsyncSession, project_id: uuid.UUID, path: str) -> File | None:
-    """Файл или папка по пути, без содержимого, или None."""
-    return await _find(session, project_id, validate_path(path))
+async def find_file(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    path: str,
+    *,
+    fresh: bool = False,
+    lock_for_read: bool = False,
+) -> File | None:
+    """Файл или папка по пути без содержимого. Блокировку чтения держит транзакция."""
+    statement = _select_file(project_id, validate_path(path))
+    if lock_for_read:
+        statement = statement.with_for_update(read=True)
+    return await session.scalar(statement.execution_options(populate_existing=fresh))
+
+
+@dataclass(frozen=True)
+class PdfMaterialSnapshot:
+    path: str
+    version: int
+    status: MaterialStatus
+
+
+async def pdf_material_snapshots(
+    session: AsyncSession, project_id: uuid.UUID, file_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, PdfMaterialSnapshot]:
+    """Версии и статусы доступных PDF из материалов на один момент времени."""
+    if not file_ids:
+        return {}
+    rows = await session.execute(
+        select(
+            File.id, File.path, File.version, materials_service.extraction_status(File.id)
+        ).where(
+            File.project_id == project_id,
+            File.id.in_(file_ids),
+            File.role == "material",
+            File.kind == "binary",
+            File.mime == "application/pdf",
+        )
+    )
+    return {
+        file_id: PdfMaterialSnapshot(path, version, status or "pending")
+        for file_id, path, version, status in rows
+    }
 
 
 async def list_material_files(session: AsyncSession, project_id: uuid.UUID) -> list[File]:
@@ -812,40 +964,181 @@ async def write_text_file(
             )
         if create_only and file is not None:
             raise _path_taken()
-        used = await _project_size(session, project_id)
+        used = await project_size(session, project_id)
         if used - (file.size if file else 0) + size > PROJECT_MAX_BYTES:
             raise _project_too_large()
 
         created = file is None
-        if file is None:
-            await _ensure_folders(session, change, project_id, _parents(path))
-            file = File(
-                project_id=project_id,
-                path=path,
-                kind="text",
-                role=role_for(path),
-                content=content,
-                mime=TEXT_MIME,
-                size=size,
-                version=change.next_version(),
-            )
-            session.add(file)
-            await session.flush()
-            await change.created([file.id])
-        else:
-            await change.snapshot(File.id == file.id)
-            file.content = content
-            file.size = size
-            file.version = change.next_version()
-        if file.role == "material":
-            # Новый материал или новый текст материала: извлечь заново (раздел 5).
-            await session.flush()
-            change.materials_pending(await materials_service.mark_pending(session, [file.id]))
-        change.file_changed(file.path, file.version)
+        file = await _store_text(session, change, file, path, content, size)
         await change.save()
         await session.commit()
     await change.publish()
     return file, created
+
+
+async def _store_text(
+    session: AsyncSession,
+    change: ProjectChange,
+    file: File | None,
+    path: str,
+    content: str,
+    size: int,
+) -> File:
+    project_id = change.project_id
+    if file is None:
+        await _ensure_folders(session, change, project_id, _parents(path))
+        file = File(
+            project_id=project_id,
+            path=path,
+            kind="text",
+            role=role_for(path),
+            content=content,
+            mime=TEXT_MIME,
+            size=size,
+            version=change.next_version(),
+        )
+        session.add(file)
+        await session.flush()
+        await change.created([file.id])
+    else:
+        await change.snapshot(File.id == file.id)
+        file.content = content
+        file.size = size
+        file.version = change.next_version()
+    if file.role == "material":
+        # Новый материал или новый текст материала: извлечь заново (раздел 5).
+        await session.flush()
+        change.materials_pending(await materials_service.mark_pending(session, [file.id]))
+    change.file_changed(file.path, file.version)
+    return file
+
+
+async def apply_proposal_text(
+    session: AsyncSession,
+    writer: Writer,
+    project_id: uuid.UUID,
+    path: str,
+    base_file_id: uuid.UUID | None,
+    resolve: Callable[[str | None], str | None],
+) -> tuple[uuid.UUID, ProjectChange]:
+    """Применяет изменение исходника в транзакции вызывающего, под замком проекта."""
+    path = validate_path(path)
+    change = await lock_project(session, project_id, writer)
+    if change is None:
+        raise _not_found(PROJECT_NOT_FOUND_MESSAGE)
+    file = await session.scalar(
+        select(File)
+        .where(File.project_id == project_id, File.path == path)
+        .execution_options(populate_existing=True)
+    )
+    if (file.id if file else None) != base_file_id or (
+        file is not None and (file.role != "source" or file.content is None)
+    ):
+        raise AppError(ErrorCode.PROPOSAL_CONFLICT, "Исходный файл изменился.", 409)
+    content = await asyncio.to_thread(resolve, file.content if file else None)
+    if content is None:
+        if file is None:
+            raise AppError(ErrorCode.PROPOSAL_CONFLICT, "Исходный файл изменился.", 409)
+        condition = (File.project_id == project_id) & (File.id == file.id)
+        await change.snapshot(condition)
+        await session.execute(delete(File).where(condition))
+        change.file_deleted(path)
+    else:
+        size = validate_source_text(path, content)
+        await ensure_project_capacity(session, project_id, size - (file.size if file else 0))
+        await _store_text(session, change, file, path, content, size)
+    await change.save()
+    return (await change.changeset()).id, change
+
+
+@dataclass(frozen=True)
+class ImportText:
+    path: str
+    file_id: uuid.UUID | None
+    resolve: Callable[[str | None], str]
+
+
+@dataclass(frozen=True)
+class ImportImage:
+    path: str
+    mime: str
+    sha256: str
+    size: int
+
+
+async def apply_import_files(
+    session: AsyncSession,
+    writer: Writer,
+    project_id: uuid.UUID,
+    texts: Sequence[ImportText],
+    images: Sequence[ImportImage],
+    storage: Storage,
+) -> tuple[uuid.UUID, ProjectChange]:
+    """Пишет весь импорт одним changeset. Коммит и публикация — у вызывающего."""
+    changeset = await create_changeset(
+        session, project_id, writer.author, writer.user_id, message="Импорт ВКР"
+    )
+    change = await lock_project(session, project_id, replace(writer, changeset_id=changeset.id))
+    if change is None:
+        raise _not_found(PROJECT_NOT_FOUND_MESSAGE)
+
+    paths = [validate_path(item.path) for item in (*texts, *images)]
+    if len(set(paths)) != len(paths):
+        raise AppError(ErrorCode.FILE_CONFLICT, "Пути импорта пересекаются.", 409)
+    current = {
+        file.path: file
+        for file in await session.scalars(
+            select(File)
+            .where(File.project_id == project_id, File.path.in_(paths))
+            .execution_options(populate_existing=True)
+        )
+    }
+    resolved: dict[str, tuple[str, int]] = {}
+    delta = 0
+    for item in texts:
+        file = current.get(item.path)
+        if (file.id if file else None) != item.file_id or (
+            file is not None and (file.role != "source" or file.content is None)
+        ):
+            raise AppError(ErrorCode.FILE_CONFLICT, "Исходный файл изменился.", 409)
+        content = await asyncio.to_thread(item.resolve, file.content if file else None)
+        size = validate_source_text(item.path, content)
+        resolved[item.path] = (content, size)
+        delta += size - (file.size if file else 0)
+
+    for image in images:
+        if image.path in current:
+            raise AppError(ErrorCode.FILE_CONFLICT, "Путь изображения уже занят.", 409)
+        # Ссылка переходит из импорта в дерево. Между двумя SELECT уборки она могла
+        # бы исчезнуть из первой таблицы и появиться во второй, если бы замка не было.
+        await blob_locks.hold_for_write(session, image.sha256)
+        if not await storage.exists(image.sha256):
+            raise AppError(ErrorCode.FILE_CONFLICT, "Изображение импорта недоступно.", 409)
+        delta += image.size
+    await ensure_project_capacity(session, project_id, delta)
+    await _ensure_folders(
+        session, change, project_id, sorted({folder for path in paths for folder in _parents(path)})
+    )
+
+    for path, (content, size) in resolved.items():
+        await _store_text(session, change, current.get(path), path, content, size)
+    for image in images:
+        file = File(
+            project_id=project_id,
+            path=image.path,
+            kind="binary",
+            role="source",
+            blob_sha256=image.sha256,
+            mime=image.mime,
+            size=image.size,
+            version=change.next_version(),
+        )
+        session.add(file)
+        await session.flush()
+        await change.created([file.id])
+        change.file_changed(file.path, file.version)
+    await change.save()
+    return changeset.id, change
 
 
 async def create_missing_source_files(
@@ -937,7 +1230,7 @@ async def edit_text_file(
             raise _generated_file()
         content = edit(file.content)
         size = _check_text(content)
-        if await _project_size(session, project_id) - file.size + size > PROJECT_MAX_BYTES:
+        if await project_size(session, project_id) - file.size + size > PROJECT_MAX_BYTES:
             raise _project_too_large()
         await change.snapshot(File.id == file.id)
         file.content = content
@@ -1067,7 +1360,7 @@ async def save_uploads(
         await _ensure_folders(session, change, project_id, sorted(folders))
         replaced = sum(file.size for file in existing.values())
         added = sum(upload.size for upload in uploads)
-        if await _project_size(session, project_id) - replaced + added > PROJECT_MAX_BYTES:
+        if await project_size(session, project_id) - replaced + added > PROJECT_MAX_BYTES:
             raise _project_too_large()
 
         if existing:
@@ -1430,7 +1723,7 @@ async def revert_changeset(
         if plan.conflicts or plan.empty:
             raise _revert_conflict(plan.conflicts)
         added = sum((s.before.size or 0) - (s.current.size or 0) for s in plan.files)
-        if added > 0 and await _project_size(session, project_id) + added > PROJECT_MAX_BYTES:
+        if added > 0 and await project_size(session, project_id) + added > PROJECT_MAX_BYTES:
             raise _project_too_large()
         await _apply_revert(session, change, plan)
         if not change.written:

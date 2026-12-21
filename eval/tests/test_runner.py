@@ -1,6 +1,7 @@
 """Сценарии eval с синтетическими кейсами и MockTransport вместо реального API."""
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -151,11 +152,22 @@ async def test_http_error_does_not_leak_response(case: Path, tmp_path: Path):
     assert "secret test material" not in json.dumps(result)
 
 
-def test_rejects_material_symlink_and_hidden_names(case: Path, tmp_path: Path):
-    (case / "materials" / "link.txt").symlink_to(tmp_path / "outside.txt")
+def create_test_link(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=target.is_dir())
+    except OSError as exc:
+        if sys.platform == "win32" and exc.winerror == 1314:
+            pytest.skip("Windows не разрешила создание симлинка (WinError 1314)")
+        raise
+
+
+def test_rejects_material_symlink(case: Path, tmp_path: Path):
+    create_test_link(case / "materials" / "link.txt", tmp_path / "outside.txt")
     with pytest.raises(CaseError, match="invalid_material"):
         load_case(case)
-    (case / "materials" / "link.txt").unlink()
+
+
+def test_rejects_hidden_names(case: Path):
     (case / "materials" / ".env").write_text("synthetic", encoding="utf-8")
     with pytest.raises(CaseError, match="invalid_material"):
         load_case(case)
@@ -165,12 +177,24 @@ def test_rejects_material_symlink_and_hidden_names(case: Path, tmp_path: Path):
         load_case(case)
 
 
-def test_rejects_case_id_mismatch_and_symlink_folder(case: Path, tmp_path: Path):
+def test_rejects_symlink_folder(case: Path, tmp_path: Path):
     link = tmp_path / "alias"
-    link.symlink_to(case, target_is_directory=True)
+    create_test_link(link, case)
     with pytest.raises(CaseError, match="invalid_case"):
         load_case(link)
+
+
+def test_rejects_case_id_mismatch(case: Path):
     (case / "case.yaml").write_text("id: ../outside\nmeta: {}\n", encoding="utf-8")
+    with pytest.raises(CaseError, match="invalid_case"):
+        load_case(case)
+
+
+@pytest.mark.parametrize("value", ["null", "false", "1.5", "[1]", "{name: abc}"])
+def test_rejects_metadata_values_not_supported_by_projects_api(case: Path, value: str):
+    (case / "case.yaml").write_text(
+        f"id: demo-01\nmeta:\n  lab_number: 1\n  variant: {value}\n", encoding="utf-8"
+    )
     with pytest.raises(CaseError, match="invalid_case"):
         load_case(case)
 
@@ -294,7 +318,13 @@ def test_cli_against_loopback_http(case: Path, tmp_path: Path):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        env = {"BLABLATEX_TOKEN": "synthetic-test-token"}
+        env = {
+            "BLABLATEX_TOKEN": "synthetic-test-token",
+            "PYTHONUTF8": "1",
+            "PYTHONIOENCODING": "utf-8",
+        }
+        if sys.platform == "win32":
+            env["SystemRoot"] = os.environ["SystemRoot"]
         process = subprocess.run(
             [
                 sys.executable,
@@ -311,12 +341,13 @@ def test_cli_against_loopback_http(case: Path, tmp_path: Path):
             ],
             env=env,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="backslashreplace",
             check=False,
             timeout=15,
         )
         assert process.returncode == 0, process.stderr
-        result = json.loads((tmp_path / "output" / "demo-01.json").read_text())
+        result = json.loads((tmp_path / "output" / "demo-01.json").read_text(encoding="utf-8"))
         assert result["run_status"] == "done" and result["pdf_downloaded"] is True
         assert result["tokens_in"] == 23 and result["tokens_out"] == 7
         assert (tmp_path / "output" / "demo-01.pdf").read_bytes() == b"%PDF-synthetic"

@@ -20,6 +20,8 @@ on:
     branches: [develop, main]
     paths:
       - "backend/Dockerfile"
+      - "backend/app/modules/vkr_imports/sandbox.py"
+      - "backend/app/modules/materials/convert.py"
       - "backend/.dockerignore"
       - "backend/pyproject.toml"
       - "backend/uv.lock"
@@ -61,6 +63,9 @@ jobs:
         include:
           - image: backend
             context: backend
+          - image: docx-converter
+            context: backend
+            target: docx-converter
           - image: compiler
             context: compiler
           - image: web
@@ -103,6 +108,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
+          target: ${{ matrix.target }}
           build-contexts: templates=templates
           platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}

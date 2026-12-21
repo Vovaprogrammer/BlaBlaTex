@@ -134,6 +134,9 @@ class Settings(BaseSettings):
     compiler_url: AnyHttpUrl | None = None
     compiler_port: int = 8080
 
+    # Только воркер открывает сокет локального конвертера Word.
+    docx_converter_socket: Path = Path("/run/docx/converter.sock")
+
     # Redis — очередь задач воркера и события проектов (architecture.md 2, 9.3). Как
     # с компилятором: в dev бэкенд ходит на localhost:REDIS_PORT, внутри compose адрес
     # задаётся явно: redis://redis:6379/0.
@@ -143,6 +146,7 @@ class Settings(BaseSettings):
 
     # Лимит токенов на один прогон агента, вход и выход вместе (RunRequest.max_tokens, 9.4).
     agent_run_max_tokens: PositiveInt = 200_000
+    vkr_ai_max_tokens: PositiveInt | None = None
     # Защита от бесконечной цепочки запросов модели за один прогон.
     agent_run_max_requests: PositiveInt = 50
     # Дневной лимит токенов (вход и выход) на студента на ключе сервиса; день — по Москве
@@ -158,6 +162,10 @@ class Settings(BaseSettings):
     # запятую. Первым шифруется, расшифровывается любым — так ключ шифрования меняют, не теряя
     # сохранённые (app/scripts/rotate_llm_keys.py). Пусто — свой ключ сохранить нельзя.
     app_encryption_key: Annotated[SecretStr | None, Field(repr=False)] = None
+
+    # Необязательные параметры внешних библиографических каталогов ВКР.
+    crossref_contact_email: str | None = None
+    openalex_api_key: Annotated[SecretStr | None, Field(repr=False)] = None
 
     # Пустая конфигурация не мешает API и заглушке агента работать без LLM.
     llm_providers: dict[str, LLMProviderSettings] = Field(default_factory=dict, repr=False)

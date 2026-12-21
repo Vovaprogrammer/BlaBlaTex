@@ -21,8 +21,9 @@ from app.modules.templates.manifest import TemplateManifest
 from app.modules.templates.meta import render_meta
 from app.modules.templates.registry import SAMPLE_META, Template
 
-# \def\bbtLabNumber — имя после \bbt; дальше значение в фигурных скобках.
-_DEFINITION = re.compile(r"\\def\\bbt([A-Za-z]+)(?![A-Za-z])")
+# Скалярные поля без параметров, два макроса строк ВКР принимают команду оформления.
+_DEFINITION = re.compile(r"\\def\\bbt([A-Za-z]+)(?![A-Za-z])(#1)?")
+_ROW_MACROS = frozenset({"VkrAssignmentRows", "VkrConsultantRows"})
 
 
 def source_problems(folder: Path, template: Template) -> list[str]:
@@ -53,7 +54,7 @@ def backend_macros(manifest: TemplateManifest) -> list[str]:
         ("last_name", "first_name", "middle_name", "group_name", "faculty", "department"), ""
     )
     meta = render_meta(Profile(user_id=uuid.uuid4(), **empty), manifest, {})
-    return _DEFINITION.findall(meta)
+    return [match[1] for match in _DEFINITION.finditer(meta)]
 
 
 def sample_meta_problems(where: str, manifest: TemplateManifest, text: str | None) -> list[str]:
@@ -96,6 +97,8 @@ def _definitions(text: str) -> tuple[list[str], list[int]]:
     position = _skip_space(code, 0)
     while position < len(code):
         match = _DEFINITION.match(code, position)
+        if match and bool(match[2]) != (match[1] in _ROW_MACROS):
+            match = None
         value = group(code, match.end()) if match else None
         if match is None or value is None:
             bad_lines.append(code.count("\n", 0, position) + 1)

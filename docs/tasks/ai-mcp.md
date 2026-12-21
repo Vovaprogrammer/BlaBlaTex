@@ -59,7 +59,9 @@
 3. `docs(adr): 0002 local LLM and model roles` — таблица «качество против нагрузки» по лесенке: успехи tool calling, оценка текста вслепую (1–5; оценивает Чистяков Владимир, не зная, где какая модель), память, скорость, контекст, лицензия. Выбор моделей `main`/`fast`/`vision` под каждый вариант железа и запасной вариант. Чем вузу запускать модель (vLLM, llama.cpp или Ollama): работает ли с ним tool calling выбранной модели, отдаёт ли он число закешированных токенов (нужно B3.10).
 4. `docs(deploy): local model on the server` — в `docs/deploy.md`: как администратору вуза запустить модель рядом с BlaBlaTex и прописать её в `LLM_PROVIDERS` (ключ не нужен, `api_key` можно не указывать), какая нужна видеокарта и сколько памяти.
 
-**Готово, когда:** решение принято командой и записано в ADR, инструкция для администраторов — в `docs/deploy.md`.
+**Повтор после B4.5 и T3.2 (20.12.2026).** Павел проверяет точные сборки и среду запуска на сервере МТУСИ, роли main/fast/vision, инструменты, русский текст, изображения и длинный контекст. Повторяет все 12 комплектов T2.4, отдельно [#94](https://github.com/Vovaprogrammer/BlaBlaTex/issues/94) и минимум один общий кейс сайта и MCP до PDF. Для каждого комплекта сравнивает полноту и факты с результатами OpenRouter в #142 и #141.
+
+**Готово, когда:** повтор и серверное подключение подтверждены, решение принято командой и записано в ADR, инструкция для администраторов — в `docs/deploy.md`.
 
 ---
 
@@ -226,7 +228,7 @@
 ## Этап 4 — русло 2 (MCP)
 
 ### A4.1 Пакет blablatex-mcp
-**Статус:** не начата — [#136](https://github.com/Vovaprogrammer/BlaBlaTex/issues/136)
+**Статус:** сделана — [PR #157](https://github.com/Vovaprogrammer/BlaBlaTex/pull/157). [#136](https://github.com/Vovaprogrammer/BlaBlaTex/issues/136)
 
 **Ветка:** `feat/a4.1-mcp-skeleton` · **Зависит от:** B4.1 · **Контекст:** 9.1, 11
 
@@ -235,7 +237,7 @@
 2. `feat(mcp): REST client with token and base URL from env` — `BLABLATEX_URL` (по умолчанию — `http://localhost:8765`, адрес локальной установки из `docs/install.md`; своего сервера у команды нет, адрес сайта вуза добавим, когда он будет), `BLABLATEX_TOKEN`; ошибки API превращаются в понятный текст для модели. Ответ не в формате ошибок API (9.2) — например, страница блокировки по стране с кодом 403 — отдельный текст для студента: сервер BlaBlaTex не пускает через VPN, включите раздельное туннелирование для адреса BlaBlaTex или выключите VPN, и ссылка на раздел про VPN в `docs/mcp.md`. Сервер не отвечает — что он недоступен и что проверить: интернет, VPN, адрес в `BLABLATEX_URL`. Оба случая — в тестах с моком ответа (ADR 0003, «Блок по стране»).
 
 ### A4.2 Инструменты MCP
-**Статус:** не начата — [#137](https://github.com/Vovaprogrammer/BlaBlaTex/issues/137)
+**Статус:** сделана — [PR #163](https://github.com/Vovaprogrammer/BlaBlaTex/pull/163). [#137](https://github.com/Vovaprogrammer/BlaBlaTex/issues/137)
 
 **Ветка:** `feat/a4.2-mcp-tools` · **Зависит от:** A4.1 · **Контекст:** 9.4, 11
 
@@ -248,7 +250,7 @@
 **Готово, когда:** тесты на клиенте MCP SDK против моков API; попытки загрузить `../x`, `~/.ssh/id_rsa` и `.env` отклоняются.
 
 ### A4.3 Плагин Claude Code
-**Статус:** не начата — [#138](https://github.com/Vovaprogrammer/BlaBlaTex/issues/138)
+**Статус:** сделана — [PR #164](https://github.com/Vovaprogrammer/BlaBlaTex/pull/164). [#138](https://github.com/Vovaprogrammer/BlaBlaTex/issues/138)
 
 **Ветка:** `feat/a4.3-claude-plugin` · **Зависит от:** A4.2
 
@@ -268,7 +270,7 @@
 4. `feat(plugin): marketplace manifest` — чтобы ставилось командой `/plugin` из репозитория.
 
 ### A4.4 Проверка и документация
-**Статус:** не начата — [#139](https://github.com/Vovaprogrammer/BlaBlaTex/issues/139)
+**Статус:** сделана — [PR #165](https://github.com/Vovaprogrammer/BlaBlaTex/pull/165). [#139](https://github.com/Vovaprogrammer/BlaBlaTex/issues/139)
 
 **Ветка:** `docs/a4.4-mcp-docs` · **Зависит от:** A4.3
 
