@@ -230,6 +230,63 @@ def run_content_scenario(
     return result
 
 
+def _create_jsonl(path: Path) -> int:
+    """Создать новый файл только для текущего пользователя до записи данных."""
+    if sys.platform != "win32":
+        return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+
+    import msvcrt
+
+    import ntsecuritycon
+    import pywintypes
+    import win32api
+    import win32con
+    import win32file
+    import win32security as security
+
+    try:
+        token = security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
+        user, _ = security.GetTokenInformation(token, security.TokenUser)
+        sid = security.ConvertSidToStringSid(user)
+        # Защищённый DACL не наследует разрешения родительской папки.
+        attributes = security.SECURITY_ATTRIBUTES()
+        attributes.SECURITY_DESCRIPTOR = (
+            security.ConvertStringSecurityDescriptorToSecurityDescriptor(
+                f"O:{sid}D:P(A;;FA;;;{sid})", security.SDDL_REVISION_1
+            )
+        )
+        handle = win32file.CreateFile(
+            str(path),
+            win32con.GENERIC_WRITE | win32con.READ_CONTROL,
+            0,
+            attributes,
+            win32con.CREATE_NEW,
+            win32con.FILE_ATTRIBUTE_NORMAL,
+            None,
+        )
+        # Файловая система может игнорировать ACL. До первой записи сверяем
+        # фактические разрешения по открытому дескриптору.
+        descriptor = security.GetSecurityInfo(
+            handle, security.SE_FILE_OBJECT, security.DACL_SECURITY_INFORMATION
+        )
+        acl = descriptor.GetSecurityDescriptorDacl()
+        if acl is None or acl.GetAceCount() != 1:
+            raise PermissionError("Не удалось ограничить доступ к JSONL")
+        (kind, flags), mask, trustee = acl.GetAce(0)
+        if (
+            kind != security.ACCESS_ALLOWED_ACE_TYPE
+            or flags != 0
+            or mask != ntsecuritycon.FILE_ALL_ACCESS
+            or trustee != user
+        ):
+            raise PermissionError("Не удалось ограничить доступ к JSONL")
+        fd = msvcrt.open_osfhandle(int(handle), os.O_WRONLY | os.O_BINARY)
+        handle.Detach()  # Теперь дескриптор закроет файловый объект Python.
+        return fd
+    except pywintypes.error as exc:
+        raise OSError("Не удалось создать защищённый JSONL") from exc
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Бенчмарк модели на отдельных сценариях")
     parser.add_argument("--config", type=Path, required=True)
@@ -258,7 +315,7 @@ def main() -> int:
     try:
         output = (
             os.fdopen(
-                os.open(args.jsonl, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
+                _create_jsonl(args.jsonl),
                 "w",
                 encoding="utf-8",
             )
