@@ -33,6 +33,16 @@ def test_loads_markdown_instructions() -> None:
     assert "### Шаблон проекта" not in instructions
 
 
+def test_report_requires_extracted_docx_and_filled_sections() -> None:
+    for guide in (None, DEFAULT_GUIDE):
+        prompt = render_instructions(guide)
+        assert "`list_materials`" in prompt
+        assert "DOCX через `read_material`" in prompt
+        assert "`offset`" in prompt and "`total`" in prompt
+        assert "`section-empty`" in prompt
+        assert "Не называй отчёт готовым" in prompt
+
+
 def test_renders_sections_rules_and_macros_from_guide() -> None:
     instructions = render_instructions(DEFAULT_GUIDE)
 

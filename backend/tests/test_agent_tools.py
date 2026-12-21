@@ -7,10 +7,17 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCall
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from app.modules.agent.contract import RunRequest
+from app.modules.agent.section_materials import SectionMaterials
 from app.modules.agent.tools import register_tools
 from app.modules.checks.schemas import CheckResult
-from app.modules.projects.tools import ToolContext, ToolError, ToolErrorCode
-from tests.fake_project_tools import FakeProjectTools, build_ok
+from app.modules.projects.tools import (
+    DEFAULT_MATERIAL_LIMIT,
+    MaterialText,
+    ToolContext,
+    ToolError,
+    ToolErrorCode,
+)
+from tests.fake_project_tools import FakeMaterial, FakeProjectTools, build_ok
 from tests.fake_run_events import FakeRunEvents
 
 
@@ -67,6 +74,123 @@ async def test_project_tools_are_bound_and_report_errors() -> None:
         "missing",
     ]
     assert [event.data["ok"] for event in events.events[1::2]] == [True, True, False]
+
+
+async def test_docx_uses_extracted_text_and_can_continue_by_character() -> None:
+    path = "materials/методичка/Задание.DOCX"
+    text = "Я" * DEFAULT_MATERIAL_LIMIT + "1234h + 4321h"
+    tools = FakeProjectTools(materials={path: FakeMaterial(content=b"binary", text=text)})
+    events = FakeRunEvents()
+    request = RunRequest(
+        uuid4(),
+        [],
+        ToolContext(uuid4(), uuid4(), "ai", None),
+        SectionMaterials(tools, [path]),
+        events,
+        asyncio.Event(),
+        100_000,
+    )
+
+    def model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if len(messages) == 1:
+            return ModelResponse(parts=[ToolCallPart("read_file", {"path": path}, "docx")])
+        reply = messages[-1].parts[0]
+        assert isinstance(reply, ToolReturnPart)
+        page = reply.content
+        assert isinstance(page, MaterialText) and page.total == len(text)
+        assert page.text == text[page.offset : page.offset + DEFAULT_MATERIAL_LIMIT]
+        if reply.tool_call_id == "docx":
+            assert page.offset == 0
+            return ModelResponse(
+                parts=[
+                    ToolCallPart("read_material", {"path": path, "offset": len(page.text)}, "next")
+                ]
+            )
+        assert page.offset == DEFAULT_MATERIAL_LIMIT
+        return ModelResponse(parts=[TextPart("Прочитано")])
+
+    agent = Agent(FunctionModel(model), deps_type=RunRequest)
+    register_tools(agent)
+    await agent.run("Сделай отчёт", deps=request)
+    assert tools.calls == ["read_material", "read_material"]
+    assert events.events[0].data["tool"] == "read_file"
+    assert all(e.data["ok"] for e in events.events[1::2])
+    assert "1234h" not in repr(events.events)
+
+
+async def test_docx_preserves_scope_status_and_range_errors() -> None:
+    tools = FakeProjectTools(
+        materials={
+            "materials/private.docx": FakeMaterial(content=b"binary", text="restricted"),
+            "materials/wait.docx": FakeMaterial(content=b"binary", status="pending"),
+            "materials/broken.docx": FakeMaterial(content=b"binary", status="failed"),
+        }
+    )
+    events = FakeRunEvents()
+    allowed = ["materials/wait.docx", "materials/broken.docx", "materials/missing.docx"]
+    request = RunRequest(
+        uuid4(),
+        [],
+        ToolContext(uuid4(), uuid4(), "ai", None),
+        SectionMaterials(tools, allowed),
+        events,
+        asyncio.Event(),
+        10000,
+    )
+
+    def model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if len(messages) == 1:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart("read_file", {"path": "materials/private.docx"}, "private"),
+                    ToolCallPart("read_file", {"path": allowed[0]}, "pending"),
+                    ToolCallPart("read_file", {"path": allowed[1]}, "failed"),
+                    ToolCallPart("read_file", {"path": allowed[2]}, "missing"),
+                    ToolCallPart("read_file", {"path": allowed[0], "start_line": 2}, "start"),
+                    ToolCallPart("read_file", {"path": allowed[0], "end_line": 3}, "end"),
+                ]
+            )
+        results = {
+            p.tool_call_id: p.content for p in messages[-1].parts if isinstance(p, ToolReturnPart)
+        }
+        assert "не назначен" in results["private"] and "restricted" not in repr(results)
+        assert "извлекается" in results["pending"]
+        assert "извлечь не удалось" in results["failed"]
+        assert "не найден" in results["missing"]
+        for key in ("start", "end"):
+            assert "read_material" in results[key] and "offset" in results[key]
+        return ModelResponse(parts=[TextPart("Нужны уточнения")])
+
+    agent = Agent(FunctionModel(model), deps_type=RunRequest)
+    register_tools(agent)
+    await agent.run("Прочитай задание", deps=request)
+    assert tools.calls == ["read_material"] * 3
+    assert [e.data["ok"] for e in events.events if e.type == "run.tool_result"] == [False] * 6
+
+
+async def test_empty_sections_are_visible_after_successful_check() -> None:
+    tools = FakeProjectTools(
+        {"main.tex": r"\input{sections/goal.tex}", "sections/goal.tex": r"\section{Цель}"},
+        checks=["section-empty"],
+    )
+    events = FakeRunEvents()
+    request = RunRequest(
+        uuid4(), [], ToolContext(uuid4(), uuid4(), "ai", None), tools, events, asyncio.Event(), 1000
+    )
+
+    def model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if len(messages) == 1:
+            return ModelResponse(parts=[ToolCallPart("run_checks", {})])
+        result = messages[-1].parts[0]
+        assert isinstance(result, ToolReturnPart) and isinstance(result.content, CheckResult)
+        assert result.content.errors_count == 2
+        return ModelResponse(parts=[TextPart("Отчёт ещё не заполнен")])
+
+    agent = Agent(FunctionModel(model), deps_type=RunRequest)
+    register_tools(agent)
+    await agent.run("Проверь отчёт", deps=request)
+    assert events.events[-1].data["ok"] is True
+    assert "обязательных разделов: 2" in events.events[-1].data["summary"]
 
 
 @pytest.mark.parametrize("outcome", ["findings", "pending", "error"])
