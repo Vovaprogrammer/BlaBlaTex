@@ -6,7 +6,16 @@ from types import SimpleNamespace
 import pytest
 from pydantic import SecretStr
 from pydantic_ai import Agent, BinaryContent
-from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
+from pydantic_ai.exceptions import (
+    FallbackExceptionGroup,
+    ModelAPIError,
+    ModelConnectionError,
+    ModelHTTPError,
+    ModelRequestTimeout,
+    ModelTimeoutError,
+    UnexpectedModelBehavior,
+    UsageLimitExceeded,
+)
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -19,9 +28,11 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RequestUsage, RunUsage, UsageLimits
+from structlog.testing import capture_logs
 
 from app.modules.agent import planner, vision
 from app.modules.agent.contract import RunRequest
+from app.modules.agent.prompt_loader import render_instructions
 from app.modules.agent.tools import register_tools
 from app.modules.materials import tasks
 from tests.fake_make_plan import plan_request
@@ -214,3 +225,172 @@ async def test_image_tool_shares_budget_and_returns_only_text(
     output_tokens = result.usage.tokens_out if route == "plan" else usage.output_tokens
     assert output_tokens == [4, 54, 58][expected_calls - 1]
     assert cost == (Decimal("0.0004") if limit >= 2 else Decimal(0))
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        (ModelHTTPError(429, "private", body="private"), "HTTP 429"),
+        (ModelHTTPError(503, "private", body="private"), "HTTP 503"),
+        (ModelHTTPError(403, "private", body="private"), "HTTP 403"),
+        (ModelTimeoutError("private", "private"), "время ожидания"),
+        (ModelRequestTimeout("private", 1), "время ожидания"),
+        (ModelConnectionError("private", "private"), "подключиться"),
+        (ModelAPIError("private", "private"), "ошибка сервиса"),
+        (UnexpectedModelBehavior("private"), "обработать ответ"),
+        (ValueError("private"), "настроить модель"),
+        (None, "пустое описание"),
+        (
+            FallbackExceptionGroup(
+                "private", [ModelHTTPError(503, "private"), ModelHTTPError(429, "private")]
+            ),
+            "HTTP 503",
+        ),
+    ],
+)
+async def test_image_failure_is_safe_and_visible(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception | None, reason: str
+) -> None:
+    path = "materials/frame.png"
+    tools = FakeProjectTools(materials={path: FakeMaterial(content=b"private")})
+    request = await plan_request(tools)
+    events = FakeRunEvents()
+    deps = RunRequest(
+        request.run_id,
+        request.history,
+        request.context,
+        tools,
+        events,
+        request.cancel,
+        request.max_tokens,
+    )
+
+    def image(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if failure is not None:
+            raise failure
+        return ModelResponse(parts=[TextPart("   ")], usage=RequestUsage(input_tokens=42))
+
+    def get_model(role: str, key: SecretStr | None) -> FunctionModel:
+        if isinstance(failure, ValueError):
+            raise failure
+        return FunctionModel(image)
+
+    def main(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        assert info.instructions and "Не угадывай" in info.instructions
+        if len(messages) == 1:
+            return ModelResponse(parts=[ToolCallPart("get_image", {"path": path})])
+        reply = messages[-1].parts[0]
+        assert isinstance(reply, ToolReturnPart)
+        assert events.events[-1].data["ok"] is False
+        assert reply.content == events.events[-1].data["summary"]
+        assert reason in reply.content and "Уточните" in reply.content
+        if isinstance(failure, FallbackExceptionGroup):
+            assert "HTTP 429" in reply.content
+        return ModelResponse(parts=[TextPart("Подтвердите содержимое frame.png")])
+
+    monkeypatch.setattr(vision, "get_model", get_model)
+    agent = Agent(FunctionModel(main), deps_type=RunRequest, instructions=render_instructions())
+    register_tools(agent)
+    usage = RunUsage()
+    with capture_logs() as logs:
+        await agent.run("Подпиши снимок", deps=deps, usage=usage)
+    assert tools.calls == ["get_image"]
+    failures = [item for item in logs if item["event"] == "agent_vision_failed"]
+    assert len(failures) == 1
+    assert failures[0]["run_id"] == str(request.run_id)
+    assert reason in failures[0]["reason"]
+    assert "private" not in repr(failures) + repr(events.events)
+    assert path not in repr(failures)
+    if failure is None:
+        assert usage.input_tokens >= 42
+
+
+async def test_plan_receives_image_failure_and_confirmation_rule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = "materials/instrument.png"
+    tools = FakeProjectTools(materials={path: FakeMaterial(content=b"private")})
+
+    def image(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        raise ModelHTTPError(503, "private", body="private")
+
+    def main(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        assert info.instructions and "попроси студента подтвердить" in info.instructions
+        if len(messages) == 1:
+            return ModelResponse(parts=[ToolCallPart("get_image", {"path": path})])
+        reply = messages[-1].parts[0]
+        assert isinstance(reply, ToolReturnPart)
+        assert "HTTP 503" in reply.content and "private" not in reply.content
+        section = {
+            "section_id": "progress",
+            "materials": [path],
+            "note": "Подтвердите показания прибора на instrument.png",
+        }
+        return ModelResponse(
+            parts=[ToolCallPart(info.output_tools[0].name, {"sections": [section]})]
+        )
+
+    monkeypatch.setattr(vision, "get_model", lambda *_: FunctionModel(image))
+    monkeypatch.setattr(planner, "get_model", lambda *_: FunctionModel(main))
+    result = await planner.make_plan(await plan_request(tools))
+    assert result.status == "done" and result.plan is not None
+    assert "Подтвердите" in result.plan.sections[0].note
+
+
+async def test_five_image_calls_keep_results_bound_to_their_own_files(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    paths = [f"materials/shot-{i}.png" for i in (3, 1, 5, 2, 4)]
+    samples = {
+        "materials/shot-1.png": b"topology",
+        "materials/shot-2.png": b"pc",
+        "materials/shot-3.png": b"ping",
+        "materials/shot-4.png": b"request",
+        "materials/shot-5.png": b"reply",
+    }
+    tools = FakeProjectTools(materials={p: FakeMaterial(content=b) for p, b in samples.items()})
+    request = await plan_request(tools)
+    events = FakeRunEvents()
+    deps = RunRequest(
+        request.run_id,
+        request.history,
+        request.context,
+        tools,
+        events,
+        request.cancel,
+        request.max_tokens,
+    )
+
+    def image(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        prompt = messages[-1].parts[0]
+        assert isinstance(prompt, UserPromptPart)
+        binary = next(p for p in prompt.content if isinstance(p, BinaryContent))
+        if binary.data == b"pc":
+            raise ModelHTTPError(429, "test")
+        return ModelResponse(parts=[TextPart(binary.data.decode())])
+
+    def main(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if len(messages) == 1:
+            return ModelResponse(
+                parts=[ToolCallPart("get_image", {"path": p}, tool_call_id=p) for p in paths]
+            )
+        replies = {
+            part.tool_call_id: part.content
+            for part in messages[-1].parts
+            if isinstance(part, ToolReturnPart)
+        }
+        assert "HTTP 429" in replies.pop("materials/shot-2.png")
+        assert replies == {p: b.decode() for p, b in samples.items() if b != b"pc"}
+        return ModelResponse(parts=[TextPart("Уточните содержимое shot-2.png")])
+
+    monkeypatch.setattr(vision, "get_model", lambda *_: FunctionModel(image))
+    agent = Agent(FunctionModel(main), deps_type=RunRequest)
+    register_tools(agent)
+    await agent.run("Сверь пять снимков", deps=deps)
+    assert [e.data["ok"] for e in events.events if e.type == "run.tool_result"] == [
+        True,
+        True,
+        True,
+        False,
+        True,
+    ]
