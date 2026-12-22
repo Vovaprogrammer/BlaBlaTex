@@ -826,3 +826,48 @@ async def test_queue_position_is_captured_before_delivery(
     assert info["status"] == "queued" and info["queue_position"] == 1
     completed = (await user_client.get(f"{url}/{info['id']}")).json()
     assert completed["status"] == "done" and completed["queue_position"] is None
+
+
+async def test_proposal_limit_does_not_claim_saved_edits(
+    user_client: AsyncClient,
+    project_url: str,
+    proposal_queue: list[UUID],
+    execute_proposal: Callable[[UUID, RunAgent, FakeCompiler], Awaitable[None]],
+    monkeypatch: pytest.MonkeyPatch,
+    db_settings: Settings,
+) -> None:
+    from pydantic_ai.messages import ModelMessage
+    from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
+
+    from app.modules.agent import runner as agent_runner
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[DeltaToolCalls]:
+        yield {
+            0: DeltaToolCall(
+                "edit_file",
+                '{"path":"chapters/intro.tex","old":"Базовый текст.","new":"Текст предложения."}',
+                tool_call_id="edit",
+            )
+        }
+
+    async def run(request: RunRequest) -> RunResult:
+        result = await agent_runner.run_agent(request)
+        assert "Текст предложения." in (await request.tools.read_file(CHAPTER)).text
+        return result
+
+    settings = db_settings.model_copy(update={"agent_run_max_requests": 1})
+    monkeypatch.setattr(agent_runner, "get_settings", lambda: settings)
+    monkeypatch.setattr(agent_runner, "get_model", lambda *_: FunctionModel(stream_function=stream))
+    await write_chapter(user_client, project_url, BASE_TEXT)
+    url = f"{project_url}/vkr/proposals"
+    response = await user_client.post(url, json={"text": "Исправь фразу."})
+    assert response.status_code == 202
+    [proposal_id] = proposal_queue
+    await execute_proposal(proposal_id, run, FakeCompiler())
+    detail = (await user_client.get(f"{url}/{proposal_id}")).json()
+    assert detail["status"] == "failed" and not detail["hunks"]
+    assert detail["error"].startswith(agent_runner.REQUEST_LIMIT_ERROR)
+    assert "сохранены" not in detail["error"] and "следующим сообщением" not in detail["error"]
+    assert (await user_client.get(f"{project_url}/files/{CHAPTER}")).text == BASE_TEXT
