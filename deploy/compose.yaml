@@ -2,7 +2,7 @@
 # docs/deploy.md — для администратора вуза.
 #
 # На компьютере студента этот файл скачивать не нужно — его берёт из реестра сама команда:
-#   docker compose -f oci://ghcr.io/vovaprogrammer/blablatex:latest up -d --wait -y
+#   docker compose -f oci://ghcr.io/vovaprogrammer/blablatex:2.0.0-rc.2 up -d --wait -y
 # Сайт — http://localhost:8765, и открыт он только с этого компьютера.
 # На сервере вуза — вместе с compose.server.yaml и .env (docs/deploy.md).
 #

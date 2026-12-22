@@ -13,12 +13,14 @@
 
 ## Установка
 
+Для пилота доступен предвыпуск BlaBlaTex 2.0.0-rc.2. Устанавливайте его по точному номеру версии.
+
 1. Запустите Docker Desktop и дождитесь, пока он напишет, что Docker работает.
 2. Откройте терминал: на Windows — PowerShell, на macOS — «Терминал».
 3. Выполните одну команду:
 
 ```bash
-docker compose -f oci://ghcr.io/vovaprogrammer/blablatex:latest up -d --wait -y
+docker compose -f oci://ghcr.io/vovaprogrammer/blablatex:2.0.0-rc.2 up -d --wait -y
 ```
 
 Команда скачает BlaBlaTex, сама создаст пароль базы и ключ шифрования и запустит всё. Первый раз это занимает несколько минут — в основном скачивание. Готово, когда команда вернула терминал без ошибки.
@@ -52,14 +54,14 @@ LLM_DEFAULT_PROVIDER=openrouter
 2. В этой папке выполните команду установки с `--env-file .env`:
 
 ```bash
-docker compose --env-file .env -f oci://ghcr.io/vovaprogrammer/blablatex:latest up -d --wait -y
+docker compose --env-file .env -f oci://ghcr.io/vovaprogrammer/blablatex:2.0.0-rc.2 up -d --wait -y
 ```
 
 Ключ остаётся только в этом файле и в контейнерах на вашем компьютере.
 
 ## Обновление
 
-Та же команда установки. Она скачает новую версию и перезапустит BlaBlaTex; проекты, файлы и аккаунты сохранятся. Если ставили с `--env-file .env`, добавьте его и сюда.
+Посмотрите номер новой версии в [списке выпусков](https://github.com/Vovaprogrammer/BlaBlaTex/releases) и замените номер после `blablatex:` в команде установки (без начальной `v`). Команда скачает новую версию и перезапустит BlaBlaTex. Проекты, файлы и аккаунты сохранятся. Если ставили с `--env-file .env`, добавьте его и сюда.
 
 ## Удалить всё
 
