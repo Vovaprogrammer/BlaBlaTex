@@ -1,6 +1,8 @@
 """Описание изображения моделью роли vision по контракту 9.4."""
 
-from dataclasses import dataclass
+import asyncio
+import hashlib
+from dataclasses import dataclass, field
 from decimal import Decimal
 
 import structlog
@@ -97,8 +99,14 @@ class VisionCosts:
 
     total: Decimal = Decimal(0)
 
+    _descriptions: dict[tuple[str, bytes], str] = field(default_factory=dict, repr=False)
+
     async def read(self, ctx: RunContext[RunRequest] | RunContext[PlanRequest], path: str) -> str:
+        # Доступ и содержимое проверяем заново. Кеш живёт только в этом прогоне.
         image = await ctx.deps.tools.get_image(path)
+        key = (image.mime, (await asyncio.to_thread(hashlib.sha256, image.data)).digest())
+        if key in self._descriptions:
+            return self._descriptions[key]
         try:
             result = await _describe(
                 image.data, image.mime, ctx.deps.user_key, ctx.usage, ctx.usage_limits, self
@@ -107,6 +115,7 @@ class VisionCosts:
             reason = _failure_reason(exc)
         else:
             if result.text.strip():
+                self._descriptions[key] = result.text
                 return result.text
             reason = "модель вернула пустое описание"
 
