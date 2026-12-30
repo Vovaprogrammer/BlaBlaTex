@@ -20,6 +20,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import time as clock
 from datetime import datetime, time, timedelta
 from pathlib import Path
@@ -107,6 +108,55 @@ def copy_storage(source: Path, target: Path, previous: Path | None = None) -> in
                 pass
         shutil.copy2(path, destination)
         copied += 1
+    return copied
+
+
+def _raise_walk_error(error: OSError) -> None:
+    raise error
+
+
+def _verify_existing(source: Path, destination: Path) -> None:
+    """Сравниваем содержимое блоками, в том числе у файлов одинакового размера."""
+    with source.open("rb") as original, destination.open("rb") as existing:
+        while True:
+            block = original.read(1024 * 1024)
+            if block != existing.read(1024 * 1024):
+                raise OSError(f"Файл {destination} отличается от бэкапа")
+            if not block:
+                return
+
+
+def _copy_atomic(source: Path, destination: Path) -> None:
+    """Временный файл на том же томе, чтобы переименование было атомарным."""
+    with tempfile.NamedTemporaryFile(
+        dir=destination.parent, prefix=STORAGE_TEMP_PREFIX, delete=False
+    ) as file:
+        temporary = Path(file.name)
+    try:
+        shutil.copy2(source, temporary)
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def restore_storage(source: Path, target: Path) -> int:
+    """Восстанавливает файлы до импорта базы. Не пропускает нечитаемые подпапки."""
+    target.mkdir(parents=True, exist_ok=True)
+    copied = 0
+    for folder, _, names in source.walk(on_error=_raise_walk_error):
+        for name in names:
+            if name.startswith(STORAGE_TEMP_PREFIX):
+                continue
+            path = folder / name
+            destination = target / path.relative_to(source)
+            if path.is_symlink() or not path.is_file() or destination.is_symlink():
+                raise OSError(f"Ожидался обычный файл при восстановлении {path}")
+            if destination.exists():
+                _verify_existing(path, destination)
+                continue
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            _copy_atomic(path, destination)
+            copied += 1
     return copied
 
 
