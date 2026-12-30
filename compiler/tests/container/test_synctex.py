@@ -7,6 +7,8 @@ import pytest
 
 from tests.support import Compiler
 
+pytestmark = pytest.mark.container
+
 # Как отчёт по шаблону: титульный лист из макроса класса, раздел в папке с русским именем,
 # код из материалов и картинка. \titul стоит на строке 5 — на ней титульный лист уходит в
 # печать, как у \bbtTitlePage.
