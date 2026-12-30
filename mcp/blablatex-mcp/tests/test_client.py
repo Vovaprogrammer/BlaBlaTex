@@ -1,9 +1,31 @@
 """REST-клиент проверяется без сети и настоящих токенов."""
 
+import gzip
+
 import httpx
 import pytest
 
 from blablatex_mcp.client import APIError, BlaBlaTexClient
+
+
+@pytest.mark.parametrize("compressed", [False, True], ids=["plain", "gzip"])
+async def test_json_response(compressed: bool) -> None:
+    body = b'{"ok":true}'
+    payload = gzip.compress(body) if compressed else body
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        headers = {"Content-Type": "application/json", "Content-Length": str(len(payload))}
+        if compressed:
+            headers["Content-Encoding"] = "gzip"
+        return httpx.Response(200, headers=headers, stream=httpx.ByteStream(payload))
+
+    async with BlaBlaTexClient(transport=httpx.MockTransport(handle)) as client:
+        response = await client.request("GET", "profile")
+
+    assert response.json() == {"ok": True}
+    assert response.headers["content-type"] == "application/json"
+    assert "content-encoding" not in response.headers
+    assert response.headers["content-length"] == str(len(body))
 
 
 async def test_streamed_response_limit() -> None:
