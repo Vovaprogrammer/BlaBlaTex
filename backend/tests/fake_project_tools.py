@@ -253,11 +253,16 @@ class FakeProjectTools:
         return read_lines(path, entry.version, text, start_line, end_line)
 
     async def search(self, query: str, max_results: int = DEFAULT_MAX_RESULTS) -> list[SearchHit]:
+        return await self.search_filtered(query, max_results, None)
+
+    async def search_filtered(
+        self, query: str, max_results: int, include: Callable[[SearchHit], bool] | None
+    ) -> list[SearchHit]:
         self.calls.append("search")
         texts = [
             (path, entry.text) for path, entry in self._entries.items() if entry.text is not None
         ]
-        return search_texts(texts, query, max_results)
+        return search_texts(texts, query, max_results, include=include)
 
     def _outline_sources(self) -> dict[str, SourceFile]:
         if self._kind != "vkr":
