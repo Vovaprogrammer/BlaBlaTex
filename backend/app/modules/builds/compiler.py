@@ -29,6 +29,7 @@ QUEUE_WAIT_S = 120
 # Сколько сборок один клиент (один процесс воркера) отправляет сразу; остальные ждут
 # свободного места у себя, а не в очереди компилятора, где их ожидание ограничено.
 MAX_PARALLEL_COMPILES = 2
+SLOT_HEARTBEAT_S = 30
 # Передача архива, распаковка и упаковка результата.
 TRANSFER_MARGIN_S = 30
 # /health и подключение отвечают сразу — долго ждать нечего.
@@ -152,7 +153,7 @@ class CompilerClient:
         """Собирает проект из tar.gz. Ошибка LaTeX и таймаут — это результат, а не исключение.
 
         Больше MAX_PARALLEL_COMPILES сборок сразу клиент не отправляет: следующая ждёт.
-        on_start вызывается, когда место освободилось и запрос уходит компилятору.
+        on_start продлевает срок сборки во время ожидания и перед отправкой запроса.
         """
         request = self.http.build_request(
             "POST",
@@ -190,10 +191,24 @@ class CompilerClient:
         *,
         on_start: Callable[[], Awaitable[None]] | None = None,
     ) -> CompileResult:
-        async with self._compile_slots:
+        # Один запрос на место на всё ожидание: повторный acquire после каждого
+        # таймаута возвращал бы сборку в конец очереди.
+        slot = asyncio.create_task(self._compile_slots.acquire())
+        try:
+            if on_start is not None:
+                while not slot.done():
+                    done, _ = await asyncio.wait({slot}, timeout=SLOT_HEARTBEAT_S)
+                    if not done:
+                        await on_start()
+            await slot
             if on_start is not None:
                 await on_start()
             response = await self._send(request)
+        finally:
+            if slot.cancel():
+                await asyncio.gather(slot, return_exceptions=True)
+            elif not slot.cancelled() and slot.result():
+                self._compile_slots.release()
         if response.status_code in (413, 422):
             raise _rejected(response)
         if response.status_code != 200:

@@ -4,7 +4,9 @@
 нескольких воркеров — в test_build_races.py, на настоящих отдельных соединениях.
 """
 
+import asyncio
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -17,6 +19,7 @@ from app.core.errors import INTERNAL_MESSAGE, AppError
 from app.core.events import BuildFinishedData, BuildStartedData, EventType
 from app.core.storage import LocalStorage
 from app.modules.auth import service as auth_service
+from app.modules.builds import compiler
 from app.modules.builds.models import Build
 from app.modules.builds.service import (
     COMPILER_UNAVAILABLE_MESSAGE,
@@ -29,6 +32,7 @@ from app.modules.builds.service import (
 )
 from app.modules.projects import service as projects_service
 from app.modules.projects.models import File, Project
+from app.modules.projects.schemas import Engine
 from tests.fake_compiler import FakeCompiler
 from tests.fake_events import FakeEvents
 from tests.helpers import create_empty_project, writer
@@ -397,6 +401,86 @@ async def test_wait_for_compiler_slot_is_not_stale(
     assert stale == []
     assert result is not None
     assert result.status == "ok"
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+async def test_sweep_while_both_slots_are_busy(
+    db_session: AsyncSession,
+    storage: LocalStorage,
+    fake: FakeCompiler,
+    lab: Project,
+    monkeypatch: pytest.MonkeyPatch,
+    stopped: bool,
+) -> None:
+    client = fake.client()
+    build = await queue(db_session, lab)
+    events = FakeEvents()
+    slots = client._compile_slots
+    await slots.acquire()
+    await slots.acquire()
+    monkeypatch.setattr(compiler, "SLOT_HEARTBEAT_S", 0.01)
+    compile_project = client.compile
+    swept = False
+
+    async def delayed(
+        archive: bytes, *, main: str, engine: Engine, on_start: Callable[[], Awaitable[None]]
+    ) -> compiler.CompileResult:
+        await backdate(db_session, build, "started_at", minutes=4)
+
+        async def heartbeat() -> None:
+            nonlocal swept
+            if not swept:
+                if not stopped:
+                    await on_start()
+                stale = await mark_stale_builds(db_session, events)
+                assert bool(stale) == stopped
+                assert slots.locked()
+                swept = True
+                slots.release()
+                return
+            await on_start()
+
+        return await compile_project(archive, main=main, engine=engine, on_start=heartbeat)
+
+    monkeypatch.setattr(client, "compile", delayed)
+    async with asyncio.timeout(5):
+        result = await run_queued_build(db_session, storage, client, events, build.id)
+    assert swept
+    assert not slots.locked()
+    assert events.types == [EventType.BUILD_STARTED, EventType.BUILD_FINISHED]
+    if stopped:
+        assert result is None
+        assert fake.requests == []
+        assert await statuses(db_session, lab) == ["timeout"]
+    else:
+        assert result is not None and result.status == "ok"
+        assert len(fake.requests) == 1
+
+
+async def test_cancelled_waiter_does_not_take_a_slot(
+    fake: FakeCompiler, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = fake.client()
+    slots = client._compile_slots
+    await slots.acquire()
+    await slots.acquire()
+    monkeypatch.setattr(compiler, "SLOT_HEARTBEAT_S", 0.01)
+    waiting = asyncio.Event()
+
+    async def heartbeat() -> None:
+        waiting.set()
+        await asyncio.Event().wait()
+
+    task = asyncio.create_task(
+        client.compile(b"archive", main="main.tex", engine="xelatex", on_start=heartbeat)
+    )
+    await asyncio.wait_for(waiting.wait(), timeout=3)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    slots.release()
+    assert not slots.locked()
+    assert fake.requests == []
 
 
 async def test_lost_queued_builds(db_session: AsyncSession, lab: Project) -> None:
