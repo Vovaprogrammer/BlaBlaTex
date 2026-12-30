@@ -314,10 +314,68 @@ async def test_sweep_requeues_lost_queued_run(live: Live) -> None:
     async def enqueue(run_id: uuid.UUID) -> None:
         requeued.append(run_id)
 
+    await asyncio.gather(
+        tasks.sweep_runs(live.sessionmaker, FakeEvents(), enqueue),
+        tasks.sweep_runs(live.sessionmaker, FakeEvents(), enqueue),
+    )
     await tasks.sweep_runs(live.sessionmaker, FakeEvents(), enqueue)
 
     assert requeued == [lost]
     assert fresh not in requeued
+
+
+async def test_sweep_reserves_runs_after_publishing_events(
+    live: Live, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, lost = await new_run(live)
+    async with live.sessionmaker() as session:
+        await session.execute(
+            update(AgentRun)
+            .where(AgentRun.id == lost)
+            .values(created_at=AgentRun.created_at - chat_service.LOST_AFTER * 2)
+        )
+        await session.commit()
+
+    async def publish(*args: object) -> None:
+        async with live.sessionmaker() as session:
+            run = await session.get(AgentRun, lost)
+            assert run is not None and run.last_retry_at is None
+
+    monkeypatch.setattr(chat_service, "publish_closed", publish)
+    sent: list[uuid.UUID] = []
+
+    async def enqueue(run_id: uuid.UUID) -> None:
+        sent.append(run_id)
+
+    await tasks.sweep_runs(live.sessionmaker, FakeEvents(), enqueue)
+    assert sent == [lost]
+
+
+async def test_run_delivery_retries_only_after_interval(live: Live) -> None:
+    _, lost = await new_run(live)
+    async with live.sessionmaker() as session:
+        await session.execute(
+            update(AgentRun)
+            .where(AgentRun.id == lost)
+            .values(created_at=AgentRun.created_at - chat_service.LOST_AFTER * 2)
+        )
+        await session.commit()
+    attempts: list[uuid.UUID] = []
+
+    async def slow(run_id: uuid.UUID) -> None:
+        attempts.append(run_id)
+        raise TimeoutError
+
+    await tasks.sweep_runs(live.sessionmaker, FakeEvents(), slow)
+    await tasks.sweep_runs(live.sessionmaker, FakeEvents(), slow)
+    assert attempts == [lost]
+    async with live.sessionmaker() as session:
+        await session.execute(
+            update(AgentRun).where(AgentRun.id == lost).values(last_retry_at=AgentRun.created_at)
+        )
+        await session.commit()
+    await tasks.sweep_runs(live.sessionmaker, FakeEvents(), slow)
+    assert attempts == [lost, lost]
 
 
 async def test_interrupted_run_keeps_changes_card(live: Live) -> None:

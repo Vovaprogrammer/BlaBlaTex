@@ -147,6 +147,42 @@ async def test_sweep_stops_stale_and_resends_lost_builds(live: Live) -> None:
     assert sorted(sent) == sorted([behind.id, lost.id])
 
 
+async def test_two_workers_reserve_each_lost_build_once(live: Live) -> None:
+    lost = await queue(live, await new_project(live))
+    await backdate(live, [lost], "created_at", minutes=2)
+    sent = Sent()
+
+    await asyncio.gather(
+        tasks.sweep_builds(live.sessionmaker, FakeEvents(), sent),
+        tasks.sweep_builds(live.sessionmaker, FakeEvents(), sent),
+    )
+    await tasks.sweep_builds(live.sessionmaker, FakeEvents(), sent)
+    assert sent == [lost.id]
+
+
+@pytest.mark.parametrize("failure", [SendTaskError, ConnectionError])
+async def test_failed_build_delivery_retries_after_interval(
+    live: Live, failure: type[Exception]
+) -> None:
+    failed = await queue(live, await new_project(live))
+    other = await queue(live, await new_project(live))
+    await backdate(live, [failed, other], "created_at", minutes=2)
+    attempts: list[uuid.UUID] = []
+
+    async def flaky(build_id: uuid.UUID) -> None:
+        attempts.append(build_id)
+        if build_id == failed.id:
+            raise failure
+
+    await tasks.sweep_builds(live.sessionmaker, FakeEvents(), flaky)
+    await tasks.sweep_builds(live.sessionmaker, FakeEvents(), flaky)
+    assert sorted(attempts) == sorted([other.id, failed.id])
+    await backdate(live, [failed], "last_retry_at", minutes=2)
+    sent = Sent()
+    await tasks.sweep_builds(live.sessionmaker, FakeEvents(), sent)
+    assert sent == [failed.id]
+
+
 async def test_watch_continues_after_failed_check(monkeypatch: pytest.MonkeyPatch) -> None:
     checks = 0
     recovered = asyncio.Event()

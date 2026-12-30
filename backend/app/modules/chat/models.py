@@ -55,6 +55,8 @@ class AgentRun(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     # подтверждённому плану. Прогоны до плана отчёта — chat.
     kind: Mapped[RunKind] = mapped_column(String(16), default="chat", server_default="chat")
     status: Mapped[RunStatus] = mapped_column(String(16))
+    # До первой повторной отправки срок отсчитывается от created_at.
+    last_retry_at: Mapped[datetime | None]
     # Модель и расход — из RunResult.usage; у прогона, который не дошёл до агента, — пусто.
     model: Mapped[str | None] = mapped_column(String(100))
     tokens_in: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

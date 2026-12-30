@@ -98,9 +98,24 @@ async def sweep_builds(
     async with sessionmaker() as session:
         await service.mark_stale_builds(session, events)
         lost = await service.lost_queued_builds(session)
-    for build_id in lost:
+        await session.commit()
+
+    async def retry(build_id: uuid.UUID) -> None:
+        try:
+            async with asyncio.timeout(ENQUEUE_TIMEOUT_S):
+                await enqueue(build_id)
+        except Exception as error:
+            # Сбой одной отправки не должен отменять соседние задачи в TaskGroup.
+            logger.warning(
+                "build_requeue_failed", build_id=str(build_id), reason=type(error).__name__
+            )
+            return
         logger.info("build_requeued", build_id=str(build_id))
-        await enqueue(build_id)
+
+    # Один недоступный запрос не задерживает другие задания до следующего обхода.
+    async with asyncio.TaskGroup() as group:
+        for build_id in lost:
+            group.create_task(retry(build_id))
 
 
 async def watch_builds(

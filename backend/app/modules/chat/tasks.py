@@ -134,13 +134,30 @@ async def sweep_runs(
     """Закрывает прогоны, чей воркер упал, и снова отправляет воркеру потерянные."""
     async with sessionmaker() as session:
         closed = await service.close_dead_runs(session)
-        lost = await service.lost_queued_runs(session)
     for run in closed:
         logger.info("agent_run_closed_as_interrupted", run_id=str(run.run_id))
     await service.publish_closed(events, closed)
-    for run_id in lost:
+    # Публикация может задержаться. Срок повторной доставки отсчитываем после неё.
+    async with sessionmaker() as session:
+        lost = await service.lost_queued_runs(session)
+        await session.commit()
+
+    async def retry(run_id: uuid.UUID) -> None:
+        try:
+            async with asyncio.timeout(ENQUEUE_TIMEOUT_S):
+                await enqueue(run_id)
+        except Exception as error:
+            # Сбой одной отправки не должен отменять соседние задачи в TaskGroup.
+            logger.warning(
+                "agent_run_requeue_failed", run_id=str(run_id), reason=type(error).__name__
+            )
+            return
         logger.info("agent_run_requeued", run_id=str(run_id))
-        await enqueue(run_id)
+
+    # Один недоступный запрос не задерживает другие задания до следующего обхода.
+    async with asyncio.TaskGroup() as group:
+        for run_id in lost:
+            group.create_task(retry(run_id))
 
 
 async def watch_runs(
