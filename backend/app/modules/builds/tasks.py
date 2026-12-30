@@ -79,12 +79,12 @@ async def request_build(
             async with asyncio.timeout(ENQUEUE_TIMEOUT_S):
                 await enqueue(build.id)
         except (SendTaskError, TimeoutError) as error:
-            logger.warning(
-                "build_queue_unavailable",
-                build_id=str(build.id),
-                reason=repr(error.__cause__ or error),
-            )
-            await service.discard_queued_build(session, build.id)
+            reason = repr(error.__cause__ or error)
+            if await service.resolve_enqueue_failure(session, build.id):
+                # Подтверждение опоздало. Возвращаем тот же ответ, что при быстрой доставке.
+                logger.info("build_queue_slow", build_id=str(build.id), reason=reason)
+                return build
+            logger.warning("build_queue_unavailable", build_id=str(build.id), reason=reason)
             raise AppError(ErrorCode.INTERNAL, service.COMPILER_UNAVAILABLE_MESSAGE, 500) from error
     return build
 

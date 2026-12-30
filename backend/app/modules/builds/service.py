@@ -222,10 +222,17 @@ async def start_build(
     return build
 
 
-async def discard_queued_build(session: AsyncSession, build_id: uuid.UUID) -> None:
-    """Удаляет сборку, которая ещё ждёт в очереди: например, её не удалось отправить воркеру."""
-    await session.execute(delete(Build).where(Build.id == build_id, Build.status == "queued"))
+async def resolve_enqueue_failure(session: AsyncSession, build_id: uuid.UUID) -> bool:
+    """Удаляет ожидающую сборку. Возвращает True, только если воркер уже принял её."""
+    removed = await session.scalar(
+        delete(Build).where(Build.id == build_id, Build.status == "queued").returning(Build.id)
+    )
+    # При удалении проекта сборка тоже исчезает. Не подтверждаем несуществующий ID.
+    status = None
+    if removed is None:
+        status = await session.scalar(select(Build.status).where(Build.id == build_id))
     await session.commit()
+    return status is not None and status != "queued"
 
 
 async def run_queued_build(
