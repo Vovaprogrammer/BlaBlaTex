@@ -294,3 +294,78 @@ async def test_restore_accepts_empty_storage(
     (source / "db.dump").touch()
     assert await restore(settings, source) == 0
     restore_pg.assert_awaited_once()
+
+
+@pytest.mark.parametrize("existing", [b"par", b"WRONG"])
+async def test_restore_refuses_mismatched_file(
+    settings: Settings, tmp_path: Path, restore_pg: AsyncMock, existing: bytes
+) -> None:
+    source = tmp_path / "backup"
+    write(source / "storage/ab/cd/blob", b"parts")
+    (source / "db.dump").touch()
+    destination = write(settings.storage_dir / "ab/cd/blob", existing)
+
+    with pytest.raises(RestoreError, match="отличается от бэкапа"):
+        await restore(settings, source)
+    restore_pg.assert_not_awaited()
+    assert destination.read_bytes() == existing
+
+
+async def test_restore_retries_after_interrupted_copy(
+    settings: Settings, tmp_path: Path, restore_pg: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "backup"
+    write(source / "storage/ab/cd/blob", DATA)
+    (source / "db.dump").touch()
+    destination = settings.storage_dir / "ab/cd/blob"
+
+    def interrupt(original: Path, temporary: Path) -> None:
+        temporary.write_bytes(DATA[:3])
+        assert not destination.exists()
+        raise OSError("Копирование прервано")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(backup_script.shutil, "copy2", interrupt)
+        with pytest.raises(RestoreError, match="Копирование прервано"):
+            await restore(settings, source)
+    restore_pg.assert_not_awaited()
+    assert not list(destination.parent.iterdir())
+
+    assert await restore(settings, source) == 1
+    assert destination.read_bytes() == DATA
+    restore_pg.assert_awaited_once()
+
+
+async def test_restore_reuses_matching_file(
+    settings: Settings, tmp_path: Path, restore_pg: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "backup"
+    write(source / "storage/ab/cd/blob", DATA)
+    (source / "db.dump").touch()
+    write(settings.storage_dir / "ab/cd/blob", DATA)
+    copy = Mock()
+    monkeypatch.setattr(backup_script.shutil, "copy2", copy)
+    assert await restore(settings, source) == 0
+    copy.assert_not_called()
+    restore_pg.assert_awaited_once()
+
+
+async def test_restore_fails_on_unreadable_subdirectory(
+    settings: Settings, tmp_path: Path, restore_pg: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "backup"
+    nested = source / "storage/ab"
+    write(nested / "blob", DATA)
+    (source / "db.dump").touch()
+    scandir = os.scandir
+
+    def scan(path: Path) -> object:
+        if path == nested:
+            raise PermissionError("Нет доступа к подпапке")
+        return scandir(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "scandir", scan)
+        with pytest.raises(RestoreError, match="Нет доступа к подпапке"):
+            await restore(settings, source)
+    restore_pg.assert_not_awaited()

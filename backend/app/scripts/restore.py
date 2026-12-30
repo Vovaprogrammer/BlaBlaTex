@@ -20,7 +20,7 @@ from sqlalchemy import text
 from app.core.config import Settings, get_settings
 from app.core.db import create_engine
 from app.core.logging import configure_logging
-from app.scripts.backup import DUMP_NAME, STORAGE_NAME, PgError, copy_storage, run_pg
+from app.scripts.backup import DUMP_NAME, STORAGE_NAME, PgError, restore_storage, run_pg
 
 logger = structlog.get_logger(__name__)
 
@@ -65,7 +65,10 @@ async def restore(settings: Settings, source: Path) -> int:
             "База не пустая. Восстанавливать можно только на чистую установку, "
             "до первого запуска API: см. docs/deploy.md"
         )
-    files = await asyncio.to_thread(copy_storage, storage, settings.storage_dir)
+    try:
+        files = await asyncio.to_thread(restore_storage, storage, settings.storage_dir)
+    except OSError as error:
+        raise RestoreError(f"Не удалось восстановить хранилище: {error}") from error
     await run_pg(
         "pg_restore",
         "--no-owner",
