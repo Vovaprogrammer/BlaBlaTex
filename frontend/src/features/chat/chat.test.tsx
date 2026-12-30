@@ -1,13 +1,80 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { EditorView } from '@codemirror/view';
 import { http, HttpResponse } from 'msw';
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { demoId, newFile, ownedProject, timestamp } from '@/mocks/data';
+import { queueReply } from '@/mocks/chat-handlers';
 import { failure } from '@/mocks/responses';
 import { emitMockEvent } from '@/mocks/project-events';
 import { renderApp } from '@/test/render-app';
 import { server } from '@/test/server';
 import type { Message, Run } from './chat-data';
+
+describe.each([
+  ['Отправить', 'messages'],
+  ['Исправить сборку', 'messages'],
+  ['Составить план', 'plan'],
+  ['Подтвердить и написать отчёт', 'plan/confirm'],
+])('%s', (action, endpoint) => {
+  test.each(['успех', 'ошибка'])('ждёт сохранения main.tex: %s', async (result) => {
+    const user = userEvent.setup();
+    const requests: string[] = [];
+    let textAtStart: string | undefined;
+    let finishSave!: () => void;
+    const saving = new Promise<void>((resolve) => {
+      finishSave = resolve;
+    });
+    server.use(
+      http.get('/api/v1/projects/:pid/plan', () =>
+        HttpResponse.json({
+          status: 'draft',
+          updated_at: timestamp,
+          plan: { sections: [], unassigned: [] },
+        }),
+      ),
+      http.put('/api/v1/projects/:pid/files/main.tex', async () => {
+        requests.push('PUT');
+        await saving;
+        if (result === 'ошибка') return failure(500, 'internal', 'Не удалось сохранить файл');
+      }),
+      http.post('/api/v1/projects/:pid/' + endpoint, () => {
+        textAtStart = ownedProject(demoId)?.files.get('main.tex')?.text;
+        requests.push('POST');
+        if (endpoint === 'plan/confirm')
+          return queueReply(demoId, 'Напиши отчёт по плану', 'report');
+      }),
+    );
+    renderApp(`/projects/${demoId}`);
+    await user.click(await screen.findByRole('button', { name: 'Открыть main.tex' }));
+    const editor = EditorView.findFromDOM(
+      await screen.findByRole('textbox', { name: 'Редактор main.tex' }),
+    )!;
+    const input = screen.getByRole('textbox', { name: 'Сообщение' });
+    if (action === 'Отправить') fireEvent.change(input, { target: { value: 'Проверь' } });
+    if (endpoint === 'plan/confirm')
+      await user.click(screen.getByRole('button', { name: 'План отчёта' }));
+    const button = await screen.findByRole('button', { name: action });
+    await waitFor(() => expect(button).toBeEnabled());
+    await act(() => editor.dispatch({ changes: { from: 0, insert: 'Правка' } }));
+    try {
+      await user.click(button);
+      await waitFor(() => expect(requests).toEqual(['PUT']));
+      expect(button).toBeDisabled();
+    } finally {
+      finishSave();
+    }
+    if (result === 'ошибка') {
+      await screen.findByText('Сначала сохраните файлы или разрешите конфликт.');
+      expect(requests).toEqual(['PUT']);
+      expect(editor.state.doc.toString()).toMatch(/^Правка/);
+      if (action === 'Отправить') expect(input).toHaveValue('Проверь');
+    } else {
+      await waitFor(() => expect(requests).toEqual(['PUT', 'POST']));
+      expect(textAtStart).toMatch(/^Правка/);
+    }
+  });
+});
 
 test('Shift+Enter добавляет строку, Enter отправляет, остановка завершает текущий ответ', async () => {
   const user = userEvent.setup();

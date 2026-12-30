@@ -4,6 +4,7 @@ import { api } from '@/api/client';
 import { ApiError } from '@/api/api-error';
 import type { components } from '@/api/schema';
 import { sessionKey, useSession } from '@/features/auth/use-session';
+import { useDraftStore } from '@/features/editor/draft-context';
 import type { MaterialUpload } from '@/features/materials/use-material-upload';
 import { usageKey } from '@/features/settings/usage-query';
 import { confirmReportPlan, makeReportPlan, planKey } from '@/features/plan/plan-data';
@@ -22,6 +23,7 @@ const messagesBody = (text: string, paths: string[]) =>
 
 export function useChatActions(id: string, upload: MaterialUpload, refresh: () => void) {
   const client = useQueryClient();
+  const drafts = useDraftStore();
   const { data: session } = useSession();
   const owner = session?.user.id;
   const current = () =>
@@ -39,6 +41,8 @@ export function useChatActions(id: string, upload: MaterialUpload, refresh: () =
   const send = useMutation({
     meta: { sessionUserId: owner },
     mutationFn: async (body: RunInput) => {
+      if (!current()) throw new DOMException('Сессия изменилась', 'AbortError');
+      await drafts.flush(id);
       if (!current()) throw new DOMException('Сессия изменилась', 'AbortError');
       if ('text' in body) return postChatMessage(id, body.text);
       return body.kind === 'plan' ? makeReportPlan(id) : confirmReportPlan(id);
