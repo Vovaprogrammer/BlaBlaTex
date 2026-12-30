@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from pydantic import SecretStr
-from pydantic_ai import Agent, BinaryContent
+from pydantic_ai import Agent, BinaryContent, RunContext
 from pydantic_ai.exceptions import (
     FallbackExceptionGroup,
     ModelAPIError,
@@ -35,6 +35,7 @@ from app.modules.agent.contract import RunRequest
 from app.modules.agent.prompt_loader import render_instructions
 from app.modules.agent.tools import register_tools
 from app.modules.materials import tasks
+from app.modules.projects.tools import ImageData, ToolError
 from tests.fake_make_plan import plan_request
 from tests.fake_project_tools import FakeMaterial, FakeProjectTools
 from tests.fake_run_events import FakeRunEvents
@@ -394,3 +395,57 @@ async def test_five_image_calls_keep_results_bound_to_their_own_files(
         False,
         True,
     ]
+
+
+async def test_image_description_reused_only_for_same_data_in_one_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data = b"first"
+
+    class Images(FakeProjectTools):
+        async def get_image(self, path: str) -> ImageData:
+            return ImageData(data=data, mime="image/png")
+
+    calls = 0
+
+    def image(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        nonlocal calls
+        calls += 1
+        return ModelResponse(parts=[TextPart(str(calls))])
+
+    model = FunctionModel(image)
+    monkeypatch.setattr(vision, "get_model", lambda role, key: model)
+    ctx = RunContext(deps=await plan_request(Images()), model=model, usage=RunUsage())
+    costs = vision.VisionCosts()
+    assert await costs.read(ctx, "a.png") == "1"
+    assert await costs.read(ctx, "a.png") == "1"
+    data = b"changed"
+    assert await costs.read(ctx, "a.png") == "2"
+    assert await vision.VisionCosts().read(ctx, "a.png") == "3"
+
+
+@pytest.mark.parametrize("reason", ["HTTP 429", "пустое описание"])
+async def test_image_failure_is_not_cached(monkeypatch: pytest.MonkeyPatch, reason: str) -> None:
+    path = "materials/screen.png"
+    tools = FakeProjectTools(materials={path: FakeMaterial(content=b"screen")})
+    calls = 0
+
+    def image(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            if reason == "HTTP 429":
+                raise ModelHTTPError(429, "test")
+            return ModelResponse(parts=[TextPart("   ")])
+        return ModelResponse(parts=[TextPart("Описание")])
+
+    model = FunctionModel(image)
+    monkeypatch.setattr(vision, "get_model", lambda role, key: model)
+    ctx = RunContext(deps=await plan_request(tools), model=model, usage=RunUsage())
+    costs = vision.VisionCosts()
+    with pytest.raises(ToolError) as error:
+        await costs.read(ctx, path)
+    assert reason in error.value.message
+    assert await costs.read(ctx, path) == "Описание"
+    assert await costs.read(ctx, path) == "Описание"
+    assert calls == 2

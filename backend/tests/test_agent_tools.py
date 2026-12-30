@@ -354,3 +354,37 @@ async def test_extra_arguments_and_ctx_are_ignored_without_losing_validation() -
     register_tools(agent)
     assert (await agent.run("Открой", deps=request)).output == "Готово"
     assert [event.data["call_id"] for event in events.events] == ["read", "read", "list", "list"]
+
+
+async def test_compile_once_per_batch_until_mutation() -> None:
+    tools = FakeProjectTools({"main.tex": "a"})
+    deps = RunRequest(
+        uuid4(),
+        [],
+        ToolContext(uuid4(), uuid4(), "ai", None),
+        tools,
+        FakeRunEvents(),
+        asyncio.Event(),
+        5000,
+    )
+
+    def model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if len(messages) == 1:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart("compile", {}, "first"),
+                    ToolCallPart("compile", {}, "again"),
+                    ToolCallPart("edit_file", {"path": "main.tex", "old": "a", "new": "b"}, "edit"),
+                    ToolCallPart("compile", {}, "after"),
+                ]
+            )
+        if len(messages) == 3:
+            returned = [p.content for p in messages[-1].parts if isinstance(p, ToolReturnPart)]
+            assert returned[0] == returned[1]
+            return ModelResponse(parts=[ToolCallPart("compile", {}, "next")])
+        return ModelResponse(parts=[TextPart("Готово")])
+
+    agent = Agent(FunctionModel(model), deps_type=RunRequest)
+    register_tools(agent)
+    await agent.run("Собери", deps=deps)
+    assert tools.calls.count("compile") == 3
