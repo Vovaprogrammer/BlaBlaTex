@@ -537,6 +537,10 @@ def _queued_build(project_id: uuid.UUID, document: BuildDocument) -> Select[tupl
     return select(Build).where(_is_queued(project_id), Build.document == document)
 
 
+class _BuildStopped(Exception):
+    """Сборку уже завершили или удалили, отправлять архив больше не нужно."""
+
+
 async def _run_started(
     session: AsyncSession,
     storage: Storage,
@@ -555,18 +559,23 @@ async def _run_started(
 
     async def restart_clock() -> None:
         # Ожидание места у компилятора не в счёт зависания (STALE_AFTER).
-        await session.execute(
+        active = await session.scalar(
             update(Build)
             .where(Build.id == build_id, Build.status == "running")
             .values(started_at=func.now())
+            .returning(Build.id)
         )
         await session.commit()
+        if active is None:
+            raise _BuildStopped
 
     artifacts = _Artifacts()
     try:
         result, cached, artifacts = await _produce(
             session, storage, compiler, project, build.document, on_compile=restart_clock
         )
+    except _BuildStopped:
+        return None
     except vkr.ElectronicBuildError as error:
         result, cached = _failure(engine, str(error)), False
     except CompilerError as error:
@@ -591,8 +600,8 @@ async def _produce(
 ) -> tuple[Build, bool, _Artifacts]:
     """Собирает проект и возвращает итог — поля строки builds из _RESULT_FIELDS, — признак
     «из кэша» и новые файлы сборки, которые ещё не в Storage. Сбой компилятора —
-    CompilerError: что с ним делать, решает вызывающий. on_compile вызывается, когда
-    запрос уходит компилятору (см. CompilerClient.compile)."""
+    CompilerError: что с ним делать, решает вызывающий. on_compile вызывается во время
+    ожидания места и перед отправкой запроса (см. CompilerClient.compile)."""
     files = vkr.build_files(
         await projects_service.list_build_files(session, project.id), project.kind, document
     )
