@@ -263,17 +263,20 @@ async def edit_file(project_id: str, path: str, old: str, new: str) -> str:
 async def compile_project(project_id: str) -> str:
     """Запустить сборку и дождаться результата до двух минут."""
     async with BlaBlaTexClient() as client:
-        result = (await client.request("POST", f"{project_url(project_id)}/builds")).json()
-        if result.get("status") not in {"queued", "running"}:
-            return compact(result)
-        build_id = UUID(result["id"])
+        build_id: UUID | None = None
         try:
             async with asyncio.timeout(120):
+                result = (await client.request("POST", f"{project_url(project_id)}/builds")).json()
+                if result.get("status") not in {"queued", "running"}:
+                    return compact(result)
+                build_id = UUID(result["id"])
                 while result.get("status") in {"queued", "running"}:
                     result = (
                         await client.request("GET", f"builds/{build_id}", params={"wait": 60})
                     ).json()
         except TimeoutError:
+            if build_id is None:
+                raise APIError("Не удалось подтвердить запуск сборки за две минуты") from None
             return compact(
                 {"id": str(build_id), "status": "pending", "message": "Сборка ещё выполняется"}
             )

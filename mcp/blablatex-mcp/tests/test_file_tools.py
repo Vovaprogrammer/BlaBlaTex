@@ -1,11 +1,14 @@
 """Проверки файлов и сборки через настоящий MCP SDK и мок API."""
 
+import asyncio
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
 from mcp import Client
 
+import blablatex_mcp.client as api
 import blablatex_mcp.server as module
 from blablatex_mcp.client import BlaBlaTexClient
 
@@ -123,6 +126,54 @@ async def test_edit_rejects_overlapping_matches(monkeypatch: pytest.MonkeyPatch)
         )
         assert result.is_error
     assert calls == ["GET"]
+
+
+@pytest.mark.parametrize("limited_method", ["POST", "GET"])
+async def test_compile_timeout_includes_retries(
+    monkeypatch: pytest.MonkeyPatch, limited_method: str
+) -> None:
+    calls: list[str] = []
+    budgets: list[float] = []
+    timer = asyncio.timeout(None)
+
+    def timeout(seconds: float) -> asyncio.Timeout:
+        budgets.append(seconds)
+        return timer
+
+    async def sleep(delay: float) -> None:
+        assert delay == 500
+        # Имитируем истечение общего срока прямо во время ожидания повтора.
+        timer.reschedule(asyncio.get_running_loop().time())
+        await asyncio.sleep(0)
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request.method)
+        if request.method != limited_method:
+            return httpx.Response(202, json={"id": BUILD, "status": "queued"})
+        error = {"code": "rate_limited", "message": "Подождите", "details": {"retry_after": 500}}
+        return httpx.Response(429, json={"error": error})
+
+    monkeypatch.setattr(module, "asyncio", SimpleNamespace(timeout=timeout))
+    monkeypatch.setattr(api, "asyncio", SimpleNamespace(sleep=sleep))
+    monkeypatch.setattr(
+        module, "BlaBlaTexClient", lambda: BlaBlaTexClient(transport=httpx.MockTransport(handle))
+    )
+    async with Client(module.server) as client:
+        result = await client.call_tool("compile", {"project_id": PROJECT})
+    assert budgets == [120]
+    assert timer.expired()
+    if limited_method == "POST":
+        assert calls == ["POST"]
+        assert result.is_error
+        assert "Не удалось подтвердить запуск сборки" in result.content[0].text
+    else:
+        assert calls == ["POST", "GET"]
+        assert not result.is_error
+        assert json.loads(result.content[0].text) == {
+            "id": BUILD,
+            "status": "pending",
+            "message": "Сборка ещё выполняется",
+        }
 
 
 async def test_compile_checks_and_file_contract(monkeypatch: pytest.MonkeyPatch) -> None:
