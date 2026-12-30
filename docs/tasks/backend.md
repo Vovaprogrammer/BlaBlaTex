@@ -680,7 +680,7 @@
 2. `feat(builds): synctex edit and view endpoints` — page/x/y ↔ path/line.
 
 ### B4.4 Исправления по итоговой проверке
-**Статус:** не начата — [#143](https://github.com/Vovaprogrammer/BlaBlaTex/issues/143)
+**Статус:** сделана — [#233](https://github.com/Vovaprogrammer/BlaBlaTex/pull/233) · [Итоги разбора #143](https://github.com/Vovaprogrammer/BlaBlaTex/issues/143)
 
 Задачи из GitHub Issues с меткой `check` (T3.2, B4.5), а когда будет пилот вуза — и с меткой `pilot`. Каждая — отдельный PR.
 
