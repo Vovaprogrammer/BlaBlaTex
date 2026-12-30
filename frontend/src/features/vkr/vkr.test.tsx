@@ -96,6 +96,7 @@ test('в данных работы можно дописать задание и
   const patch = vi.fn(async ({ request }: { request: Request }) => {
     const body: Schemas['VkrDataPatch'] = await request.json();
     expect(body).toEqual({
+      expected_rows: [],
       assignment: {
         initial_data: 'Тестовый набор',
         rows: [{ question: 'Проверка', volume_percent: 12.5 }],
@@ -136,6 +137,51 @@ test('в данных работы можно дописать задание и
   );
   await user.click(reopened.getByRole('button', { name: 'Задание' }));
   expect(reopened.getByRole('textbox', { name: 'Вопрос 1' })).toHaveValue('Проверка');
+});
+
+test('конфликт сохраняет черновик и исходные списки даже после обновления данных', async () => {
+  const rows = [{ question: 'А' }, { question: 'Б' }];
+  const consultants = [{ full_name: 'Первый' }, { full_name: 'Второй' }];
+  const bodies: unknown[] = [];
+  server.use(
+    http.get('/api/v1/projects/:pid/vkr', () =>
+      HttpResponse.json({
+        title: {
+          topic: bodies.length ? 'Обновлено' : 'Тема',
+          consultants: bodies.length ? [] : consultants,
+        },
+        assignment: { rows: bodies.length ? [] : rows },
+      }),
+    ),
+    http.patch('/api/v1/projects/:pid/vkr', async ({ request }) => {
+      bodies.push(await request.json());
+      return failure(409, 'vkr_conflict', 'Список уже изменён.');
+    }),
+  );
+  const { user, dialog } = await openWorkData();
+  await user.click(await dialog.findByText('Дополнительные данные титула'));
+  await user.type(dialog.getByLabelText('ФИО консультанта 2'), '!');
+  await user.click(dialog.getByRole('button', { name: 'Задание' }));
+  await user.type(dialog.getByLabelText('Вопрос 2'), '!');
+  const save = dialog.getByRole('button', { name: 'Сохранить изменения' });
+  await user.click(save);
+  expect(await dialog.findByRole('alert')).toHaveTextContent('Список уже изменён.');
+  expect(dialog.getByLabelText('Вопрос 2')).toHaveValue('Б!');
+  await user.click(dialog.getByRole('button', { name: 'Титул' }));
+  await dialog.findByDisplayValue('Обновлено');
+  await user.click(dialog.getByText('Дополнительные данные титула'));
+  expect(dialog.getByLabelText('ФИО консультанта 2')).toHaveValue('Второй!');
+  await user.type(dialog.getByLabelText('ФИО консультанта 2'), '?');
+  await user.click(save);
+  await dialog.findByRole('alert');
+  expect(bodies).toEqual(
+    ['Второй!', 'Второй!?'].map((full_name) => ({
+      expected_rows: rows,
+      expected_consultants: consultants,
+      assignment: { rows: [rows[0], { question: 'Б!' }] },
+      title: { consultants: [consultants[0], { full_name }] },
+    })),
+  );
 });
 
 test('отдельная позиция скана поддерживает загрузку, замену и подтверждённое удаление', async () => {

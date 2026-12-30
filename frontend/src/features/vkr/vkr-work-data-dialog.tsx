@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Dialog } from 'radix-ui';
+import { ApiError } from '@/api/api-error';
 import type { components } from '@/api/schema';
 import { Button } from '@/components/ui/button';
 import { ErrorState, LoadingState } from '@/components/screen-state';
@@ -8,7 +9,7 @@ import { sessionKey, useSession } from '@/features/auth/use-session';
 import { useDraftStore } from '@/features/editor/draft-context';
 import { workspaceKeys } from '@/features/workspace/workspace-queries';
 import { VkrAssignmentFields, VkrTitleFields } from './vkr-fields';
-import { invalidAssignment, mergeVkrData, type VkrData } from './vkr-form';
+import { invalidAssignment, mergeVkrData, updateDraft, type Draft, type VkrData } from './vkr-form';
 import { saveVkrData, useVkrData, vkrError, vkrKey, vkrScansKey } from './vkr-queries';
 import { VkrScans } from './vkr-scans';
 
@@ -29,7 +30,7 @@ export function VkrWorkDataDialog({
   const data = useVkrData(id);
   const formId = useId();
   const [section, setSection] = useState<Section>('title');
-  const [patch, setPatch] = useState<VkrData>({});
+  const [patch, setPatch] = useState<Draft>({});
   const [invalid, setInvalid] = useState<string>();
   const client = useQueryClient();
   const drafts = useDraftStore();
@@ -44,6 +45,11 @@ export function VkrWorkDataDialog({
     mutationFn: () => {
       if (!current()) throw new DOMException('Сессия изменилась', 'AbortError');
       return saveVkrData(id, patch);
+    },
+    onError: (error) => {
+      if (current() && error instanceof ApiError && error.code === 'vkr_conflict') {
+        void client.invalidateQueries({ queryKey: vkrKey(id), exact: true });
+      }
     },
     onSuccess: async (saved) => {
       if (!current()) return;
@@ -61,7 +67,7 @@ export function VkrWorkDataDialog({
   function change(updated: VkrData) {
     setInvalid(undefined);
     if (save.isError) save.reset();
-    setPatch((previous) => mergeVkrData(previous, updated));
+    setPatch((previous) => updateDraft(previous, updated, data.data ?? {}));
   }
   return (
     <Dialog.Root

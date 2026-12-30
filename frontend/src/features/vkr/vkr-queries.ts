@@ -4,7 +4,6 @@ import { ApiError, isRecord } from '@/api/api-error';
 import type { components } from '@/api/schema';
 import { errorMessage } from '@/app/query-client';
 import { downloadBlob, downloadFilename } from '@/lib/download';
-import type { VkrData } from './vkr-form';
 
 type Scan = components['schemas']['VkrScanOut'];
 export const defensePaths = {
@@ -89,7 +88,7 @@ export function useVkrData(pid: string) {
   });
 }
 
-export async function saveVkrData(pid: string, patch: VkrData) {
+export async function saveVkrData(pid: string, patch: components['schemas']['VkrDataPatch']) {
   const { data } = await api.PATCH(dataPath, { params: { path: { pid } }, body: patch });
   if (!data)
     throw new ApiError(0, 'invalid_response', 'Сервер не подтвердил сохранение данных ВКР.');

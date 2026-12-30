@@ -2571,7 +2571,7 @@ export interface components {
          * @description Коды ошибок из таблицы architecture.md 9.2.
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "already_exists" | "revert_conflict" | "proposal_conflict" | "submission_conflict" | "review_conflict" | "comparison_unavailable" | "file_conflict" | "payload_too_large" | "unsupported_file_type" | "project_locked" | "quota_exceeded" | "rate_limited" | "internal" | "not_implemented";
+        ErrorCode: "validation_error" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "already_exists" | "revert_conflict" | "proposal_conflict" | "submission_conflict" | "review_conflict" | "vkr_conflict" | "comparison_unavailable" | "file_conflict" | "payload_too_large" | "unsupported_file_type" | "project_locked" | "quota_exceeded" | "rate_limited" | "internal" | "not_implemented";
         /** ErrorPart */
         ErrorPart: {
             /**
@@ -4296,6 +4296,16 @@ export interface components {
         VkrDataPatch: {
             title?: components["schemas"]["VkrTitle"] | null;
             assignment?: components["schemas"]["VkrAssignment"] | null;
+            /**
+             * Expected Rows
+             * @description Исходные строки при замене rows или сбросе задания
+             */
+            expected_rows?: components["schemas"]["VkrAssignmentRow"][] | null;
+            /**
+             * Expected Consultants
+             * @description Исходные консультанты при замене списка или сбросе титула
+             */
+            expected_consultants?: components["schemas"]["VkrConsultant"][] | null;
         };
         /** VkrImportApplied */
         VkrImportApplied: {
@@ -5877,6 +5887,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VkrData"];
+                };
+            };
+            /** @description Список изменён */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Неверные данные запроса */
