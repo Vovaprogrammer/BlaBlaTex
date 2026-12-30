@@ -128,9 +128,13 @@ class BlaBlaTexClient:
                         if length > limit:
                             raise APIError("Ответ сервера превышает допустимый размер")
                         chunks.append(chunk)
+                    # aiter_bytes() уже декодировал тело, его длину вычислит httpx.
+                    response_headers = response.headers.copy()
+                    for name in ("content-encoding", "content-length", "transfer-encoding"):
+                        response_headers.pop(name, None)
                     response = httpx.Response(
                         response.status_code,
-                        headers=response.headers,
+                        headers=response_headers,
                         content=b"".join(chunks),
                         request=request,
                     )
