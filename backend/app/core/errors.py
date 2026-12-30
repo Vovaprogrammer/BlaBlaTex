@@ -30,6 +30,7 @@ class ErrorCode(StrEnum):
     PROPOSAL_CONFLICT = "proposal_conflict"
     SUBMISSION_CONFLICT = "submission_conflict"
     REVIEW_CONFLICT = "review_conflict"
+    VKR_CONFLICT = "vkr_conflict"
     COMPARISON_UNAVAILABLE = "comparison_unavailable"
     FILE_CONFLICT = "file_conflict"
     PAYLOAD_TOO_LARGE = "payload_too_large"

@@ -14,7 +14,7 @@ from starlette.datastructures import FormData, UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from app.core.db import DbSession
-from app.core.errors import TEXT_CONTENT, AppError, ErrorCode, request_error
+from app.core.errors import TEXT_CONTENT, AppError, ErrorCode, ErrorResponse, request_error
 from app.core.events import EventsDep
 from app.core.http import content_disposition
 from app.core.pagination import PAGE_DEFAULT_LIMIT, PageLimit
@@ -384,7 +384,10 @@ async def get_vkr(project: OwnedProject) -> VkrData:
     return service.get_vkr_data(project)
 
 
-@router.patch("/{pid}/vkr", responses=LOCKED_RESPONSES)
+@router.patch(
+    "/{pid}/vkr",
+    responses={**LOCKED_RESPONSES, 409: {"model": ErrorResponse, "description": "Список изменён"}},
+)
 async def update_vkr(
     body: VkrDataPatch,
     project: OwnedProject,

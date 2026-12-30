@@ -355,8 +355,32 @@ async def lock_project_for_metadata(session: AsyncSession, project: Project) -> 
 
 
 def merge_vkr_data(project: Project, patch: VkrDataPatch) -> VkrData:
-    data = get_vkr_data(project).model_dump()
-    for section, fields in patch.model_dump(exclude_unset=True).items():
+    current = get_vkr_data(project)
+    data = current.model_dump()
+    changes = patch.model_dump(include={"title", "assignment"}, exclude_unset=True)
+    for section, key, expected, actual, label in (
+        ("assignment", "rows", patch.expected_rows, current.assignment.rows, "Разделы задания"),
+        (
+            "title",
+            "consultants",
+            patch.expected_consultants,
+            current.title.consultants,
+            "Консультанты",
+        ),
+    ):
+        fields = changes.get(section, {})
+        if fields is not None and key not in fields:
+            continue
+        if expected is None:
+            raise request_error(["body", f"expected_{key}"], "Передайте исходный список.")
+        if expected != actual:
+            raise AppError(
+                ErrorCode.VKR_CONFLICT,
+                f"Список «{label}» уже изменён. "
+                "Скопируйте свои правки и заново откройте данные работы.",
+                409,
+            )
+    for section, fields in changes.items():
         data[section] = data[section] | fields if fields is not None else {}
     return VkrData.model_validate(data)
 

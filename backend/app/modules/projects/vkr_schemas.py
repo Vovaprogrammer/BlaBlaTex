@@ -77,6 +77,16 @@ class VkrDataPatch(BaseModel, extra="forbid"):
 
     title: VkrTitle | None = None
     assignment: VkrAssignment | None = None
+    expected_rows: list[VkrAssignmentRow] | None = Field(
+        default=None,
+        max_length=50,
+        description="Исходные строки при замене rows или сбросе задания",
+    )
+    expected_consultants: list[VkrConsultant] | None = Field(
+        default=None,
+        max_length=20,
+        description="Исходные консультанты при замене списка или сбросе титула",
+    )
 
 
 ScanSlot = Literal["title", "assignment", "supervisor_review", "review"]

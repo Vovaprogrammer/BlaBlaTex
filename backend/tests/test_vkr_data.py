@@ -2,6 +2,7 @@
 
 import asyncio
 
+import pytest
 from httpx import AsyncClient
 
 from tests.helpers import TEST_TEMPLATES, CreateProject, SignUp
@@ -40,7 +41,8 @@ async def test_vkr_create_patch_and_profile_use_same_meta(user_client: AsyncClie
     patch = await user_client.patch(
         url,
         json={
-            "title": {"reviewer": None, "consultants": [{"full_name": "Орлов", "section": "БЖД"}]}
+            "expected_consultants": [],
+            "title": {"reviewer": None, "consultants": [{"full_name": "Орлов", "section": "БЖД"}]},
         },
     )
     assert patch.status_code == 200, patch.text
@@ -87,10 +89,47 @@ async def test_invalid_assignment_preserves_saved_data_and_meta(user_client: Asy
     assert after.text == before.text
     assert after.headers["etag"] == before.headers["etag"]
 
-    cleared = await user_client.patch(url, json={"assignment": None})
+    cleared = await user_client.patch(url, json={"assignment": None, "expected_rows": ROWS})
     assert cleared.status_code == 200
     assert cleared.json()["assignment"]["rows"] == []
     assert cleared.json()["title"]["topic"] == TITLE["topic"]
+
+
+@pytest.mark.parametrize(
+    ("section", "key", "field"),
+    [("assignment", "rows", "question"), ("title", "consultants", "full_name")],
+)
+async def test_parallel_list_edits_detect_conflict(
+    live_client: AsyncClient, section: str, key: str, field: str
+) -> None:
+    project = await new_vkr(live_client)
+    url = f"{project}/vkr"
+    expected = f"expected_{key}"
+    if key == "consultants":
+        initial = [{field: "Первый"}, {field: "Второй"}]
+        seed = await live_client.patch(url, json={section: {key: initial}, expected: []})
+        assert seed.status_code == 200
+    original = (await live_client.get(url)).json()[section][key]
+    edits = [
+        [original[0] | {field: "А"}, original[1]],
+        [original[0], original[1] | {field: "Б"}],
+    ]
+    responses = await asyncio.gather(
+        *(live_client.patch(url, json={section: {key: edit}, expected: original}) for edit in edits)
+    )
+    statuses = [response.status_code for response in responses]
+    assert sorted(statuses) == [200, 409]
+    assert responses[statuses.index(409)].json()["error"]["code"] == "vkr_conflict"
+    saved = (await live_client.get(url)).json()
+    assert saved[section][key] == edits[statuses.index(200)]
+    meta = f"{project}/files/meta.tex"
+    before = await live_client.get(meta)
+    for replacement in (None, {key: []}):
+        assert (await live_client.patch(url, json={section: replacement})).status_code == 422
+        stale = await live_client.patch(url, json={section: replacement, expected: original})
+        assert stale.status_code == 409
+    assert (await live_client.get(url)).json() == saved
+    assert (await live_client.get(meta)).headers["etag"] == before.headers["etag"]
 
 
 async def test_legacy_template_keeps_its_fields_and_gets_an_empty_draft(

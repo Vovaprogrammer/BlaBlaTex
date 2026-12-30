@@ -1156,6 +1156,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Список изменён",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -9819,6 +9829,7 @@
           "proposal_conflict",
           "submission_conflict",
           "review_conflict",
+          "vkr_conflict",
           "comparison_unavailable",
           "file_conflict",
           "payload_too_large",
@@ -13898,6 +13909,38 @@
                 "type": "null"
               }
             ]
+          },
+          "expected_rows": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/VkrAssignmentRow"
+                },
+                "type": "array",
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Rows",
+            "description": "Исходные строки при замене rows или сбросе задания"
+          },
+          "expected_consultants": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/VkrConsultant"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Consultants",
+            "description": "Исходные консультанты при замене списка или сбросе титула"
           }
         },
         "additionalProperties": false,
