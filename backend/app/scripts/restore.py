@@ -45,17 +45,27 @@ async def database_is_empty(settings: Settings) -> bool:
     return tables == 0
 
 
+def check_storage(storage: Path) -> None:
+    """Пустая папка допустима, отсутствующая или недоступная — нет."""
+    try:
+        next(storage.iterdir(), None)
+    except OSError as error:
+        raise RestoreError(f"Не удалось прочитать папку {storage} в бэкапе") from error
+
+
 async def restore(settings: Settings, source: Path) -> int:
     """Восстанавливает базу и файлы из папки бэкапа → сколько файлов скопировано."""
     dump = source / DUMP_NAME
     if not dump.is_file():
         raise RestoreError(f"В {source} нет {DUMP_NAME}: это не папка бэкапа")
+    storage = source / STORAGE_NAME
+    await asyncio.to_thread(check_storage, storage)
     if not await database_is_empty(settings):
         raise RestoreError(
             "База не пустая. Восстанавливать можно только на чистую установку, "
             "до первого запуска API: см. docs/deploy.md"
         )
-    files = await asyncio.to_thread(copy_storage, source / STORAGE_NAME, settings.storage_dir)
+    files = await asyncio.to_thread(copy_storage, storage, settings.storage_dir)
     await run_pg(
         "pg_restore",
         "--no-owner",
