@@ -160,6 +160,29 @@ async def test_two_workers_reserve_each_lost_build_once(live: Live) -> None:
     assert sent == [lost.id]
 
 
+async def test_worker_skips_expired_build_reservation(
+    live: Live, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lost = await queue(live, await new_project(live))
+    await backdate(live, [lost], "created_at", minutes=2)
+    sent = Sent()
+    # Имитируем задержку подтверждения commit, не замедляя часы цикла событий.
+    clock = 0.0
+    commit = tasks.AsyncSession.commit
+
+    async def delayed_commit(session: tasks.AsyncSession) -> None:
+        nonlocal clock
+        await commit(session)
+        clock += tasks.service.LOST_AFTER.total_seconds() + 1
+
+    monkeypatch.setattr(tasks.AsyncSession, "commit", delayed_commit)
+    monkeypatch.setattr(tasks, "monotonic", lambda: clock)
+    await tasks.sweep_builds(live.sessionmaker, FakeEvents(), sent)
+    assert not sent
+    [stored] = await builds_of(live, lost.project_id)
+    assert stored.last_retry_at is not None
+
+
 @pytest.mark.parametrize("failure", [SendTaskError, ConnectionError])
 async def test_failed_build_delivery_retries_after_interval(
     live: Live, failure: type[Exception]

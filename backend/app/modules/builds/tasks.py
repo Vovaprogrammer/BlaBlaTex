@@ -4,6 +4,7 @@
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
+from time import monotonic
 from typing import Annotated
 
 import structlog
@@ -98,11 +99,16 @@ async def sweep_builds(
     async with sessionmaker() as session:
         await service.mark_stale_builds(session, events)
         lost = await service.lost_queued_builds(session)
+        deadline = monotonic() + service.LOST_AFTER.total_seconds()
         await session.commit()
 
     async def retry(build_id: uuid.UUID) -> None:
+        # Если commit задержался, другой воркер уже мог забрать эту запись.
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            return
         try:
-            async with asyncio.timeout(ENQUEUE_TIMEOUT_S):
+            async with asyncio.timeout(min(ENQUEUE_TIMEOUT_S, remaining)):
                 await enqueue(build_id)
         except Exception as error:
             # Сбой одной отправки не должен отменять соседние задачи в TaskGroup.

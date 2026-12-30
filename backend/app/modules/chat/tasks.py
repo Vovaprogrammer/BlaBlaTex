@@ -4,6 +4,7 @@
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
+from time import monotonic
 from typing import Annotated
 
 import structlog
@@ -140,11 +141,16 @@ async def sweep_runs(
     # Публикация может задержаться. Срок повторной доставки отсчитываем после неё.
     async with sessionmaker() as session:
         lost = await service.lost_queued_runs(session)
+        deadline = monotonic() + service.LOST_AFTER.total_seconds()
         await session.commit()
 
     async def retry(run_id: uuid.UUID) -> None:
+        # Если commit задержался, другой воркер уже мог забрать эту запись.
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            return
         try:
-            async with asyncio.timeout(ENQUEUE_TIMEOUT_S):
+            async with asyncio.timeout(min(ENQUEUE_TIMEOUT_S, remaining)):
                 await enqueue(run_id)
         except Exception as error:
             # Сбой одной отправки не должен отменять соседние задачи в TaskGroup.
