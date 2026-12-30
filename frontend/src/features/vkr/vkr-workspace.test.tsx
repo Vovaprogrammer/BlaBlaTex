@@ -113,15 +113,43 @@ test('устаревшая сборка оставляет исходник до
   expect(await screen.findByRole('spinbutton', { name: 'Номер страницы PDF' })).toHaveValue(1);
 });
 
-test('каркас открывает документы защиты, доклад скачивается после сохранения правок', async () => {
+function addFigure() {
   const project = mockState.current.projects.get(demoId)!;
   const figure = newFile('materials/figure.png', '', 'material');
   project.files.set(figure.info.path, {
     ...figure,
     info: { ...figure.info, kind: 'binary', mime: 'image/png' },
   });
+  return figure.info.path;
+}
+
+test('восстановление раздатки с готовым текстом слайдов не предлагает выбрать рисунки', async () => {
+  const project = mockState.current.projects.get(demoId)!;
+  addFigure();
+  for (const path of [defensePaths.slides, defensePaths.slide_content, defensePaths.speech])
+    project.files.set(path, newFile(path, 'Черновик'));
+  server.use(
+    http.post('/api/v1/projects/:pid/vkr/defense', async ({ request }) => {
+      expect(await request.json()).toEqual({ figure_paths: [] });
+      project.files.set(defensePaths.handout, newFile(defensePaths.handout, 'Раздатка'));
+      return HttpResponse.json<Schemas['DefenseMaterials']>(defensePaths);
+    }),
+  );
+  openVkr();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Восстановить материалы' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Материалы к защите' }));
+  expect(dialog.queryByText('Рисунки для слайдов')).not.toBeInTheDocument();
+  expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
+  await user.click(dialog.getByRole('button', { name: 'Создать каркас' }));
+  expect(await screen.findByRole('button', { name: 'Раздатка' })).toBeVisible();
+});
+
+test('каркас открывает документы защиты, доклад скачивается после сохранения правок', async () => {
+  const project = mockState.current.projects.get(demoId)!;
+  const figurePath = addFigure();
   const create = vi.fn(async ({ request }) => {
-    expect(await request.json()).toEqual({ figure_paths: [figure.info.path] });
+    expect(await request.json()).toEqual({ figure_paths: [figurePath] });
     for (const path of Object.values(defensePaths))
       project.files.set(path, newFile(path, 'Черновик'));
     return HttpResponse.json<Schemas['DefenseMaterials']>(defensePaths);
@@ -149,7 +177,7 @@ test('каркас открывает документы защиты, докл�
   expect(documents.queryByRole('button', { name: 'Раздатка' })).not.toBeInTheDocument();
   await user.click(await screen.findByRole('button', { name: 'Сделать презентацию' }));
   const dialog = within(screen.getByRole('dialog', { name: 'Материалы к защите' }));
-  await user.click(dialog.getByRole('checkbox', { name: figure.info.path }));
+  await user.click(dialog.getByRole('checkbox', { name: figurePath }));
   await user.click(dialog.getByRole('button', { name: 'Создать каркас' }));
   const slides = await documents.findByRole('button', { name: 'Презентация' });
   await waitFor(() => expect(slides).toHaveAttribute('aria-pressed', 'true'));

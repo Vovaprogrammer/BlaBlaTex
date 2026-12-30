@@ -36,8 +36,10 @@ export function VkrDefense({
     client.getQueryData<components['schemas']['MeResponse'] | null>(sessionKey)?.user.id === owner;
   const paths = new Set(files.filter((file) => file.kind === 'text').map((file) => file.path));
   const complete = Object.values(defensePaths).every((path) => paths.has(path));
+  const needsSlideContent = !paths.has(defensePaths.slide_content);
   const figures = files.filter(
     (file) =>
+      needsSlideContent &&
       file.kind === 'binary' &&
       (file.mime === 'image/png' ||
         file.mime === 'image/jpeg' ||
