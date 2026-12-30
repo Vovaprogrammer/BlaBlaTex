@@ -10,7 +10,7 @@ from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from taskiq import InMemoryBroker
 from taskiq.exceptions import SendTaskError
 
@@ -62,6 +62,42 @@ async def test_worker_is_woken_only_for_new_build(live: Live) -> None:
 
     assert second.id == first.id
     assert sent == [first.id]
+
+
+@pytest.mark.parametrize("finished", [False, True])
+async def test_late_confirmation_keeps_accepted_build(live: Live, finished: bool) -> None:
+    project_id = await new_project(live)
+
+    async def late(build_id: uuid.UUID) -> None:
+        async with live.sessionmaker() as session:
+            assert await start_build(session, FakeEvents(), build_id) is not None
+            if finished:
+                await session.execute(
+                    update(Build).where(Build.id == build_id).values(status="error")
+                )
+                await session.commit()
+                raise SendTaskError
+        raise TimeoutError
+
+    response = await request(live, project_id, late)
+    [stored] = await builds_of(live, project_id)
+    assert response.id == stored.id
+    assert response.status == "queued"
+    assert stored.status == ("error" if finished else "running")
+
+
+async def test_missing_build_is_not_confirmed(live: Live) -> None:
+    project_id = await new_project(live)
+
+    async def removed(build_id: uuid.UUID) -> None:
+        async with live.sessionmaker() as session:
+            await session.execute(delete(Build).where(Build.id == build_id))
+            await session.commit()
+        raise TimeoutError
+
+    with pytest.raises(AppError) as error:
+        await request(live, project_id, removed)
+    assert error.value.status == 500
 
 
 async def test_unavailable_queue_is_500_and_leaves_no_build(live: Live) -> None:
