@@ -6,6 +6,7 @@ import time
 from datetime import datetime, timedelta
 from datetime import time as day_time_of
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from cryptography.fernet import Fernet
@@ -13,6 +14,7 @@ from cryptography.fernet import Fernet
 from app.core import blob_locks
 from app.core.config import Settings
 from app.scripts import backup as backup_script
+from app.scripts import restore as restore_script
 from app.scripts.backup import (
     MOSCOW,
     PARTIAL_PREFIX,
@@ -248,7 +250,47 @@ async def test_restore_refuses_folder_without_dump(db_settings: Settings, tmp_pa
 
 async def test_restore_refuses_database_with_tables(db_settings: Settings, tmp_path: Path) -> None:
     (tmp_path / "db.dump").write_bytes(b"dump")
+    (tmp_path / "storage").mkdir()
 
     # В тестовой базе уже есть таблицы: поверх них восстанавливать нельзя.
     with pytest.raises(RestoreError, match="База не пустая"):
         await restore(db_settings, tmp_path)
+
+
+@pytest.fixture
+def restore_pg(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    """Проверяем, дойдёт ли восстановление до импорта дампа в пустую базу."""
+    monkeypatch.setattr(restore_script, "database_is_empty", AsyncMock(return_value=True))
+    run_pg = AsyncMock()
+    monkeypatch.setattr(restore_script, "run_pg", run_pg)
+    return run_pg
+
+
+@pytest.mark.parametrize("kind", ["missing", "file", "denied"])
+async def test_restore_requires_readable_storage(
+    settings: Settings,
+    tmp_path: Path,
+    restore_pg: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+) -> None:
+    (tmp_path / "db.dump").touch()
+    storage = tmp_path / "storage"
+    if kind == "file":
+        storage.touch()
+    elif kind == "denied":
+        storage.mkdir()
+        monkeypatch.setattr(Path, "iterdir", Mock(side_effect=PermissionError))
+    with pytest.raises(RestoreError, match="storage"):
+        await restore(settings, tmp_path)
+    restore_pg.assert_not_awaited()
+
+
+async def test_restore_accepts_empty_storage(
+    settings: Settings, tmp_path: Path, restore_pg: AsyncMock
+) -> None:
+    source = tmp_path / "backup"
+    (source / "storage").mkdir(parents=True)
+    (source / "db.dump").touch()
+    assert await restore(settings, source) == 0
+    restore_pg.assert_awaited_once()
