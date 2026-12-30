@@ -12,7 +12,7 @@ tests/project_tools_contract.py.
 
 import asyncio
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -122,6 +122,11 @@ class ServiceProjectTools:
         return read_lines(file.path, file.version, file.content, start_line, end_line)
 
     async def search(self, query: str, max_results: int = DEFAULT_MAX_RESULTS) -> list[SearchHit]:
+        return await self.search_filtered(query, max_results, None)
+
+    async def search_filtered(
+        self, query: str, max_results: int, include: Callable[[SearchHit], bool] | None
+    ) -> list[SearchHit]:
         check_search(query, max_results)
         with _tool_errors():
             async with self._sessions() as session:
@@ -129,7 +134,7 @@ class ServiceProjectTools:
                 texts = await projects_service.search_text_files(
                     session, self.context.project_id, query
                 )
-        return search_texts(texts, query, max_results)
+        return search_texts(texts, query, max_results, include=include)
 
     async def _outline_sources(self) -> OutlineSources:
         async with self._sessions() as session:

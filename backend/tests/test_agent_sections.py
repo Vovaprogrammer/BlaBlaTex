@@ -717,6 +717,26 @@ async def test_cancel_during_required_compile(monkeypatch: pytest.MonkeyPatch) -
     assert "run_checks" not in tools.calls
 
 
+@pytest.mark.parametrize("basic_search", [False, True])
+@pytest.mark.parametrize(("limit", "lines"), [(50, 1), (2, 3)])
+async def test_section_search_limits_only_visible_hits(
+    limit: int, lines: int, basic_search: bool
+) -> None:
+    source = "sections/progress.tex"
+    hidden = "materials/hidden.txt"
+    tools = FakeProjectTools(
+        files={source: "needle\n" * lines},
+        materials={hidden: FakeMaterial(content="needle\n" * 50)},
+    )
+    assert [hit.path for hit in await tools.search("needle", limit)] == [hidden] * limit
+
+    project = cast(ProjectTools, SimpleNamespace(search=tools.search)) if basic_search else tools
+    hits = await SectionMaterials(project, []).search("needle", limit)
+    assert [(hit.path, hit.line) for hit in hits] == [
+        (source, line) for line in range(1, min(lines, limit) + 1)
+    ]
+
+
 async def test_material_scope_and_chunks() -> None:
     text = "a" * 20000 + "сравнения: 57; QuickSort"
     tools = FakeProjectTools(

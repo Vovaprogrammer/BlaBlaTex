@@ -7,6 +7,7 @@ from app.modules.projects.tools import (
     DEFAULT_MATERIAL_LIMIT,
     DEFAULT_MAX_RESULTS,
     FileText,
+    FilteredSearch,
     ImageData,
     MaterialInfo,
     MaterialText,
@@ -61,8 +62,17 @@ class SectionMaterials:
         return await self._tools.read_file(path, start_line, end_line)
 
     async def search(self, query: str, max_results: int = DEFAULT_MAX_RESULTS) -> list[SearchHit]:
-        return [
-            hit
-            for hit in await self._tools.search(query, max_results)
-            if not hit.path.startswith("materials/")
-        ]
+        def visible(hit: SearchHit) -> bool:
+            return not hit.path.startswith("materials/")
+
+        if isinstance(self._tools, FilteredSearch):
+            return await self._tools.search_filtered(query, max_results, visible)
+
+        # У реализаций только с базовым search нет смещения для следующей страницы.
+        limit = max_results
+        while True:
+            hits = await self._tools.search(query, limit)
+            results = [hit for hit in hits if visible(hit)]
+            if len(results) >= max_results or len(hits) < limit:
+                return results[:max_results]
+            limit *= 2

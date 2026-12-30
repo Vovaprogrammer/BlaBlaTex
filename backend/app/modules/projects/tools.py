@@ -332,6 +332,15 @@ def replace_once(content: str, old: str, new: str) -> tuple[str, int]:
     return content[:position] + new + content[position + len(old) :], line
 
 
+@runtime_checkable
+class FilteredSearch(Protocol):
+    """Внутренняя возможность отбирать совпадения за один проход до применения лимита."""
+
+    async def search_filtered(
+        self, query: str, max_results: int, include: Callable[[SearchHit], bool] | None
+    ) -> list[SearchHit]: ...
+
+
 def search_texts(
     texts: Iterable[tuple[str, str]],
     query: str,
