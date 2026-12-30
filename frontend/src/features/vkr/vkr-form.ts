@@ -1,6 +1,19 @@
 import type { components } from '@/api/schema';
 
 export type VkrData = components['schemas']['VkrData'];
+export type Draft = VkrData & components['schemas']['VkrDataPatch'];
+
+export function updateDraft(previous: Draft, change: VkrData, source: VkrData): Draft {
+  const next = { ...previous, ...mergeVkrData(previous, change) };
+  // Фоновое обновление запроса не должно менять исходный список под правками.
+  if (change.assignment?.rows && !previous.expected_rows) {
+    next.expected_rows = source.assignment?.rows ?? [];
+  }
+  if (change.title?.consultants && !previous.expected_consultants) {
+    next.expected_consultants = source.title?.consultants ?? [];
+  }
+  return next;
+}
 
 export function mergeVkrData(initial: VkrData, patch: VkrData): VkrData {
   return {
