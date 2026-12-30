@@ -12,6 +12,7 @@ from datetime import timedelta
 
 import pytest
 from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.core.events import EventType
@@ -349,6 +350,39 @@ async def test_sweep_reserves_runs_after_publishing_events(
 
     await tasks.sweep_runs(live.sessionmaker, FakeEvents(), enqueue)
     assert sent == [lost]
+
+
+async def test_worker_skips_expired_run_reservation(
+    live: Live, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, lost = await new_run(live)
+    sent: list[uuid.UUID] = []
+
+    async def enqueue(run_id: uuid.UUID) -> None:
+        sent.append(run_id)
+
+    async with live.sessionmaker() as session:
+        await session.execute(
+            update(AgentRun)
+            .where(AgentRun.id == lost)
+            .values(created_at=AgentRun.created_at - chat_service.LOST_AFTER * 2)
+        )
+        await session.commit()
+    clock = 0.0
+    commit = AsyncSession.commit
+
+    async def delayed_commit(session: AsyncSession) -> None:
+        nonlocal clock
+        await commit(session)
+        clock += chat_service.LOST_AFTER.total_seconds() + 1
+
+    monkeypatch.setattr(AsyncSession, "commit", delayed_commit)
+    monkeypatch.setattr(tasks, "monotonic", lambda: clock)
+    await tasks.sweep_runs(live.sessionmaker, FakeEvents(), enqueue)
+    assert not sent
+    async with live.sessionmaker() as session:
+        run = await session.get(AgentRun, lost)
+        assert run is not None and run.last_retry_at is not None
 
 
 async def test_run_delivery_retries_only_after_interval(live: Live) -> None:
