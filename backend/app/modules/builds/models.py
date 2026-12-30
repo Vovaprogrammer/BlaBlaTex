@@ -55,6 +55,8 @@ class Build(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     document: Mapped[BuildDocument] = mapped_column(String(16), server_default="main")
     status: Mapped[BuildStatus] = mapped_column(String(16))
+    # До первой повторной отправки срок отсчитывается от created_at.
+    last_retry_at: Mapped[datetime | None]
     engine: Mapped[Engine] = mapped_column(String(16))
     # Ключ кэша (architecture.md 6). null — до компилятора дело не дошло: например,
     # в проекте нет главного файла.

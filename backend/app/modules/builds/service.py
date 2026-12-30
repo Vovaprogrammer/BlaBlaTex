@@ -331,22 +331,27 @@ async def mark_stale_builds(session: AsyncSession, events: EventPublisher) -> li
 
 
 async def lost_queued_builds(session: AsyncSession) -> list[uuid.UUID]:
-    """Сборки, которые ждут дольше LOST_AFTER, хотя у их проекта ничего не идёт.
-
-    Их задание потерялось — их снова отправляют в очередь. Если задание всё же цело,
-    вторая попытка ничего не сделает: начать сборку можно только один раз (start_build).
-    """
+    """Резервирует сборки для повторной отправки. До обращения к брокеру нужен commit."""
     running = aliased(Build)
+    last_attempt = func.coalesce(Build.last_retry_at, Build.created_at)
     result = await session.scalars(
         select(Build.id)
         .where(
             Build.status == "queued",
-            Build.created_at < func.now() - LOST_AFTER,
+            last_attempt < func.now() - LOST_AFTER,
             ~exists().where(running.project_id == Build.project_id, running.status == "running"),
         )
-        .order_by(Build.created_at)
+        .order_by(last_attempt, Build.id)
+        .limit(32)
+        .with_for_update(skip_locked=True)
     )
-    return list(result)
+    ids = list(result)
+    if ids:
+        # now() в PostgreSQL указывает на начало транзакции, до ожидания блокировок.
+        await session.execute(
+            update(Build).where(Build.id.in_(ids)).values(last_retry_at=func.clock_timestamp())
+        )
+    return ids
 
 
 async def wait_for_build(

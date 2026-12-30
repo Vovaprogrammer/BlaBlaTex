@@ -286,13 +286,24 @@ async def publish_finished(
 
 
 async def lost_queued_runs(session: AsyncSession) -> list[uuid.UUID]:
-    """Прогоны, которые дольше LOST_AFTER ждут в очереди: их задание, видимо, потеряно."""
+    """Резервирует прогоны для повторной отправки. До обращения к брокеру нужен commit."""
+    last_attempt = func.coalesce(AgentRun.last_retry_at, AgentRun.created_at)
     result = await session.scalars(
-        select(AgentRun.id).where(
-            AgentRun.status == "queued", AgentRun.created_at < func.now() - LOST_AFTER
-        )
+        select(AgentRun.id)
+        .where(AgentRun.status == "queued", last_attempt < func.now() - LOST_AFTER)
+        .order_by(last_attempt, AgentRun.id)
+        .limit(32)
+        .with_for_update(skip_locked=True)
     )
-    return list(result)
+    ids = list(result)
+    if ids:
+        # now() в PostgreSQL указывает на начало транзакции, до ожидания блокировок.
+        await session.execute(
+            update(AgentRun)
+            .where(AgentRun.id.in_(ids))
+            .values(last_retry_at=func.clock_timestamp())
+        )
+    return ids
 
 
 async def get_owned_run(

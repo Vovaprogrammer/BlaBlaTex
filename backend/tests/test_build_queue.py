@@ -496,4 +496,8 @@ async def test_lost_queued_builds(db_session: AsyncSession, lab: Project) -> Non
         await backdate(db_session, build, "created_at", minutes=2)
 
     # waiting ждёт идущую сборку своего проекта — её не трогаем.
+    # Время повтора должно соответствовать резервированию, а не началу транзакции.
+    before = await db_session.scalar(select(func.clock_timestamp()))
     assert await lost_queued_builds(db_session) == [lost.id]
+    reserved = await db_session.scalar(select(Build.last_retry_at).where(Build.id == lost.id))
+    assert before is not None and reserved is not None and reserved >= before
