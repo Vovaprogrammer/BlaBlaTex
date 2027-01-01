@@ -107,8 +107,28 @@ def test_dev_compose_keeps_compiler_offline(dev_config: Json) -> None:
     proxy = dev_config["services"]["compiler-proxy"]
 
     assert "ports" not in compiler
-    assert "environment" not in compiler
+    assert set(compiler["environment"]) == {"COMPILER_SLOTS"}
     assert list(compiler["networks"]) == ["compiler"]
     assert dev_config["networks"]["compiler"]["internal"] is True
     # Наружу — только прокси и только на localhost.
     assert [port["host_ip"] for port in proxy["ports"]] == ["127.0.0.1"]
+
+
+@pytest.mark.parametrize("deploy", [False, True], ids=["dev", "deploy"])
+@pytest.mark.parametrize(("value", "expected"), [("", "2"), ("1", "1"), ("4", "4")])
+def test_compose_propagates_compiler_slots(deploy: bool, value: str, expected: str) -> None:
+    compose_file = REPO_DIR / "deploy" / "compose.yaml" if deploy else DEV_COMPOSE
+    result = docker(
+        "compose",
+        "--file",
+        str(compose_file),
+        "config",
+        "--format",
+        "json",
+        env={**COMPOSE_ENV, "COMPILER_SLOTS": value},
+    )
+    services = json.loads(result.stdout)["services"]
+    assert set(services["compiler"]["environment"]) == {"COMPILER_SLOTS"}
+    participants = ["api", "worker", "compiler"] if deploy else ["worker", "compiler"]
+    for service in participants:
+        assert services[service]["environment"]["COMPILER_SLOTS"] == expected

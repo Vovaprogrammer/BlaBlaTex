@@ -12,6 +12,7 @@
 #
 # Настройки — переменные окружения или .env в папке, откуда запускают команду:
 # - BBT_PORT — порт сайта на localhost, по умолчанию 8765;
+# - COMPILER_SLOTS — одновременные сборки и сравнения PDF, от 1 до 4, по умолчанию 2;
 # - BBT_VERSION — версия образов, BBT_REGISTRY — откуда их брать (например, зеркало вуза);
 # - BBT_EDGE_SUBNET — подсеть между Caddy и API, если 10.255.255.0/28 уже занята;
 # - LLM_PROVIDERS, LLM_DEFAULT_PROVIDER и другие настройки бэкенда ниже — как в .env.example
@@ -43,6 +44,7 @@ x-backend-env: &backend-env
   POSTGRES_PORT: "5432"
   REDIS_URL: redis://redis:6379/0
   COMPILER_URL: http://compiler:8080
+  COMPILER_SLOTS: ${COMPILER_SLOTS:-2}
   LOG_LEVEL: ${LOG_LEVEL:-}
   LLM_PROVIDERS: ${LLM_PROVIDERS:-}
   LLM_DEFAULT_PROVIDER: ${LLM_DEFAULT_PROVIDER:-}
@@ -118,6 +120,9 @@ services:
     image: ${BBT_REGISTRY:-ghcr.io/vovaprogrammer}/blablatex-compiler:${BBT_VERSION:-edge}
     platform: linux/amd64
     networks: [compiler]
+    # Только лимит, без секретов из окружения бэкенда.
+    environment:
+      COMPILER_SLOTS: ${COMPILER_SLOTS:-2}
     read_only: true
     tmpfs:
       - /tmp:size=1g,mode=1777,noexec,nosuid,nodev
