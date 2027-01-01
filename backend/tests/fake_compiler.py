@@ -156,6 +156,7 @@ class FakeCompiler:
             headers={"content-type": "application/gzip"},
         )
 
-    def client(self) -> CompilerClient:
+    def client(self, *, slots: int = 2) -> CompilerClient:
         transport = httpx.MockTransport(self.handle)
-        return CompilerClient(httpx.AsyncClient(transport=transport, base_url="http://compiler"))
+        http = httpx.AsyncClient(transport=transport, base_url="http://compiler")
+        return CompilerClient(http, slots=slots)

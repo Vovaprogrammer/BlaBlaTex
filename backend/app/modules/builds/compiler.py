@@ -24,11 +24,8 @@ DiffStage = Literal["latexdiff", "xelatex"]
 
 # Сборка — до 60 с (9.8).
 BUILD_TIMEOUT_S = 60
-# Компилятор собирает не больше двух проектов сразу, остальные запросы ждут очереди (9.7).
+# Запас на очередь в компиляторе, общую для всех клиентов (9.7).
 QUEUE_WAIT_S = 120
-# Сколько сборок один клиент (один процесс воркера) отправляет сразу; остальные ждут
-# свободного места у себя, а не в очереди компилятора, где их ожидание ограничено.
-MAX_PARALLEL_COMPILES = 2
 SLOT_HEARTBEAT_S = 30
 # Передача архива, распаковка и упаковка результата.
 TRANSFER_MARGIN_S = 30
@@ -126,10 +123,10 @@ def create_http_client(base_url: str) -> httpx.AsyncClient:
 class CompilerClient:
     """Запросы к компилятору. Любой сбой связи или ответ не по контракту — CompilerError."""
 
-    def __init__(self, http: httpx.AsyncClient) -> None:
+    def __init__(self, http: httpx.AsyncClient, *, slots: int) -> None:
         self.http = http
-        self._compile_slots = asyncio.Semaphore(MAX_PARALLEL_COMPILES)
-        self.diff_preparation = asyncio.Semaphore(MAX_PARALLEL_COMPILES)
+        self._compile_slots = asyncio.Semaphore(slots)
+        self.diff_preparation = asyncio.Semaphore(slots)
 
     async def version(self) -> str:
         """Версия сборочного окружения из GET /health — часть ключа кэша сборок."""
@@ -152,7 +149,7 @@ class CompilerClient:
     ) -> CompileResult:
         """Собирает проект из tar.gz. Ошибка LaTeX и таймаут — это результат, а не исключение.
 
-        Больше MAX_PARALLEL_COMPILES сборок сразу клиент не отправляет: следующая ждёт.
+        Когда все слоты заняты, следующий запрос ждёт у клиента.
         on_start продлевает срок сборки во время ожидания и перед отправкой запроса.
         """
         request = self.http.build_request(

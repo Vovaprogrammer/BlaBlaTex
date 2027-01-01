@@ -26,6 +26,7 @@ from app.archive import (
     is_safe_relative_path,
     pack_result,
 )
+from app.config import compiler_slots
 from app.diff import build_diff, pack_diff
 from app.errors import RequestFieldError, payload_too_large, register_error_handlers
 from app.logging import configure_logging
@@ -46,8 +47,6 @@ from app.version import SHARED_TEX_DIR, compiler_version
 
 DEFAULT_TIMEOUT_S = 60
 MAX_TIMEOUT_S = 120
-# Больше сборок сразу не влезет в память: tmpfs /tmp и сами TeX делят mem_limit из compose.
-MAX_PARALLEL_BUILDS = 2
 # Запросы SyncTeX идут мимо очереди сборок, но тоже не все сразу: synctex держит в памяти
 # весь файл, а сайт спрашивает позицию курсора часто.
 MAX_PARALLEL_SYNCTEX = 2
@@ -300,7 +299,7 @@ def create_app() -> FastAPI:
     # У сборок и у SyncTeX очереди свои: подсветка в PDF не ждёт минутную сборку.
     app.add_middleware(SlotsMiddleware, slots=MAX_PARALLEL_SYNCTEX, paths=SYNCTEX_PATHS)
     app.add_middleware(
-        SlotsMiddleware, slots=MAX_PARALLEL_BUILDS, paths=frozenset({"/compile", DIFF_PATH})
+        SlotsMiddleware, slots=compiler_slots(), paths=frozenset({"/compile", DIFF_PATH})
     )
     app.include_router(router)
     return app

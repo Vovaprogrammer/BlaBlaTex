@@ -62,6 +62,5 @@ ENV PATH=/opt/blablatex/venv/bin:$PATH \
     TEMPLATES_DIR=/opt/blablatex/templates
 
 USER blablatex
-# Один процесс: компилятор всё равно собирает не больше двух проектов сразу (9.7),
-# а задачи внутри процесса идут параллельно.
+# Один процесс воркера разделяет слоты COMPILER_SLOTS между параллельными задачами (9.7).
 CMD ["taskiq", "worker", "app.worker:broker", "--workers", "1"]

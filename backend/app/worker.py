@@ -42,7 +42,9 @@ async def open_resources(state: TaskiqState, settings: Settings) -> None:
     state.db_engine = engine
     state.sessionmaker = create_sessionmaker(engine)
     state.storage = LocalStorage(settings.storage_dir)
-    state.compiler = CompilerClient(create_http_client(settings.compiler_base_url))
+    state.compiler = CompilerClient(
+        create_http_client(settings.compiler_base_url), slots=settings.compiler_slots
+    )
     state.events = EventBus.from_settings(settings)
     state.templates = load_templates(settings.templates_dir)
 

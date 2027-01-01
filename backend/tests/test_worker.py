@@ -39,6 +39,7 @@ async def test_resources_are_opened_and_closed(
         update={
             "storage_dir": tmp_path / "storage",
             "compiler_url": "http://compiler.test:8080",
+            "compiler_slots": 1,
             "redis_url": "redis://redis.test:6379/0",
         }
     )
@@ -62,6 +63,8 @@ async def test_resources_are_opened_and_closed(
         assert isinstance(storage, LocalStorage)
         assert storage.root == tmp_path / "storage"
         assert str(compiler.http.base_url) == "http://compiler.test:8080"
+        async with compiler.diff_preparation:
+            assert compiler.diff_preparation.locked()
         # События сборок шлёт воркер — в тот же Redis, что читает API.
         assert events.redis.connection_pool.connection_kwargs["host"] == "redis.test"
         # Инструментам агента нужен реестр шаблонов — тот же, что у API.
