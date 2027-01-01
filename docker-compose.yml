@@ -50,6 +50,8 @@ services:
     # Только внутренняя сеть: интернета нет, с хоста — через compiler-proxy.
     networks: [compiler]
     # Без env_file: секретов из .env в контейнере нет.
+    environment:
+      COMPILER_SLOTS: ${COMPILER_SLOTS:-2}
     read_only: true
     tmpfs:
       # Рабочие папки сборок.
@@ -152,6 +154,7 @@ services:
       POSTGRES_PORT: "5432"
       REDIS_URL: redis://redis:6379/0
       COMPILER_URL: http://compiler:8080
+      COMPILER_SLOTS: ${COMPILER_SLOTS:-2}
       STORAGE_DIR: /srv/storage
       # Путь внутри контейнера: свой TEMPLATES_DIR из .env (путь на хосте для API) сюда не
       # попадёт, и воркер не останется без шаблонов.
