@@ -81,7 +81,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             rate_limiter = RedisRateLimiter.from_settings(settings)
             resources.push_async_callback(rate_limiter.close)
             app.state.rate_limiter = rate_limiter
-            compiler = CompilerClient(create_http_client(settings.compiler_base_url))
+            compiler = CompilerClient(
+                create_http_client(settings.compiler_base_url), slots=settings.compiler_slots
+            )
             resources.push_async_callback(compiler.http.aclose)
             app.state.compiler = compiler
             # broker.startup() здесь не нужен: он создаёт в Redis группу воркеров — это делает

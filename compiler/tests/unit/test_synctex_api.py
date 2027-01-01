@@ -211,6 +211,7 @@ async def test_synctex_failure_is_internal_error(
 
 
 async def test_synctex_does_not_wait_for_builds(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("COMPILER_SLOTS", "1")
     started, release = asyncio.Event(), asyncio.Event()
     building = 0
 
@@ -219,7 +220,7 @@ async def test_synctex_does_not_wait_for_builds(monkeypatch: pytest.MonkeyPatch)
     ) -> RunResult:
         nonlocal building
         building += 1
-        if building == main_module.MAX_PARALLEL_BUILDS:
+        if building == 1:
             started.set()
         await release.wait()
         return RunResult("error", 1, 50)
@@ -231,7 +232,7 @@ async def test_synctex_does_not_wait_for_builds(monkeypatch: pytest.MonkeyPatch)
         archive = make_tar({"main.tex": ""})
         builds = [
             asyncio.create_task(client.post("/compile", files={"archive": ("p.tar.gz", archive)}))
-            for _ in range(main_module.MAX_PARALLEL_BUILDS + 1)
+            for _ in range(2)
         ]
         await asyncio.wait_for(started.wait(), 5)
 

@@ -124,6 +124,7 @@ class Settings(BaseSettings):
     # адрес задаётся явно: http://compiler:8080.
     compiler_url: AnyHttpUrl | None = None
     compiler_port: int = 8080
+    compiler_slots: int = Field(default=2, ge=1, le=4)
 
     # Только воркер открывает сокет локального конвертера Word.
     docx_converter_socket: Path = Path("/run/docx/converter.sock")
@@ -162,6 +163,14 @@ class Settings(BaseSettings):
     llm_providers: dict[str, LLMProviderSettings] = Field(default_factory=dict, repr=False)
     llm_default_provider: str | None = None
     llm_fallback_provider: str | None = None
+
+    @field_validator("compiler_slots", mode="before")
+    @classmethod
+    def validate_compiler_slots(cls, value: object) -> object:
+        # Формат переменной одинаков у бэкенда и компилятора, без дробей вроде 2.0.
+        if isinstance(value, str) and value not in {"1", "2", "3", "4"}:
+            raise ValueError("COMPILER_SLOTS должен быть целым числом от 1 до 4")
+        return value
 
     @field_validator("app_encryption_key")
     @classmethod

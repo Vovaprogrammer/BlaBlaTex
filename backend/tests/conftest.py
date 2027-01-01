@@ -361,9 +361,10 @@ async def compiler() -> AsyncIterator[CompilerClient]:
 
     Тест, которому нужен фейк, объявляет свою фикстуру compiler: она важнее этой.
     """
-    url = Settings(app_env="test").compiler_base_url
+    settings = Settings(app_env="test")
+    url = settings.compiler_base_url
     async with create_http_client(url) as http:
-        client = CompilerClient(http)
+        client = CompilerClient(http, slots=settings.compiler_slots)
         try:
             await client.version()
         except CompilerError:

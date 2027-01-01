@@ -7,7 +7,6 @@ import pytest
 
 from app.modules.builds.compiler import (
     BUILD_TIMEOUT_S,
-    MAX_PARALLEL_COMPILES,
     QUEUE_WAIT_S,
     SYNCTEX_TIMEOUT,
     TRANSFER_MARGIN_S,
@@ -188,31 +187,30 @@ def test_unknown_files_in_response_are_ignored() -> None:
     assert (result.pdf, result.log, result.synctex) == (PDF, LOG, None)
 
 
-async def test_client_sends_at_most_two_builds_at_once(fake: FakeCompiler) -> None:
-    # Компилятор собирает не больше двух проектов сразу (9.7), лишние ждут у клиента.
-    two_compiling, release = asyncio.Event(), asyncio.Event()
+@pytest.mark.parametrize("slots", [1, 2, 3, 4])
+async def test_client_limits_parallel_builds(fake: FakeCompiler, slots: int) -> None:
+    full, release = asyncio.Event(), asyncio.Event()
 
     async def respond(request: httpx.Request) -> httpx.Response:
-        if len(fake.requests) == MAX_PARALLEL_COMPILES:
-            two_compiling.set()
+        if len(fake.requests) == slots:
+            full.set()
         await release.wait()
         return fake.build_response()
 
     fake.respond = respond
-    client = fake.client()
+    client = fake.client(slots=slots)
     builds = [
         asyncio.create_task(client.compile(ARCHIVE, main="main.tex", engine="xelatex"))
-        for _ in range(MAX_PARALLEL_COMPILES + 1)
+        for _ in range(slots + 1)
     ]
-    await asyncio.wait_for(two_compiling.wait(), timeout=5)
+    await asyncio.wait_for(full.wait(), timeout=5)
     await asyncio.sleep(0.05)
     sent_while_busy = len(fake.requests)
     release.set()
     await asyncio.gather(*builds)
 
-    assert MAX_PARALLEL_COMPILES == 2
-    assert sent_while_busy == 2
-    assert len(fake.requests) == 3
+    assert sent_while_busy == slots
+    assert len(fake.requests) == slots + 1
 
 
 async def test_synctex_queries_send_file_and_fields(fake: FakeCompiler) -> None:
@@ -237,19 +235,20 @@ async def test_synctex_queries_send_file_and_fields(fake: FakeCompiler) -> None:
 
 
 async def test_synctex_does_not_wait_for_build_slots(fake: FakeCompiler) -> None:
+    slots = 1
     compiling, release = asyncio.Event(), asyncio.Event()
 
     async def respond(request: httpx.Request) -> httpx.Response:
-        if len(fake.requests) == MAX_PARALLEL_COMPILES:
+        if len(fake.requests) == slots:
             compiling.set()
         await release.wait()
         return fake.build_response()
 
     fake.respond = respond
-    client = fake.client()
+    client = fake.client(slots=slots)
     builds = [
         asyncio.create_task(client.compile(ARCHIVE, main="main.tex", engine="xelatex"))
-        for _ in range(MAX_PARALLEL_COMPILES)
+        for _ in range(slots)
     ]
     await asyncio.wait_for(compiling.wait(), timeout=5)
 

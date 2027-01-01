@@ -25,6 +25,20 @@ def test_empty_values_fall_back_to_defaults(tmp_path: Path) -> None:
 
     assert settings.app_env == "dev"
     assert settings.log_level == "INFO"
+    assert settings.compiler_slots == 2
+
+
+@pytest.mark.parametrize("value", ["", "1", "2", "3", "4"])
+def test_compiler_slots(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("COMPILER_SLOTS", value)
+    assert Settings(_env_file=None).compiler_slots == int(value or "2")
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "5", "2.0", "abc"])
+def test_invalid_compiler_slots(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("COMPILER_SLOTS", value)
+    with pytest.raises(ValidationError, match="compiler_slots"):
+        Settings(_env_file=None)
 
 
 def test_unknown_keys_are_ignored(tmp_path: Path) -> None:

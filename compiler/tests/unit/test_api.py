@@ -181,7 +181,23 @@ async def test_rejects_streamed_body_over_limit(monkeypatch: pytest.MonkeyPatch)
     assert response.json()["error"]["code"] == "payload_too_large"
 
 
-async def test_parallel_builds_are_limited(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("value", ["0", "-1", "5", "2.0", "abc"])
+def test_invalid_slots_prevent_startup(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("COMPILER_SLOTS", value)
+    with pytest.raises(ValueError, match="COMPILER_SLOTS"):
+        create_app()
+
+
+@pytest.mark.parametrize("value", [None, "", "1", "2", "3", "4"])
+async def test_parallel_builds_are_limited(
+    monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    if value is None:
+        monkeypatch.delenv("COMPILER_SLOTS", raising=False)
+    else:
+        monkeypatch.setenv("COMPILER_SLOTS", value)
+    slots = int(value or "2")
+    full = asyncio.Event()
     running = peak = 0
 
     async def fake_run(
@@ -190,7 +206,9 @@ async def test_parallel_builds_are_limited(monkeypatch: pytest.MonkeyPatch) -> N
         nonlocal running, peak
         running += 1
         peak = max(peak, running)
-        await asyncio.sleep(0.05)
+        if running == slots:
+            full.set()
+        await asyncio.wait_for(full.wait(), timeout=5)
         running -= 1
         return RunResult("error", 1, 50)
 
@@ -201,7 +219,7 @@ async def test_parallel_builds_are_limited(monkeypatch: pytest.MonkeyPatch) -> N
         responses = await asyncio.gather(*(post_compile(client, archive) for _ in range(5)))
 
     assert [response.status_code for response in responses] == [200] * 5
-    assert peak == main_module.MAX_PARALLEL_BUILDS
+    assert peak == slots
 
 
 async def test_unknown_path_uses_error_format(client: AsyncClient) -> None:
